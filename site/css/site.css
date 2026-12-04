@@ -1019,6 +1019,17 @@ pre.code .c {
   color: var(--muted);
 }
 
+/* A third way to connect sits under the first two, across the full width. */
+.split > div:nth-child(3) {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--line);
+  padding-top: clamp(28px, 4vw, 44px);
+}
+
+.split > div:nth-child(3) > * {
+  max-width: 40rem;
+}
+
 @media (max-width: 820px) {
   .split {
     grid-template-columns: minmax(0, 1fr);

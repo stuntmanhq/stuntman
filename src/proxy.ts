@@ -12,6 +12,7 @@ import { buildOverrides, mergeOverrides } from './overlay.js';
 import { readState, readTakes, findTakeByHash, type Take } from './store.js';
 import { runTake, balances, TakeRejected, type Engine, type TxRequest } from './engine.js';
 import { describeCapabilities } from './caps.js';
+import { handleXochi } from './xochi.js';
 
 type JsonRpcRequest = { jsonrpc?: string; id?: unknown; method?: unknown; params?: unknown };
 type JsonRpcResponse = { jsonrpc: '2.0'; id: unknown; result?: unknown; error?: { code: number; message: string; data?: unknown } };
@@ -52,7 +53,7 @@ function receiptFor(take: Take): Record<string, unknown> {
     cumulativeGasUsed: gasUsed,
     gasUsed,
     effectiveGasPrice: numberToHex(BigInt(take.gasPrice ?? '0')),
-    contractAddress: null,
+    contractAddress: take.contractAddress ? take.contractAddress.toLowerCase() : null,
     logs: take.logs.map((l, i) => ({
       address: l.address.toLowerCase(),
       topics: l.topics,
@@ -254,6 +255,23 @@ export async function handle(engine: Engine, req: JsonRpcRequest, opts: ProxyOpt
         }
         break;
       }
+      case 'eth_getCode': {
+        if (isLatest(params[1] ?? 'latest')) {
+          const c = readState(cfg.chainId, cfg.account).contracts[lower(String(params[0] ?? ''))];
+          if (c) return ok(id, c.code);
+        }
+        break;
+      }
+      case 'eth_getStorageAt': {
+        if (isLatest(params[2] ?? 'latest')) {
+          const c = readState(cfg.chainId, cfg.account).contracts[lower(String(params[0] ?? ''))];
+          if (c) {
+            const slot = `0x${BigInt(String(params[1] ?? '0x0')).toString(16).padStart(64, '0')}`;
+            return ok(id, c.storage[slot] ?? `0x${'0'.repeat(64)}`);
+          }
+        }
+        break;
+      }
       case 'eth_getTransactionCount': {
         if (lower(String(params[0] ?? '')) === account && isLatest(params[1])) {
           return ok(id, numberToHex(await practiceNonce(engine)));
@@ -331,6 +349,35 @@ export async function handle(engine: Engine, req: JsonRpcRequest, opts: ProxyOpt
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
+function serveXochi(engine: Engine, req: http.IncomingMessage, res: http.ServerResponse, opts: ProxyOptions): void {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  req.on('data', (c: Buffer) => {
+    size += c.length;
+    if (size > MAX_BODY) {
+      res.writeHead(413).end();
+      req.destroy();
+      return;
+    }
+    chunks.push(c);
+  });
+  req.on('end', async () => {
+    const body = chunks.length ? Buffer.concat(chunks).toString('utf8') : undefined;
+    try {
+      const before = readTakes().length;
+      const out = await handleXochi(engine, req.method ?? 'GET', req.url ?? '/', req.headers, req.method === 'GET' ? undefined : body);
+      res.writeHead(out.status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(out.body));
+      const takes = readTakes();
+      if (takes.length > before) opts.onTake?.(takes[takes.length - 1]);
+    } catch (err) {
+      opts.onError?.(`xochi: ${(err as Error).message}`);
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'internal', message: (err as Error).message }));
+    }
+  });
+}
+
 export function startProxy(engine: Engine, opts: ProxyOptions): Promise<http.Server> {
   const server = http.createServer((req, res) => {
     // Only local pages may talk to the practice RPC. A random website open in
@@ -347,11 +394,15 @@ export function startProxy(engine: Engine, opts: ProxyOptions): Promise<http.Ser
     if (origin) {
       res.setHeader('access-control-allow-origin', origin);
       res.setHeader('vary', 'origin');
-      res.setHeader('access-control-allow-headers', 'content-type, authorization');
+      res.setHeader('access-control-allow-headers', 'content-type, authorization, x-xochi-delegation, x-xochi-read-token');
       res.setHeader('access-control-allow-methods', 'POST, GET, OPTIONS');
     }
     if (req.method === 'OPTIONS') {
       res.writeHead(204).end();
+      return;
+    }
+    if ((req.url ?? '').startsWith('/xochi/')) {
+      serveXochi(engine, req, res, opts);
       return;
     }
     if (req.method === 'GET') {

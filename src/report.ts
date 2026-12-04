@@ -25,12 +25,16 @@ export function formatTake(take: Take, detailed = false): string {
     const what = amt === 0n ? 'revoked' : amt >= UNLIMITED ? 'unlimited' : fmt(amt, a.decimals);
     lines.push(`  Approval${a.kind === 'permit2' ? ' (Permit2)' : ''}: ${shortAddr(a.spender)} can spend ${what} ${a.symbol}`);
   }
-  if (take.gasCostWei) {
+  if (take.intent) {
+    lines.push('  Gas: paid by the solver, inside the quote');
+  } else if (take.gasCostWei) {
     lines.push(`  Gas: ${Number(take.gasUsed ?? 0).toLocaleString('en-US')} units, ${fmt(BigInt(take.gasCostWei), 18, 9)} ETH`);
   }
   if (take.reason && take.status !== 'filled') lines.push(`  Why: ${take.reason}`);
   if (detailed) {
-    lines.push(`  To: ${take.request.to ?? '(contract deploy)'}`);
+    if (take.intent) lines.push(`  Via: ${take.intent.network} intent ${take.intent.id} (chain ${take.intent.fromChainId} to ${take.intent.toChainId})`);
+    else lines.push(`  To: ${take.request.to ?? '(contract deploy)'}`);
+    if (take.contractAddress) lines.push(`  Contract: ${take.contractAddress}`);
     if (take.request.value !== '0') lines.push(`  Value: ${fmt(BigInt(take.request.value), 18)} ETH`);
     lines.push(`  Block: ${BigInt(take.blockNumber).toString()}  Simulated with: ${take.backend}`);
     lines.push(`  Practice hash: ${take.txHash}`);

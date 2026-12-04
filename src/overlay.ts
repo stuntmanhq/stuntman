@@ -38,6 +38,13 @@ export function buildOverrides(state: PracticeState): Overrides {
     }
   }
 
+  // Contracts deployed in practice exist only here: their code and storage.
+  for (const [address, c] of Object.entries(state.contracts ?? {})) {
+    const key = lower(address);
+    out[key] = { ...(out[key] ?? {}), code: c.code, state: { ...c.storage } };
+    delete out[key].stateDiff;
+  }
+
   for (const [token, spenders] of Object.entries(acc.permit2)) {
     for (const [spender, a] of Object.entries(spenders)) {
       const slot = state.slots[slotKey('permit2', token, account, spender)];

@@ -4,10 +4,10 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPublicClient, createWalletClient, http, parseEther, parseAbi, encodeFunctionData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { startAnvil, deployFixtures, practiceHome, freePort, chain, PERMIT2 } from './helpers.mjs';
+import { startAnvil, deployFixtures, practiceHome, freePort, chain, PERMIT2, compileFixtures } from './helpers.mjs';
 
 const { saveConfig } = await import('../dist/config.js');
-const { createEngine, fund } = await import('../dist/engine.js');
+const { createEngine, fund, balances } = await import('../dist/engine.js');
 const { startProxy } = await import('../dist/proxy.js');
 const { readTakes, readState } = await import('../dist/store.js');
 
@@ -186,6 +186,65 @@ for (const [backend, force] of Object.entries(BACKENDS)) {
       const [realAmount] = await realClient.readContract({ address: PERMIT2, abi: PERMIT2_ABI, functionName: 'allowance', args: [ctx.account.address, A.tokenA, A.puller] });
       assert.equal(realAmount, 0n);
     });
+
+    if (backend === 'simulateV1') {
+      it('deploys a token: it exists in practice only, minted to the agent', async () => {
+        const c = compileFixtures();
+        const hash = await agent.deployContract({ abi: c.LaunchToken.abi, bytecode: c.LaunchToken.bytecode, args: ['Stuntman Practice Launch Token Edition', 'STNT', parseEther('1000000')] });
+        const receipt = await pub.waitForTransactionReceipt({ hash });
+        assert.equal(receipt.status, 'success');
+        const token = receipt.contractAddress;
+        assert.ok(token, 'receipt names the contract');
+        const take = lastTake();
+        assert.equal(take.status, 'filled');
+        assert.equal(take.contractAddress.toLowerCase(), token.toLowerCase());
+        assert.match(take.summary, /^Deployed STNT token at 0x/);
+        // Practice sees it, with constructor state; the real chain does not.
+        assert.equal(await pub.getCode({ address: token }), c.LaunchToken.runtime);
+        assert.equal(await realClient.getCode({ address: token }), undefined);
+        const L = c.LaunchToken.abi;
+        assert.equal(await pub.readContract({ address: token, abi: L, functionName: 'name' }), 'Stuntman Practice Launch Token Edition');
+        assert.equal(await pub.readContract({ address: token, abi: L, functionName: 'symbol' }), 'STNT');
+        assert.equal(await pub.readContract({ address: token, abi: L, functionName: 'owner' }), ctx.account.address);
+        assert.equal(await pub.readContract({ address: token, abi: L, functionName: 'balanceOf', args: [ctx.account.address] }), parseEther('1000000'));
+        // Calls to it keep its storage up to date.
+        const friend = '0x000000000000000000000000000000000000f00d';
+        await send({ address: token, abi: L, functionName: 'transfer', args: [friend, parseEther('250')] });
+        assert.equal(await pub.readContract({ address: token, abi: L, functionName: 'balanceOf', args: [friend] }), parseEther('250'));
+        assert.equal(await pub.readContract({ address: token, abi: L, functionName: 'balanceOf', args: [ctx.account.address] }), parseEther('999750'));
+        assert.match(lastTake().summary, /^Sent 250 STNT$/);
+        await send({ address: token, abi: L, functionName: 'approve', args: [A.pool, parseEther('10')] });
+        assert.equal(await pub.readContract({ address: token, abi: L, functionName: 'allowance', args: [ctx.account.address, A.pool] }), parseEther('10'));
+        const rows = await balances(engine);
+        assert.ok(rows.some((r) => r.symbol === 'STNT' && r.balance === parseEther('999750')));
+      });
+
+      it('keeps the state of a deployed contract across calls', async () => {
+        const c = compileFixtures();
+        const hash = await agent.deployContract({ abi: c.Counter.abi, bytecode: c.Counter.bytecode });
+        const { contractAddress: counter } = await pub.waitForTransactionReceipt({ hash });
+        assert.match(lastTake().summary, /^Deployed a contract at 0x/);
+        for (let i = 0; i < 3; i++) await send({ address: counter, abi: c.Counter.abi, functionName: 'bump' });
+        assert.equal(await pub.readContract({ address: counter, abi: c.Counter.abi, functionName: 'count' }), 3n);
+        assert.equal(await pub.readContract({ address: counter, abi: c.Counter.abi, functionName: 'lastCaller' }), ctx.account.address);
+        const slot0 = await pub.getStorageAt({ address: counter, slot: '0x0' });
+        assert.equal(BigInt(slot0), 3n);
+      });
+
+      it('records a failing constructor as a bad take', async () => {
+        const c = compileFixtures();
+        const hash = await agent.sendTransaction({ data: c.BrokenDeploy.bytecode, gas: 200_000n });
+        const receipt = await pub.waitForTransactionReceipt({ hash });
+        assert.equal(receipt.status, 'reverted');
+        assert.equal(receipt.contractAddress, null);
+        assert.equal(lastTake().reason, 'cannot deploy');
+      });
+    } else {
+      it('refuses deployments without eth_simulateV1, clearly', async () => {
+        const c = compileFixtures();
+        await assert.rejects(agent.sendTransaction({ data: c.Counter.bytecode, gas: 300_000n }), /needs a node with eth_simulateV1/);
+      });
+    }
 
     it('keeps a practice nonce that agents can rely on', async () => {
       const takes = readTakes();

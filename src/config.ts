@@ -5,6 +5,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, chmodSy
 export const DEFAULT_RPC_URL = 'https://rpc.mainnet.chain.robinhood.com';
 export const DEFAULT_CHAIN_ID = 4663;
 export const DEFAULT_PORT = 8545;
+export const DEFAULT_XOCHI_URL = 'https://api.xochi.fi';
+
+/** Where Xochi quotes come from. Executes never go there. */
+export function xochiUrl(): string {
+  return (process.env.STUNTMAN_XOCHI_URL || DEFAULT_XOCHI_URL).replace(/\/+$/, '');
+}
 
 export type AccountMode = 'shadow' | 'practice-key';
 

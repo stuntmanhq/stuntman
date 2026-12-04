@@ -22,29 +22,29 @@ const OZ_ERC20_NAMESPACE = 0x52c63247e1f47db19d5ce0460030c497f067ca4cebf71ba98ee
 const SOLADY_BALANCE_SEED = '0x87a211a2';
 const SOLADY_ALLOWANCE_SEED = '0x7f5e9f20';
 
-function mapSlot(key: Hex, slot: bigint): Hex {
+export function mapSlot(key: Hex, slot: bigint): Hex {
   return keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [key, slot]));
 }
 
-function vyperMapSlot(key: Hex, slot: bigint): Hex {
+export function vyperMapSlot(key: Hex, slot: bigint): Hex {
   return keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'address' }], [slot, key]));
 }
 
-function nestedMapSlot(outerKey: Hex, innerKey: Hex, slot: bigint): Hex {
+export function nestedMapSlot(outerKey: Hex, innerKey: Hex, slot: bigint): Hex {
   const outer = mapSlot(outerKey, slot);
   return keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [innerKey, outer]));
 }
 
-function vyperNestedMapSlot(outerKey: Hex, innerKey: Hex, slot: bigint): Hex {
+export function vyperNestedMapSlot(outerKey: Hex, innerKey: Hex, slot: bigint): Hex {
   const outer = vyperMapSlot(outerKey, slot);
   return keccak256(encodeAbiParameters([{ type: 'bytes32' }, { type: 'address' }], [outer, innerKey]));
 }
 
-function soladyBalanceSlot(owner: Hex): Hex {
+export function soladyBalanceSlot(owner: Hex): Hex {
   return keccak256(concat([owner, '0x0000000000000000', SOLADY_BALANCE_SEED]));
 }
 
-function soladyAllowanceSlot(owner: Hex, spender: Hex): Hex {
+export function soladyAllowanceSlot(owner: Hex, spender: Hex): Hex {
   return keccak256(concat([owner, '0x0000000000000000', SOLADY_ALLOWANCE_SEED, spender]));
 }
 

@@ -58,11 +58,13 @@
       <ol>
         <li><a href="#start">Start</a></li>
         <li><a href="#connect">Connect an agent</a></li>
+        <li><a href="#raxol">Raxol agents</a></li>
         <li><a href="#modes">Two ways to practise</a></li>
         <li><a href="#funds">Practice funds</a></li>
         <li><a href="#takes">Takes</a></li>
         <li><a href="#go-live">Going live</a></li>
         <li><a href="#commands">Commands</a></li>
+        <li><a href="#deploys">Deploying contracts</a></li>
         <li><a href="#simulation">Simulation</a></li>
         <li><a href="#rpc-node">Your RPC node</a></li>
         <li><a href="#limits">Limits in 0.1</a></li>
@@ -98,7 +100,7 @@ codex mcp add stuntman -- npx -y stuntman mcp</code></pre>
           <thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead>
           <tbody>
             <tr><td><code>wallet_address</code></td><td>The address the agent is practising as, and the chain.</td></tr>
-            <tr><td><code>send_transaction</code></td><td>Sends what an app returned (to, data, value). Comes back with the take.</td></tr>
+            <tr><td><code>send_transaction</code></td><td>Sends what an app returned (to, data, value). Leave out <code>to</code> to deploy a contract. Comes back with the take.</td></tr>
             <tr><td><code>get_balances</code></td><td>Practice balances for ETH and every token touched.</td></tr>
             <tr><td><code>list_takes</code>, <code>get_take</code></td><td>Recent takes, or one take in full.</td></tr>
             <tr><td><code>fund_practice</code></td><td>Adds practice ETH or tokens.</td></tr>
@@ -111,7 +113,23 @@ codex mcp add stuntman -- npx -y stuntman mcp</code></pre>
       <h3>As an RPC</h3>
       <p>For agents that sign and send their own transactions with viem, ethers, web3.py or Foundry.</p>
       <pre class="code"><code>npx stuntman rpc</code></pre>
-      <p>Then set the agent's RPC address to <code>http://127.0.0.1:8545</code> (change it with <code>--port</code>). Reads go to Robinhood Chain with practice balances on top, so quotes and balance checks see practice money. Sends are caught and become takes. Signing methods, and every other way of sending, are refused. The practice RPC only answers requests from your own machine.</p>
+      <p>Then set the agent's RPC address to <code>http://127.0.0.1:8545</code> (change it with <code>--port</code>). Reads go to Robinhood Chain with practice balances on top, so quotes and balance checks see practice money. Sends are caught and become takes, contract deployments included. Signing methods, and every other way of sending, are refused. The practice RPC only answers requests from your own machine.</p>
+
+      <h2 id="raxol">Raxol agents</h2>
+      <p>Raxol agents settle trades as Xochi intents: quote, sign, execute, then poll. <code>stuntman rpc</code> also serves a Xochi practice gateway, so a Raxol agent practises with two settings and no code changes.</p>
+<pre class="code"><code>npx stuntman rpc
+npx stuntman connect raxol   <span class="c"># prints these</span>
+
+RPC_ROBINHOOD=http://127.0.0.1:8545
+ORDER_XOCHI_URL=http://127.0.0.1:8545/xochi</code></pre>
+      <p>In code, pass <code>%{base_url: "http://127.0.0.1:8545/xochi", auth: ...}</code> as the Xochi config.</p>
+      <ul>
+        <li><strong>Quotes are real.</strong> They go to the Xochi API with the agent's own member token or mandate, so prices, fees and routes are what Xochi would really offer.</li>
+        <li><strong>Executes stay on your machine.</strong> Stuntman checks the signed intent the way a solver would: the wallet in the quote, the deadline, the balance, and whether Permit2 can pull the input. A good intent fills at the quoted amounts on the practice ledger. A bad one is refused with the reason, and the quote stays open so the agent can fix it and try again.</li>
+        <li><strong>Polling works.</strong> Status reads answer from the practice record, so the agent's poll loop ends the way it would live.</li>
+        <li><strong>Everything else that writes is refused</strong>, such as stealth claims and relays.</li>
+      </ul>
+      <p>Set <code>STUNTMAN_XOCHI_URL</code> to quote from another Xochi endpoint.</p>
 
       <h2 id="modes">Two ways to practise</h2>
       <div class="table-scroll">
@@ -154,7 +172,7 @@ npx stuntman balances</code></pre>
 <pre class="code"><code>stuntman init --address &lt;wallet&gt; | --new  [--rpc &lt;url&gt;] [--eth &lt;amount&gt;]
 stuntman mcp                       <span class="c"># MCP server over stdio</span>
 stuntman rpc [--port 8545]         <span class="c"># practice RPC</span>
-stuntman connect [claude|codex|json]
+stuntman connect [claude|codex|json|raxol]
 stuntman takes [--limit 20] [--json]
 stuntman take &lt;id&gt; [--json]
 stuntman balances [token ...]
@@ -170,9 +188,14 @@ stuntman doctor                    <span class="c"># what your RPC node supports
             <tr><td><code>STUNTMAN_HOME</code></td><td>Where settings and takes live. Default <code>~/.stuntman</code>.</td></tr>
             <tr><td><code>STUNTMAN_RPC_URL</code></td><td>The node to read from. Default is the public Robinhood Chain RPC.</td></tr>
             <tr><td><code>STUNTMAN_PORT</code></td><td>Port for <code>stuntman rpc</code>. Default 8545.</td></tr>
+            <tr><td><code>STUNTMAN_XOCHI_URL</code></td><td>Where Xochi quotes come from. Default <code>https://api.xochi.fi</code>.</td></tr>
           </tbody>
         </table>
       </div>
+
+      <h2 id="deploys">Deploying contracts</h2>
+      <p>An agent can deploy a contract in practice like any other send: no <code>to</code>, init code as data. Stuntman simulates the deployment on the latest block at the address a real one would get, using the agent's practice nonce, and the receipt carries that address.</p>
+      <p>From then on the contract lives in the practice ledger. Its code and storage are laid over the chain, so calls, quotes and reads through Stuntman see it, and every later call keeps its storage up to date. A token that mints to the agent shows up in <code>stuntman balances</code>. The real chain never sees it.</p>
 
       <h2 id="simulation">Simulation</h2>
       <p>Stuntman uses the best method your node supports and names it on every take.</p>
@@ -190,10 +213,12 @@ stuntman doctor                    <span class="c"># what your RPC node supports
 
       <h2 id="limits">Limits in 0.1</h2>
       <ul>
-        <li>Contract deployments are not simulated.</li>
+        <li>Deploying a contract needs a node with <code>eth_simulateV1</code>. The public Robinhood Chain RPC has it.</li>
+        <li>Storage of a contract deployed in practice is read back for common layouts: plain variables and strings, mappings keyed by addresses the agent has used, OpenZeppelin namespaced storage and proxy slots. A value kept anywhere else is lost after the take that wrote it.</li>
+        <li>Xochi intents fill at the quoted amount. Output that lands on another chain, or at a stealth or shielded address, is not credited to practice balances.</li>
         <li>With <code>debug_traceCall</code>, allowances used up without an Approval event are not tracked.</li>
         <li>In compatibility mode, balances are tracked for tokens the send names, tokens already in practice, and the two tokens of any pool it calls. Apps that refuse calls from contracts can behave differently.</li>
-        <li>Apps that hold their own keys and sign for the agent need an adapter. Those arrive in 0.4.</li>
+        <li>Other apps that hold their own keys and sign for the agent need an adapter of their own. More arrive in 0.4.</li>
       </ul>
 
       <h2 id="faq">Questions</h2>

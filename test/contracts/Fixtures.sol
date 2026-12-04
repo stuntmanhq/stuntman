@@ -302,3 +302,67 @@ contract TestPermit2Puller {
         permit2.transferFrom(msg.sender, to, amount, token);
     }
 }
+
+/// A token an agent might launch: mints the supply to the deployer, has an owner
+/// and a name longer than 31 bytes (stored outside its slot).
+contract LaunchToken {
+    string public name;
+    string public symbol;
+    uint8 public constant decimals = 18;
+    uint256 public totalSupply;
+    address public owner;
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+
+    constructor(string memory n, string memory s, uint256 supply) {
+        name = n;
+        symbol = s;
+        owner = msg.sender;
+        totalSupply = supply;
+        balanceOf[msg.sender] = supply;
+        emit Transfer(address(0), msg.sender, supply);
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        require(balanceOf[msg.sender] >= amount, "insufficient balance");
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        emit Transfer(msg.sender, to, amount);
+        return true;
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        emit Approval(msg.sender, spender, amount);
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        allowance[from][msg.sender] -= amount;
+        balanceOf[from] -= amount;
+        balanceOf[to] += amount;
+        emit Transfer(from, to, amount);
+        return true;
+    }
+}
+
+/// A contract with plain state that changes on each call.
+contract Counter {
+    uint256 public count;
+    address public lastCaller;
+
+    function bump() external {
+        count += 1;
+        lastCaller = msg.sender;
+    }
+}
+
+/// A constructor that always fails.
+contract BrokenDeploy {
+    constructor() {
+        revert("cannot deploy");
+    }
+}

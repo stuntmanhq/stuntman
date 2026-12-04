@@ -46,7 +46,7 @@ codex mcp add stuntman -- npx -y stuntman mcp      # Codex
 npx stuntman connect json                          # any MCP client
 ```
 
-Tools: `wallet_address`, `send_transaction`, `get_balances`, `list_takes`, `get_take`, `fund_practice`, `practice_status`, `reset_practice`, and with a practice key `sign_message` and `sign_typed_data`.
+Tools: `wallet_address`, `send_transaction` (leave out `to` to deploy a contract), `get_balances`, `list_takes`, `get_take`, `fund_practice`, `practice_status`, `reset_practice`, and with a practice key `sign_message` and `sign_typed_data`.
 
 **As an RPC.** For agents that sign and send their own transactions (viem, ethers, web3.py, Foundry).
 
@@ -54,7 +54,21 @@ Tools: `wallet_address`, `send_transaction`, `get_balances`, `list_takes`, `get_
 npx stuntman rpc            # http://127.0.0.1:8545
 ```
 
-Point the agent's RPC URL at it. Reads go to the real chain with practice balances on top. Sends are caught. Signing methods and every other way of sending are refused.
+Point the agent's RPC URL at it. Reads go to the real chain with practice balances on top. Sends are caught, contract deployments included. Signing methods and every other way of sending are refused.
+
+**Raxol agents (Xochi intents).** Raxol agents settle trades as Xochi intents: quote, sign, execute, poll. `stuntman rpc` also serves a Xochi practice gateway at `/xochi`.
+
+```bash
+npx stuntman rpc
+npx stuntman connect raxol   # prints the two settings
+```
+
+```
+RPC_ROBINHOOD=http://127.0.0.1:8545
+ORDER_XOCHI_URL=http://127.0.0.1:8545/xochi
+```
+
+In code, pass `%{base_url: "http://127.0.0.1:8545/xochi", auth: ...}` as the Xochi config. Quotes go to the real Xochi API with the agent's own member token or mandate, so prices, fees and routes are real. Executes never leave your machine: Stuntman checks the signed intent the way a solver would (the right wallet, not expired, enough balance, Permit2 able to pull the input) and fills it on the practice ledger at the quoted amounts. Status polls answer from the practice record. Claims, relays and every other write are refused. Set `STUNTMAN_XOCHI_URL` to use another Xochi endpoint.
 
 ## Two ways to practise
 
@@ -76,7 +90,7 @@ npx stuntman fund 0xTokenAddress 500
 stuntman init --address <wallet> | --new [--rpc <url>] [--eth <amount>]
 stuntman mcp                     MCP server over stdio
 stuntman rpc [--port 8545]       Practice RPC
-stuntman connect [claude|codex|json]
+stuntman connect [claude|codex|json|raxol]
 stuntman takes [--limit 20] [--json]
 stuntman take <id> [--json]
 stuntman balances [token ...]
@@ -98,9 +112,15 @@ Stuntman picks the best method your node supports and tells you which one it use
 
 Practice balances are written into token storage only after the storage slot is confirmed with a probe read, covering standard Solidity and Vyper layouts, OpenZeppelin v5 namespaced storage and Solady.
 
+## Contracts the agent deploys
+
+Deployments are simulated on the latest block at the address a real deployment would get, with the agent's practice nonce. The new contract then lives in the practice ledger: its code and storage are laid over the chain, so the agent and every app it reads from see it, and later calls keep its storage up to date. A token that mints to the agent shows up in `stuntman balances`.
+
 ## Limits in 0.1
 
-- Contract deployments are not simulated.
+- Deploying a contract needs a node with `eth_simulateV1` (the public Robinhood Chain RPC has it).
+- Storage of a contract deployed in practice is read back for common layouts: plain variables and strings, mappings keyed by addresses the agent has used, OpenZeppelin namespaced storage and proxy slots. A value kept anywhere else is lost after the take that wrote it.
+- Xochi intents fill at the quoted amount. Output that lands on another chain, or at a stealth or shielded address, is not credited to practice balances.
 - With `debug_traceCall`, allowances used up without an `Approval` event are not tracked.
 - In compatibility mode, balances are tracked for tokens the transaction names, tokens already in practice, and the two tokens of any pool it calls.
 - Apps that refuse calls from contracts can behave differently in compatibility mode.
@@ -109,7 +129,7 @@ Practice balances are written into token storage only after the storage slot is 
 
 - **0.2** Take reports you can share, and agent scorecards
 - **0.3** Replay: run a strategy over past blocks
-- **0.4** Adapters for agent wallets and settlement layers
+- **0.4** More adapters: agent wallets and settlement networks beyond Xochi
 - **0.5** Limits: daily spend, slippage, approval caps, enforced in practice before they are enforced live
 - **0.6** Hosted runs with a dashboard
 - **0.7** Graduation: a signed record that an agent passed its takes

@@ -8,6 +8,7 @@ import {
   DEFAULT_PORT,
   DEFAULT_RPC_URL,
   configPath,
+  xochiUrl,
   loadConfig,
   requireConfig,
   saveConfig,
@@ -63,7 +64,7 @@ Start
 Connect your agent
   stuntman mcp                       Practice wallet as an MCP server (stdio)
   stuntman rpc [--port 8545]         Practice RPC for agents that send their own transactions
-  stuntman connect [claude|codex|json]  Print the setup line for your agent
+  stuntman connect [claude|codex|json|raxol]  Print the setup line for your agent
 
 Watch the takes
   stuntman takes [--limit 20]        Recent takes
@@ -91,6 +92,16 @@ function connectLines(target: string): string {
       return 'codex mcp add stuntman -- npx -y stuntman mcp';
     case 'json':
       return json;
+    case 'raxol':
+      return [
+        '# Raxol agents: on-chain sends go through the practice RPC,',
+        '# and Xochi intents through the practice gateway. Run "npx stuntman rpc" first.',
+        `RPC_ROBINHOOD=http://127.0.0.1:${DEFAULT_PORT}`,
+        `ORDER_XOCHI_URL=http://127.0.0.1:${DEFAULT_PORT}/xochi`,
+        '',
+        '# In code, the Xochi config raxol_payments takes:',
+        `%{base_url: "http://127.0.0.1:${DEFAULT_PORT}/xochi", auth: {:member, token}}`,
+      ].join('\n');
     default:
       return [
         'Claude Code:  claude mcp add stuntman -- npx -y stuntman mcp',
@@ -99,6 +110,7 @@ function connectLines(target: string): string {
         json,
         '',
         `Agents that send their own transactions: run "npx stuntman rpc" and use http://127.0.0.1:${DEFAULT_PORT} as the RPC address.`,
+        `Raxol agents: run "npx stuntman rpc", then "npx stuntman connect raxol" for the two settings.`,
       ].join('\n');
   }
 }
@@ -252,6 +264,7 @@ async function cmdDoctor(): Promise<void> {
     out(`state override ${caps.stateOverride ? 'yes' : 'no'}`);
     out(`Permit2        ${permit2 && permit2 !== '0x' ? 'deployed' : 'not found'}`);
     out(`Simulation     ${describeCapabilities(caps)}`);
+    out(`Xochi quotes    ${xochiUrl()}`);
   } catch (e) {
     out(`Could not reach the RPC: ${(e as Error).message}`);
     process.exitCode = 1;
@@ -280,6 +293,7 @@ async function cmdRpc(flags: Flags): Promise<void> {
   err(`Stuntman practice RPC on http://${host}:${port}`);
   err(`Practising as ${checksum(cfg.account)} on chain ${cfg.chainId}, reads from ${cfg.rpcUrl}`);
   err(`Simulation: ${describeCapabilities(engine.caps)}. Nothing sent here is ever broadcast.`);
+  err(`Xochi practice gateway on http://${host}:${port}/xochi (quotes from ${xochiUrl()}, executes stay here).`);
   err('Press Ctrl+C to stop.');
 }
 

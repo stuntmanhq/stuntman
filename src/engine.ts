@@ -2,7 +2,7 @@
 // updates the practice balances, and records what would have happened.
 // Nothing in this file ever broadcasts a transaction.
 
-import { keccak256, toHex, type Hex } from 'viem';
+import { encodeFunctionData as encodeFn, getContractAddress, keccak256, numberToHex, toHex, type Hex } from 'viem';
 import { RpcClient, RpcError } from './rpc.js';
 import type { StuntmanConfig } from './config.js';
 import { detectCapabilities, type DetectedCapabilities } from './caps.js';
@@ -37,6 +37,8 @@ import {
 import { buildOverrides, slotKey } from './overlay.js';
 import { confirmPermit2Slot, findAllowanceSlot, findBalanceSlot, type Capabilities } from './slots.js';
 import { compatRun, debugTrace, ethBalanceRead, readNow, simulateV1, type CallOutcome, type SimCall } from './simulate.js';
+import { DEPLOYER_RUNTIME } from './executor.generated.js';
+import { addressesInInitcode, balanceReadCall, rememberAddresses, simulateAndCapture, slotsFor, storageCandidates, touchedContracts, type RawCall } from './contracts.js';
 import { decodeFunctionResult, encodeFunctionData } from 'viem';
 import { ERC20_ABI, PERMIT2_ABI } from './chain.js';
 
@@ -154,6 +156,8 @@ async function tokenInfo(engine: Engine, state: PracticeState, token: string): P
 }
 
 async function ensureBalanceSlot(engine: Engine, state: PracticeState, token: string, notes: string[]): Promise<void> {
+  // A contract deployed in practice keeps its whole storage in the ledger.
+  if (state.contracts?.[lower(token)]) return;
   const key = slotKey('balance', token, state.account);
   if (key in state.slots) return;
   const slot = await findBalanceSlot(engine.rpc, engine.caps, checksum(token), state.account);
@@ -167,6 +171,8 @@ async function ensureBalanceSlot(engine: Engine, state: PracticeState, token: st
 }
 
 async function ensureAllowanceSlot(engine: Engine, state: PracticeState, token: string, spender: string): Promise<void> {
+  // A contract deployed in practice keeps its whole storage in the ledger.
+  if (state.contracts?.[lower(token)]) return;
   const key = slotKey('allowance', token, state.account, spender);
   if (key in state.slots) return;
   state.slots[key] = await findAllowanceSlot(engine.rpc, engine.caps, checksum(token), state.account, checksum(spender));
@@ -364,10 +370,6 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
     if (req.chainId !== undefined && req.chainId !== cfg.chainId) {
       reject(`Transaction is signed for chain ${req.chainId}, but this is chain ${cfg.chainId}. It was not sent anywhere.`, -32602);
     }
-    if (!req.to) {
-      reject('Deploying contracts is not supported in practice mode yet. Nothing was sent.', -32602);
-    }
-    const to = checksum(req.to as string);
 
     // Nonce: practice nonce, starting from the real pending nonce.
     const realNonce = Number(BigInt(await rpc.request<Hex>('eth_getTransactionCount', [account, 'pending'])));
@@ -402,6 +404,11 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
     if (ethBefore < upfront) {
       reject(`insufficient funds for gas * price + value: address ${account} have ${ethBefore} want ${upfront}`);
     }
+
+    if (!req.to) {
+      return deployTake({ engine, state, req, account, id, notes, baseTake, reject, ethBefore, overrides, expectedNonce, price, feeCap });
+    }
+    const to = checksum(req.to);
 
     const call: SimCall = { from: account, to, data: req.data, value: req.value, gas: req.gas };
 
@@ -660,6 +667,23 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
       changes.push({ token: 'ETH', symbol: 'ETH', decimals: 18, before: ethBefore.toString(), after: ethAfter.toString(), delta: (-gasCost).toString() });
     }
 
+    if (outcome.success) {
+      const touched = touchedContracts(state, to, req.data, outcome.logs);
+      if (touched.length && backend === 'simulateV1') {
+        rememberAddresses(state, [...addressesInLogs(outcome.logs), ...addressesInCalldata(req.data)].filter((a) => lower(a) !== lower(account)));
+        const { storage } = await simulateAndCapture(
+          rpc,
+          overrides,
+          [{ from: account, to, data: req.data, value: req.value, gas: req.gas }],
+          account,
+          touched.map((address) => ({ address, slots: slotsFor(state, address, account) })),
+        );
+        for (const [address, values] of storage) state.contracts[address].storage = values;
+      } else if (touched.length) {
+        notes.push('This take touched a contract deployed in practice. Its storage changes are tracked only with eth_simulateV1, so they were not kept.');
+      }
+    }
+
     state.accountState.nonce = Math.max(expectedNonce, req.nonce ?? expectedNonce) + 1;
     state.takeCount = id;
     state.hashes[lower(txHash)] = id;
@@ -679,6 +703,319 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
       summary: '',
     };
     take.summary = summarize(take, gasCost);
+    writeState(state);
+    appendTake(take);
+    return take;
+  });
+}
+
+interface DeployContext {
+  engine: Engine;
+  state: PracticeState;
+  req: TxRequest;
+  account: Hex;
+  id: number;
+  notes: string[];
+  baseTake: () => Take;
+  reject: (reason: string, code?: number) => never;
+  ethBefore: bigint;
+  overrides: ReturnType<typeof buildOverrides>;
+  expectedNonce: number;
+  price: bigint;
+  feeCap: bigint;
+}
+
+const META_ABI = [
+  { type: 'function', name: 'symbol', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] },
+  { type: 'function', name: 'decimals', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint8' }] },
+] as const;
+
+/** A contract deployment: simulated with eth_simulateV1, then kept in the practice ledger. */
+async function deployTake(c: DeployContext): Promise<Take> {
+  const { engine, state, req, account, id, notes, baseTake, reject, ethBefore, overrides, expectedNonce, price, feeCap } = c;
+  const { rpc, caps } = engine;
+  if (!caps.simulateV1) {
+    reject('Deploying a contract in practice needs a node with eth_simulateV1. The public Robinhood Chain RPC has it; point STUNTMAN_RPC_URL at one that does. Nothing was sent.', -32602);
+  }
+  const nonce = req.nonce ?? expectedNonce;
+  const address = lower(getContractAddress({ from: account, nonce: BigInt(nonce) })) as Hex;
+  const existing = await rpc.request<string>('eth_getCode', [address, 'latest']).catch(() => '0x');
+  if (state.contracts[address] || (existing && existing !== '0x')) {
+    reject(`contract address ${checksum(address)} already has code`);
+  }
+
+  let estimate: bigint | undefined;
+  try {
+    estimate = BigInt(await rpc.request<Hex>('eth_estimateGas', [{ from: account, data: req.data, value: numberToHex(req.value) }, 'latest', overrides]));
+  } catch {
+    estimate = undefined;
+  }
+  const gasLimit = req.gas ?? estimate ?? 5_000_000n;
+  const required = req.value + gasLimit * feeCap;
+  if (ethBefore < required) {
+    reject(`insufficient funds for gas * price + value: address ${account} have ${ethBefore} want ${required}`);
+  }
+
+  const known = [account, address, ...addressesInInitcode(req.data), ...(state.known as Hex[])];
+  const ov = { ...overrides, [lower(account)]: { ...(overrides[lower(account)] ?? {}), balance: numberToHex(ethBefore), nonce: numberToHex(nonce) } };
+  const balanceOfData = encodeFn({ abi: ERC20_ABI, functionName: 'balanceOf', args: [account] });
+  const readsAt = (at: Hex): RawCall[] => [
+    balanceReadCall(account, account),
+    { from: account, to: at, data: balanceOfData },
+    { from: account, to: at, data: encodeFn({ abi: META_ABI, functionName: 'symbol' }) },
+    { from: account, to: at, data: encodeFn({ abi: META_ABI, functionName: 'decimals' }) },
+  ];
+  const direct = { from: account, data: req.data, value: req.value, gas: gasLimit } as RawCall;
+  const viaHelper = { from: account, to: account, data: req.data, value: req.value, gas: gasLimit + 100_000n } as RawCall;
+  const helperOv = { ...ov, [lower(account)]: { ...ov[lower(account)], code: DEPLOYER_RUNTIME } };
+
+  // The node runs the creation itself where it can (Robinhood Chain does).
+  // Otherwise a small deployer stands in at the agent's address; if the node
+  // ignores the nonce override for it, the contract lands elsewhere, so its
+  // code and storage are read there and filed under the real address.
+  let sim: Awaited<ReturnType<typeof simulateAndCapture>>;
+  let landed: Hex = address;
+  let viaDeployer = false;
+  try {
+    sim = await simulateAndCapture(rpc, ov, [direct, ...readsAt(address)], account, [{ address, slots: storageCandidates(known, [account, address]) }]);
+  } catch (err) {
+    if (!(err instanceof RpcError)) throw err;
+    viaDeployer = true;
+    const probe = await simulateAndCapture(rpc, helperOv, [viaHelper], account, []);
+    const p0 = probe.outcomes[0];
+    if (p0.status === '0x1' && p0.returnData.length >= 66) landed = lower(`0x${p0.returnData.slice(26, 66)}`) as Hex;
+    sim = await simulateAndCapture(rpc, helperOv, [viaHelper, ...readsAt(landed)], account, [
+      { address: landed, slots: storageCandidates([...known, landed], [account, address, landed]) },
+    ]);
+  }
+  const { outcomes, storage } = sim;
+  if (viaDeployer) {
+    const o = outcomes[0];
+    if (o.status === '0x1') o.returnData = (o.returnData.length >= 66 ? `0x${o.returnData.slice(66)}` : '0x') as Hex;
+    // File everything under the address the real deployment would get.
+    for (const l of o.logs) {
+      if (lower(l.address) === landed) l.address = address;
+      l.topics = l.topics.map((t) => (t.toLowerCase() === `0x${landed.slice(2).padStart(64, '0')}` ? (`0x${address.slice(2).padStart(64, '0')}` as Hex) : t));
+    }
+    if (storage.has(landed)) storage.set(address, storage.get(landed)!);
+  }
+  const [create, ethRead, balRead, symRead, decRead] = outcomes;
+  let success = create.status === '0x1' && create.returnData !== '0x';
+  let reason: string | undefined;
+  if (!success) {
+    const data = create.returnData !== '0x' ? create.returnData : (create.error?.data as Hex | undefined);
+    reason = revertReason(data) ?? cleanError(create.error?.message) ?? (create.status === '0x1' ? 'the constructor returned no code' : 'execution reverted');
+  }
+  const measured = create.gasUsed;
+  const gasUsed = success ? (estimate ?? measured) : measured;
+  if (success && req.gas !== undefined && estimate !== undefined && estimate > req.gas) {
+    success = false;
+    reason = `out of gas: limit ${req.gas}, needs about ${estimate}`;
+  }
+  const gasCost = gasUsed * price;
+  const changes: BalanceChange[] = [];
+
+  if (success) {
+    const ethAfter = BigInt(ethRead.returnData.slice(0, 66)) - gasCost;
+    state.accountState.eth = ethAfter.toString();
+    changes.push({ token: 'ETH', symbol: 'ETH', decimals: 18, before: ethBefore.toString(), after: ethAfter.toString(), delta: (ethAfter - ethBefore).toString() });
+    state.contracts[address] = { code: create.returnData, storage: storage.get(address) ?? {}, deployer: account, takeId: id };
+    rememberAddresses(state, known.filter((a) => lower(a) !== lower(account)));
+
+    // A token that minted to the agent shows up as a balance like any other.
+    const minted = create.logs.some(
+      (l) => lower(l.address) === address && l.topics[0]?.toLowerCase() === TOPICS.transfer && l.topics[2] && lower(topicToAddress(l.topics[2])) === lower(account),
+    );
+    if (minted && balRead.status === '0x1' && balRead.returnData.length >= 66) {
+      let symbol = 'TOKEN';
+      let decimals = 18;
+      try {
+        symbol = decodeFunctionResult({ abi: META_ABI, functionName: 'symbol', data: symRead.returnData }) as string;
+      } catch {
+        // keep the default
+      }
+      try {
+        decimals = Number(decodeFunctionResult({ abi: META_ABI, functionName: 'decimals', data: decRead.returnData }));
+      } catch {
+        // keep the default
+      }
+      const balance = BigInt(balRead.returnData.slice(0, 66));
+      state.tokens[address] = { address: checksum(address), symbol, decimals, erc20: true };
+      state.accountState.tokens[address] = balance.toString();
+      changes.push({ token: checksum(address), symbol, decimals, before: '0', after: balance.toString(), delta: balance.toString() });
+    }
+  } else {
+    const ethAfter = ethBefore - gasCost;
+    state.accountState.eth = ethAfter.toString();
+    changes.push({ token: 'ETH', symbol: 'ETH', decimals: 18, before: ethBefore.toString(), after: ethAfter.toString(), delta: (-gasCost).toString() });
+  }
+
+  state.accountState.nonce = Math.max(expectedNonce, nonce) + 1;
+  state.takeCount = id;
+  const take: Take = {
+    ...baseTake(),
+    backend: 'simulateV1',
+    status: success ? 'filled' : 'reverted',
+    reason,
+    gasUsed: gasUsed.toString(),
+    gasPrice: price.toString(),
+    gasCostWei: gasCost.toString(),
+    changes,
+    approvals: [],
+    logs: create.logs,
+    contractAddress: success ? checksum(address) : undefined,
+    summary: '',
+  };
+  state.hashes[lower(take.txHash)] = id;
+  if (success) {
+    const token = state.tokens[address];
+    take.summary = `Deployed ${token ? `${token.symbol} token` : 'a contract'} at ${shortAddr(checksum(address))}`;
+    notes.push(`The contract lives in practice only. Calls, quotes and reads through Stuntman see it at ${checksum(address)}.`);
+  } else {
+    take.summary = summarize(take, gasCost);
+  }
+  writeState(state);
+  appendTake(take);
+  return take;
+}
+
+const NATIVE_TOKENS = new Set(['0x0000000000000000000000000000000000000000', '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee']);
+
+export interface IntentSettlement {
+  network: string;
+  intentId: string;
+  fromChainId: number;
+  toChainId: number;
+  recipient: string;
+  fromToken: string;
+  fromAmount: bigint;
+  toToken: string;
+  toAmount: bigint;
+  /** How the solver collects the funds: a Permit2 signature pull, an ERC-3009 authorization, or nothing. */
+  pull: 'permit2' | 'erc3009' | 'none';
+  notes: string[];
+}
+
+/**
+ * Settles an intent (for example a Xochi swap) in practice. The quote is real;
+ * the solver fill is played out on the practice ledger: the agent pays the
+ * quoted input and, when the output lands on this chain at the agent, receives
+ * the quoted output. Throws TakeRejected for a bad take, like runTake.
+ */
+export async function settleIntent(engine: Engine, s: IntentSettlement): Promise<Take> {
+  return withLock(async () => {
+    const { rpc, cfg } = engine;
+    const state = readState(cfg.chainId, cfg.account);
+    const account = checksum(cfg.account);
+    const id = state.takeCount + 1;
+    const latest = await rpc.request<{ number: Hex; hash: Hex }>('eth_getBlockByNumber', ['latest', false]);
+    const txHash = keccak256(toHex(`stuntman:${s.network}:${s.intentId}:${id}`));
+    const notes = [...s.notes];
+    const take: Take = {
+      id,
+      at: new Date().toISOString(),
+      account,
+      source: 'xochi',
+      backend: 'xochi',
+      request: { to: null, data: '0x', value: '0' },
+      status: 'filled',
+      summary: '',
+      changes: [],
+      approvals: [],
+      notes,
+      txHash,
+      blockNumber: latest.number,
+      blockHash: latest.hash,
+      logs: [],
+      gasUsed: '0',
+      gasPrice: '0',
+      gasCostWei: '0',
+      intent: { network: s.network, id: s.intentId, fromChainId: s.fromChainId, toChainId: s.toChainId, recipient: s.recipient },
+    };
+    const reject = (reason: string): never => {
+      const bad = { ...take, status: 'rejected' as TakeStatus, reason, summary: `Rejected: ${reason}` };
+      state.takeCount = id;
+      writeState(state);
+      appendTake(bad);
+      throw new TakeRejected(reason, bad, -32000);
+    };
+
+    if (s.fromChainId !== cfg.chainId) {
+      reject(`this intent spends on chain ${s.fromChainId}, and Stuntman practises on chain ${cfg.chainId}. Nothing was executed.`);
+    }
+    const overrides = buildOverrides(state);
+    const from = lower(s.fromToken);
+    const native = NATIVE_TOKENS.has(from);
+    const fromInfo = native ? { address: 'ETH' as Hex, symbol: 'ETH', decimals: 18, erc20: false } : await tokenInfo(engine, state, from);
+    const have = native
+      ? state.accountState.eth !== undefined
+        ? BigInt(state.accountState.eth)
+        : BigInt(await rpc.request<Hex>('eth_getBalance', [account, 'latest']))
+      : state.accountState.tokens[from] !== undefined
+        ? BigInt(state.accountState.tokens[from])
+        : ((await readBalanceOf(rpc, from, account, overrides)) ?? 0n);
+    if (have < s.fromAmount) {
+      reject(`insufficient ${fromInfo.symbol} balance: have ${fmt(have, fromInfo.decimals)}, the intent spends ${fmt(s.fromAmount, fromInfo.decimals)}`);
+    }
+
+    // A Permit2 pull is a transferFrom by Permit2: it needs the ERC-20 allowance.
+    let permit2Allowance: bigint | undefined;
+    if (s.pull === 'permit2' && !native) {
+      permit2Allowance =
+        state.accountState.allowances[from]?.[lower(PERMIT2_ADDRESS)] !== undefined
+          ? BigInt(state.accountState.allowances[from][lower(PERMIT2_ADDRESS)])
+          : ((await readAllowance(rpc, from, account, PERMIT2_ADDRESS, overrides)) ?? 0n);
+      if (permit2Allowance < s.fromAmount) {
+        reject(
+          `the solver cannot pull ${fromInfo.symbol} through Permit2: approve Permit2 (${PERMIT2_ADDRESS}) to spend it first. Allowance ${fmt(permit2Allowance, fromInfo.decimals)}, needs ${fmt(s.fromAmount, fromInfo.decimals)}`,
+        );
+      }
+    }
+
+    // Pay in.
+    const after = have - s.fromAmount;
+    if (native) state.accountState.eth = after.toString();
+    else {
+      state.accountState.tokens[from] = after.toString();
+      await ensureBalanceSlot(engine, state, from, notes);
+    }
+    take.changes.push({ token: native ? 'ETH' : fromInfo.address, symbol: fromInfo.symbol, decimals: fromInfo.decimals, before: have.toString(), after: after.toString(), delta: (-s.fromAmount).toString() });
+    if (permit2Allowance !== undefined && permit2Allowance < (1n << 256n) - 1n) {
+      state.accountState.allowances[from] ??= {};
+      state.accountState.allowances[from][lower(PERMIT2_ADDRESS)] = (permit2Allowance - s.fromAmount).toString();
+      await ensureAllowanceSlot(engine, state, from, PERMIT2_ADDRESS);
+    }
+
+    // Pay out, when it lands here.
+    const to = lower(s.toToken);
+    const toNative = NATIVE_TOKENS.has(to);
+    const landsHere = s.toChainId === cfg.chainId && lower(s.recipient) === lower(account);
+    let toLabel = '';
+    if (landsHere) {
+      const toInfo = toNative ? { address: 'ETH' as Hex, symbol: 'ETH', decimals: 18, erc20: false } : await tokenInfo(engine, state, to);
+      const before = toNative
+        ? state.accountState.eth !== undefined
+          ? BigInt(state.accountState.eth)
+          : BigInt(await rpc.request<Hex>('eth_getBalance', [account, 'latest']))
+        : state.accountState.tokens[to] !== undefined
+          ? BigInt(state.accountState.tokens[to])
+          : ((await readBalanceOf(rpc, to, account, overrides)) ?? 0n);
+      const next = before + s.toAmount;
+      if (toNative) state.accountState.eth = next.toString();
+      else {
+        state.accountState.tokens[to] = next.toString();
+        await ensureBalanceSlot(engine, state, to, notes);
+      }
+      take.changes.push({ token: toNative ? 'ETH' : toInfo.address, symbol: toInfo.symbol, decimals: toInfo.decimals, before: before.toString(), after: next.toString(), delta: s.toAmount.toString() });
+      take.summary = `Swapped ${fmt(s.fromAmount, fromInfo.decimals)} ${fromInfo.symbol} for ${fmt(s.toAmount, toInfo.decimals)} ${toInfo.symbol} via ${s.network}`;
+    } else {
+      toLabel = s.toChainId === cfg.chainId ? `to ${shortAddr(checksum(s.recipient.startsWith('0x') && s.recipient.length === 42 ? s.recipient : account))}` : `on chain ${s.toChainId}`;
+      notes.push(`The output lands ${s.toChainId === cfg.chainId ? `at ${s.recipient}` : `on chain ${s.toChainId}`}, outside this practice ledger. Only the input was taken from practice balances.`);
+      take.summary = `Sent ${fmt(s.fromAmount, fromInfo.decimals)} ${fromInfo.symbol} ${toLabel} via ${s.network}`;
+    }
+
+    state.takeCount = id;
+    state.hashes[lower(txHash)] = id;
     writeState(state);
     appendTake(take);
     return take;

@@ -53,6 +53,17 @@ export interface PracticeState {
   takeCount: number;
   /** Practice transaction hash -> take id. */
   hashes: Record<string, number>;
+  /** Contracts the agent deployed in practice: code and captured storage. */
+  contracts: Record<string, PracticeContract>;
+  /** Addresses seen around practice contracts, used to find their storage. */
+  known: string[];
+}
+
+export interface PracticeContract {
+  code: Hex;
+  storage: Record<string, Hex>;
+  deployer: Hex;
+  takeId: number;
 }
 
 export interface BalanceChange {
@@ -85,8 +96,8 @@ export interface Take {
   id: number;
   at: string;
   account: Hex;
-  source: 'rpc' | 'mcp' | 'cli';
-  backend: 'simulateV1' | 'debug' | 'compat' | 'none';
+  source: 'rpc' | 'mcp' | 'cli' | 'xochi';
+  backend: 'simulateV1' | 'debug' | 'compat' | 'xochi' | 'none';
   request: { to: Hex | null; data: Hex; value: string; nonce?: number };
   status: TakeStatus;
   /** Short plain-language summary, e.g. "Swapped 50 USDG for 0.33 TSLA". */
@@ -103,6 +114,10 @@ export interface Take {
   blockHash: Hex;
   logs: TakeLog[];
   returnData?: Hex;
+  /** Set when the take deployed a contract. */
+  contractAddress?: Hex;
+  /** Set for intents settled through an intent network such as Xochi. */
+  intent?: { network: string; id: string; fromChainId: number; toChainId: number; recipient: string };
 }
 
 function emptyAccount(): AccountState {
@@ -119,6 +134,8 @@ export function freshState(chainId: number, account: Hex): PracticeState {
     slots: {},
     takeCount: 0,
     hashes: {},
+    contracts: {},
+    known: [],
   };
 }
 
@@ -182,6 +199,8 @@ export function readState(chainId: number, account: Hex): PracticeState {
   parsed.tokens ??= {};
   parsed.slots ??= {};
   parsed.hashes ??= {};
+  parsed.contracts ??= {};
+  parsed.known ??= [];
   return parsed;
 }
 

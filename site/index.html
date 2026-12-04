@@ -69,6 +69,7 @@
         <ul class="facts">
           <li>Works with any MCP agent</li>
           <li>Or as a drop-in RPC</li>
+          <li>Raxol ready</li>
           <li>Open source, MIT</li>
         </ul>
       </div>
@@ -157,6 +158,15 @@
           </div>
           <p>Then use <code>http://127.0.0.1:8545</code> as the RPC address.</p>
         </div>
+        <div>
+          <h3>Raxol agents</h3>
+          <p>Xochi intents get a practice gateway. Quotes come from Xochi, executes fill on the practice ledger, and the agent's poll loop ends the way it would live.</p>
+          <div class="cmd">
+            <code>npx stuntman connect raxol</code>
+            <button class="copy" type="button" data-copy="npx stuntman connect raxol" aria-label="Copy the Raxol setup command">Copy</button>
+          </div>
+          <p><a href="/docs#raxol">How it works with Raxol</a></p>
+        </div>
       </div>
     </div>
   </section>
@@ -179,6 +189,8 @@
         <dd>Charged at the live gas price, on reverts too, the way the chain would charge it.</dd>
         <dt>Practice ledger</dt>
         <dd>Balances, allowances and the nonce carry over between takes, so a multi-step strategy plays out in order.</dd>
+        <dt>Deployments</dt>
+        <dd>A contract the agent deploys lands at the address a real deployment would get and lives in the practice ledger, so the agent can launch a token and trade it before anything exists onchain.</dd>
       </dl>
     </div>
   </section>
@@ -206,10 +218,10 @@
       </div>
       <table class="roadmap">
         <tbody>
-          <tr class="now"><th scope="row">0.1</th><td><b>Practice wallet and RPC.</b> Takes, practice ledger, go-live checklist, three simulation backends.</td></tr>
+          <tr class="now"><th scope="row">0.1</th><td><b>Practice wallet and RPC.</b> Takes, practice ledger, contract deployments, Raxol and Xochi intents, go-live checklist.</td></tr>
           <tr><th scope="row">0.2</th><td><b>Take reports.</b> Shareable reports and agent scorecards.</td></tr>
           <tr><th scope="row">0.3</th><td><b>Replay.</b> Run a strategy back through days that already happened.</td></tr>
-          <tr><th scope="row">0.4</th><td><b>Adapters.</b> Agent wallets and settlement layers that sign on their own.</td></tr>
+          <tr><th scope="row">0.4</th><td><b>More adapters.</b> Agent wallets and settlement networks beyond Xochi.</td></tr>
           <tr><th scope="row">0.5</th><td><b>Limits.</b> Spend, slippage and approval caps, enforced in practice before they are enforced live.</td></tr>
           <tr><th scope="row">0.6</th><td><b>Hosted runs.</b> Practice in the cloud with a dashboard.</td></tr>
           <tr><th scope="row">0.7</th><td><b>Graduation.</b> A signed record that an agent passed its takes.</td></tr>

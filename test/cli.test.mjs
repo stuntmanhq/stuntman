@@ -291,6 +291,17 @@ describe('mcp server', () => {
     assert.match(balances, /BRAVO\s+[\d.]+/);
   });
 
+  it('deploys a contract when "to" is left out', async () => {
+    const { compileFixtures } = await import('./helpers.mjs');
+    const c = compileFixtures();
+    const r = await call('send_transaction', { data: c.Counter.bytecode });
+    assert.ok(!r.isError, textOf(r));
+    assert.match(textOf(r), /Deployed a contract at 0x/);
+    assert.match(textOf(r), /Contract address: 0x[0-9a-fA-F]{40}/);
+    const empty = await call('send_transaction', {});
+    assert.ok(empty.isError);
+  });
+
   it('marks a bad take as an error with the reason', async () => {
     const r = await call('send_transaction', { to: A.reverter, data: '0xa9cc4718' });
     assert.ok(!r.isError);
@@ -323,7 +334,7 @@ describe('mcp server', () => {
 
   it('reports status', async () => {
     const s = textOf(await call('practice_status'));
-    assert.match(s, /Takes: 3 \(2 filled, 1 bad\)/);
+    assert.match(s, /Takes: 4 \(3 filled, 1 bad\)/);
     assert.match(s, /eth_simulateV1/);
   });
 

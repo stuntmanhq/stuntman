@@ -65,17 +65,19 @@ export function buildMcpServer(engine: Engine): McpServer {
     {
       title: 'Send a transaction (practice)',
       description:
-        'Sends a transaction from the practice wallet. It is simulated against the live chain with practice balances and never broadcast. Pass exactly what an app returned: to, data and value (in wei). Returns what would have happened.',
+        'Sends a transaction from the practice wallet. It is simulated against the live chain with practice balances and never broadcast. Pass exactly what an app returned: to, data and value (in wei). To deploy a contract, leave out "to" and pass the init code as data. Returns what would have happened.',
       inputSchema: {
-        to: z.string().describe('Contract or recipient address'),
+        to: z.string().optional().describe('Contract or recipient address. Leave out to deploy a contract.'),
         data: z.string().optional().describe('Calldata, 0x-prefixed'),
         value: z.string().optional().describe('ETH value in wei, as a decimal or 0x hex string'),
         gas: z.string().optional().describe('Gas limit, optional'),
       },
     },
     async ({ to, data, value, gas }) => {
-      if (!isAddr(to)) return errorText(`"${to}" is not an address.`);
+      if (to !== undefined && to !== '' && !isAddr(to)) return errorText(`"${to}" is not an address.`);
+      const deploying = to === undefined || to === '';
       const callData = (data && data !== '' ? data : '0x') as Hex;
+      if (deploying && callData === '0x') return errorText('To deploy a contract, pass its init code as data.');
       if (!/^0x([0-9a-fA-F]{2})*$/.test(callData)) return errorText('data must be 0x-prefixed hex with whole bytes.');
       let v = 0n;
       let g: bigint | undefined;
@@ -86,8 +88,9 @@ export function buildMcpServer(engine: Engine): McpServer {
         return errorText('value and gas must be whole numbers (decimal or 0x hex).');
       }
       try {
-        const take = await runTake(engine, { from: cfg.account, to: to as Hex, data: callData, value: v, gas: g, source: 'mcp' });
-        return text(`${formatTake(take)}\n\nPractice transaction hash: ${take.txHash}\nNothing was broadcast.`);
+        const take = await runTake(engine, { from: cfg.account, to: deploying ? null : (to as Hex), data: callData, value: v, gas: g, source: 'mcp' });
+        const where = take.contractAddress ? `\nContract address: ${take.contractAddress}` : '';
+        return text(`${formatTake(take)}\n\nPractice transaction hash: ${take.txHash}${where}\nNothing was broadcast.`);
       } catch (err) {
         if (err instanceof TakeRejected) return errorText(`${formatTake(err.take)}\n\nNothing was broadcast.`);
         return errorText(`Could not simulate: ${(err as Error).message}`);
