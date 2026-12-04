@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://www.stuntmanhq.xyz/sitemap.xml
+Sitemap: https://stuntmanhq.xyz/sitemap.xml
