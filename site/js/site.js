@@ -1,6 +1,6 @@
 // Site behaviour: mobile menu, copy buttons, the year, docs contents, and the live take.
 
-import { runTake, rpcBatch, parseUnits, isAddress, randomAddress, impliedPrice, ETH, USD, TakeError } from './take.js';
+import { runTake, randomAddress, impliedPrice, ETH, USD, TakeError } from './take.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -127,107 +127,34 @@ if (toc && 'IntersectionObserver' in window) {
 }
 
 // ---------- live take ----------
-const form = $('#take-form');
-if (form) setupDemo();
+// One small, real example: a Uniswap quote and a simulated swap on the latest
+// Robinhood Chain block, with practice ETH in a fresh address. No polling: the
+// chain is only asked when someone presses the button.
+const demo = $('#demo');
+if (demo) setupDemo();
 
 function setupDemo() {
-  const START_ETH = 10n ** 18n;
+  const PRACTICE_ETH = 10n ** 18n;
+  const AMOUNT = 5n * 10n ** 16n; // 0.05 ETH
+  const SLIPPAGE_BPS = 50;
   const sheet = $('#sheet');
   const live = $('#live');
   const liveText = $('#live-text');
   const rollBtn = $('#roll');
   const badBtn = $('#roll-bad');
-  const amountIn = $('#f-amount');
-  const accountIn = $('#f-account');
-  const slipIn = $('#f-slip');
-  const eAmount = $('#e-amount');
-  const eAccount = $('#e-account');
-
-  const fresh = randomAddress();
-  const ledger = { eth: START_ETH, usdg: 0n, takes: 0 };
+  let takeNo = 0;
   let running = false;
-
-  const showLedger = () => {
-    $('#led-eth').textContent = ETH(ledger.eth, 6);
-    $('#led-usdg').textContent = USD(ledger.usdg);
-    $('#led-takes').textContent = String(ledger.takes);
-  };
-
-  $('#led-reset').addEventListener('click', () => {
-    ledger.eth = START_ETH;
-    ledger.usdg = 0n;
-    ledger.takes = 0;
-    showLedger();
-    renderEmpty();
-  });
-
-  // Live block number, so it is clear this is the real chain.
-  let blockTimer;
-  async function refreshBlock() {
-    try {
-      const [res] = await rpcBatch([['eth_blockNumber', []]]);
-      if (res.error) throw new Error(res.error.message);
-      live.dataset.state = 'ok';
-      liveText.textContent = `Block ${BigInt(res.result).toLocaleString('en-US')}`;
-    } catch {
-      live.dataset.state = 'error';
-      liveText.textContent = 'Chain unreachable';
-    }
-  }
-  const startBlocks = () => {
-    clearInterval(blockTimer);
-    refreshBlock();
-    blockTimer = setInterval(() => {
-      if (!document.hidden && !running) refreshBlock();
-    }, 12000);
-  };
-  startBlocks();
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refreshBlock();
-  });
-
-  function validate() {
-    let ok = true;
-    const amt = parseUnits(amountIn.value, 18);
-    eAmount.textContent = '';
-    amountIn.parentElement.dataset.invalid = 'false';
-    if (amt === null || amt === 0n) {
-      eAmount.textContent = 'Enter an amount of ETH, like 0.05.';
-      amountIn.parentElement.dataset.invalid = 'true';
-      ok = false;
-    } else if (amt > 50n * 10n ** 18n) {
-      eAmount.textContent = 'Keep it under 50 ETH for the demo.';
-      amountIn.parentElement.dataset.invalid = 'true';
-      ok = false;
-    }
-    const acct = accountIn.value.trim();
-    eAccount.textContent = '';
-    accountIn.parentElement.dataset.invalid = 'false';
-    if (acct && !isAddress(acct)) {
-      eAccount.textContent = 'That is not a wallet address. Leave it empty for a fresh one.';
-      accountIn.parentElement.dataset.invalid = 'true';
-      ok = false;
-    }
-    return ok ? { amount: amt, account: (acct || fresh).toLowerCase() } : null;
-  }
-
-  amountIn.addEventListener('input', () => {
-    if (eAmount.textContent) validate();
-  });
-  accountIn.addEventListener('input', () => {
-    if (eAccount.textContent) validate();
-  });
 
   const STEPS = [
     ['block', 'Reading the latest block'],
     ['quote', 'Getting a Uniswap quote'],
-    ['simulate', 'Playing out the swap with practice ETH'],
+    ['simulate', 'Playing it out with practice ETH'],
   ];
 
   function renderLoading() {
     sheet.setAttribute('aria-busy', 'true');
     sheet.innerHTML = `<ol class="steps">${STEPS.map(([k, t]) => `<li data-step="${k}" data-state="todo">${t}</li>`).join('')}</ol>
-      <div class="skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>`;
+      <div class="skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span></div>`;
   }
 
   function markStep(step) {
@@ -238,92 +165,68 @@ function setupDemo() {
     });
   }
 
-  function renderEmpty() {
-    sheet.removeAttribute('aria-busy');
-    sheet.innerHTML = `<div class="sheet-empty"><p>Press roll. Stuntman quotes the swap on Uniswap, then plays it out on the latest Robinhood Chain block with practice ETH.</p><p>A bad take asks for more than the pool can give, so you can see how a failed send looks.</p></div>`;
-  }
-
-  function renderError(err) {
+  function renderError(err, bad) {
     sheet.removeAttribute('aria-busy');
     const msg = err instanceof TakeError ? err.message : 'Something went wrong while reaching Robinhood Chain.';
-    sheet.innerHTML = `<div class="alert" role="alert"><p>${escapeHtml(msg)}</p><button class="btn" type="button" id="retry">Try again</button></div>`;
-    $('#retry', sheet).addEventListener('click', () => roll(lastBad));
+    sheet.innerHTML = `<div class="alert" role="alert"><p>${escapeHtml(msg)}</p><button class="btn small" type="button" id="retry">Try again</button></div>`;
+    $('#retry', sheet).addEventListener('click', () => roll(bad));
+    live.dataset.state = 'error';
+    liveText.textContent = 'Not reached';
   }
 
-  function row(label, value, cls = '') {
-    return `<dt>${label}</dt><dd${cls ? ` class="${cls}"` : ''}>${value}</dd>`;
-  }
+  const row = (label, value, cls = '') => `<dt>${label}</dt><dd${cls ? ` class="${cls}"` : ''}>${value}</dd>`;
 
   function renderTake(t, n) {
     sheet.removeAttribute('aria-busy');
     const good = t.status === 'filled';
-    const title = good ? 'Filled' : t.status === 'reverted' ? 'Bad take' : 'Bad take, refused';
-    const price = good ? USD(impliedPrice(t.amountIn, t.received)) : null;
-    let summary;
-    if (good) summary = `Swapped ${ETH(t.amountIn)} ETH for ${USD(t.received)} USDG`;
-    else if (t.status === 'reverted') summary = `Tried to swap ${ETH(t.amountIn)} ETH for at least ${USD(t.minOut)} USDG`;
-    else summary = `Tried to swap ${ETH(t.amountIn)} ETH`;
+    const summary = good
+      ? `Swapped ${ETH(t.amountIn)} ETH for ${USD(t.received)} USDG`
+      : `Asked for at least ${USD(t.minOut)} USDG for ${ETH(t.amountIn)} ETH`;
     const rows = [
       row('Quote', `${USD(t.quoted)} USDG`),
-      good ? row('Filled', `${USD(t.received)} USDG`, 'pos') : row('Minimum asked', `${USD(t.minOut)} USDG`),
-      good ? row('Price', `1 ETH = ${price} USDG`) : '',
-      t.status !== 'rejected' ? row('Gas', `${Number(t.gasUsed).toLocaleString('en-US')} units, ${ETH(t.fee, 8)} ETH`) : '',
-      row('Practice ETH', `${ETH(t.practiceEthBefore, 6)} to ${ETH(t.practiceEthAfter, 6)}`, 'neg'),
+      good ? row('Price', `1 ETH = ${USD(impliedPrice(t.amountIn, t.received))} USDG`) : row('Why', escapeHtml(t.reason || 'reverted'), 'bad'),
+      row('Gas', `${Number(t.gasUsed).toLocaleString('en-US')} units, ${ETH(t.fee, 8)} ETH`),
       row('Block', BigInt(t.blockNumber).toLocaleString('en-US')),
       row('Broadcast', 'Never'),
     ].join('');
-    sheet.innerHTML = `<div class="take-title"><h3>Take ${n}</h3><span class="chip${good ? '' : ' bad'}">${title}</span></div>
-      <p class="take-summary">${summary}${good ? '' : `<span class="why">${escapeHtml(t.reason || 'reverted')}</span>`}</p>
+    sheet.innerHTML = `<div class="take-title"><h3>Take ${n}</h3><span class="chip${good ? '' : ' bad'}">${good ? 'Filled' : 'Bad take'}</span></div>
+      <p class="take-summary">${summary}</p>
       <dl class="rows">${rows}</dl>`;
   }
 
-  let lastBad = false;
   async function roll(bad) {
     if (running) return;
-    const input = validate();
-    if (!input) {
-      (eAmount.textContent ? amountIn : accountIn).focus();
-      return;
-    }
-    lastBad = bad;
     running = true;
     rollBtn.disabled = true;
     badBtn.disabled = true;
-    rollBtn.textContent = 'Rolling';
+    live.dataset.state = 'loading';
+    liveText.textContent = 'Running';
     renderLoading();
     markStep('block');
     try {
-      const result = await runTake({
-        account: input.account,
-        practiceEth: ledger.eth,
-        amountIn: input.amount,
-        slippageBps: Number(slipIn.value),
+      const take = await runTake({
+        account: randomAddress(),
+        practiceEth: PRACTICE_ETH,
+        amountIn: AMOUNT,
+        slippageBps: SLIPPAGE_BPS,
         badTake: bad,
         onStep: markStep,
       });
-      ledger.takes += 1;
-      ledger.eth = result.practiceEthAfter;
-      if (result.status === 'filled') ledger.usdg += result.received;
-      showLedger();
-      renderTake(result, ledger.takes);
+      takeNo += 1;
+      renderTake(take, takeNo);
       live.dataset.state = 'ok';
-      liveText.textContent = `Block ${BigInt(result.blockNumber).toLocaleString('en-US')}`;
+      liveText.textContent = `Live, block ${BigInt(take.blockNumber).toLocaleString('en-US')}`;
     } catch (err) {
-      renderError(err);
+      renderError(err, bad);
     } finally {
       running = false;
       rollBtn.disabled = false;
       badBtn.disabled = false;
-      rollBtn.textContent = 'Roll the take';
     }
   }
 
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    roll(false);
-  });
+  rollBtn.addEventListener('click', () => roll(false));
   badBtn.addEventListener('click', () => roll(true));
-  showLedger();
 }
 
 function escapeHtml(s) {

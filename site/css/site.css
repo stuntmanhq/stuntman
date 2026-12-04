@@ -469,9 +469,9 @@ pre.code .c {
 
 .hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
-  gap: clamp(32px, 5vw, 64px);
-  align-items: start;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: clamp(32px, 5vw, 72px);
+  align-items: center;
 }
 
 .hero-copy {
@@ -560,6 +560,10 @@ pre.code .c {
   background: var(--dim);
 }
 
+.live[data-state='loading'] .dot {
+  background: var(--muted);
+}
+
 .live[data-state='ok'] .dot {
   background: var(--yellow);
 }
@@ -568,130 +572,13 @@ pre.code .c {
   background: var(--red);
 }
 
-.stage form {
-  padding: 18px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px 14px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.field.wide {
-  grid-column: 1 / -1;
-}
-
-.field label {
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.field .hint {
-  font-size: 13px;
-  color: var(--dim);
-}
-
-.input {
-  display: flex;
-  align-items: center;
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-  background: var(--bg);
-  min-height: 46px;
-}
-
-.input:focus-within {
-  border-color: var(--yellow);
-}
-
-.input input,
-.input select {
-  flex: 1 1 auto;
-  min-width: 0;
-  background: none;
-  border: 0;
-  color: var(--text);
-  font: 400 16px var(--mono);
-  padding: 10px 12px;
-  outline: none;
-  appearance: none;
-}
-
-.input select {
-  font-family: var(--sans);
-  cursor: pointer;
-  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
-  padding-right: 32px;
-}
-
-.input select option {
-  background: var(--panel);
-}
-
-.input input::placeholder {
-  color: var(--dim);
-  font-family: var(--sans);
-}
-
-.input .unit {
-  padding: 0 12px;
-  color: var(--dim);
-  font: 500 14px var(--mono);
-}
-
-.input[data-invalid='true'] {
-  border-color: var(--red);
-}
-
-.field .error {
-  color: var(--red);
-  font-size: 13px;
-  min-height: 0;
-}
-
-.stage .actions {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.stage .actions .btn {
-  flex: 1 1 180px;
-}
-
-@media (max-width: 480px) {
-  .stage form {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.stage {
+  margin: 0;
 }
 
 .sheet {
-  border-top: 1px solid var(--line);
-  padding: 18px;
-  min-height: 300px;
-}
-
-@media (max-width: 920px) {
-  .sheet {
-    min-height: 0;
-  }
-}
-
-.sheet-empty {
-  color: var(--dim);
-  font-size: 15px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  padding: 20px 20px 8px;
+  min-height: 292px;
 }
 
 .steps {
@@ -871,39 +758,53 @@ pre.code .c {
   align-items: flex-start;
 }
 
-.ledger {
+/* Under the take: the live run, kept small. */
+.stage-foot {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 12px 18px;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 14px 20px 18px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
-  color: var(--dim);
 }
 
-.ledger b {
-  color: var(--text);
-  font-family: var(--mono);
-  font-weight: 500;
+.btn.small {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 15px;
 }
 
-.ledger button {
+.textbtn {
   background: none;
   border: 0;
-  padding: 0;
+  padding: 0 4px;
+  min-height: 44px;
   color: var(--muted);
+  font: 500 15px var(--sans);
   text-decoration: underline;
   text-underline-offset: 3px;
-  font: inherit;
   cursor: pointer;
-  min-height: 44px;
-  min-width: 44px;
-  margin: -12px 0;
 }
 
-.ledger button:hover {
+.textbtn:hover {
   color: var(--yellow);
+}
+
+.textbtn[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.stage-foot .note {
+  flex: 1 1 100%;
+  font-size: 13px;
+  color: var(--dim);
+  margin-top: 6px;
+}
+
+.rows dd.bad {
+  color: var(--red);
+  font-family: var(--sans);
 }
 
 /* ---------- sections ---------- */

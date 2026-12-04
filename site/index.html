@@ -42,7 +42,6 @@
     </a>
     <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
     <nav class="nav" id="site-nav" aria-label="Main">
-      <a href="/#try">Try it</a>
       <a href="/#how">How it works</a>
       <a href="/docs">Docs</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
@@ -53,12 +52,12 @@
 
 <main id="main">
 
-  <section class="hero" id="try" aria-labelledby="hero-title">
+  <section class="hero" aria-labelledby="hero-title">
     <div class="wrap hero-grid">
       <div class="hero-copy">
         <p class="kicker">Practice mode for AI agents on Robinhood Chain</p>
         <h1 id="hero-title">Let the stuntman take the fall.</h1>
-        <p class="lede">Your agent uses the real apps, at real prices, with practice money. Every send is caught and played out on the live chain. Nothing is broadcast until you call action.</p>
+        <p class="lede">Your agent uses real apps at real prices with practice money. Every transaction it sends is caught and played out on the latest block, and nothing is broadcast. When the takes look clean, call action.</p>
         <div class="hero-actions">
           <div class="cmd">
             <code>npx stuntman init --new</code>
@@ -67,52 +66,35 @@
           <a class="btn" href="/docs">Read the docs</a>
         </div>
         <ul class="facts">
-          <li>Works with any MCP agent</li>
-          <li>Or as a drop-in RPC</li>
+          <li>Any MCP agent</li>
+          <li>Drop-in RPC</li>
           <li>Raxol ready</li>
-          <li>Open source, MIT</li>
+          <li>Open source</li>
         </ul>
       </div>
 
-      <div class="stage" id="demo">
-        <div class="stage-head">
-          <span><strong>Roll a take</strong> on live Robinhood Chain</span>
-          <span class="live" id="live" data-state="loading" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="live-text">Connecting</span></span>
-        </div>
-        <form id="take-form" novalidate>
-          <div class="field">
-            <label for="f-amount">Swap on Uniswap</label>
-            <div class="input"><input id="f-amount" name="amount" inputmode="decimal" autocomplete="off" value="0.05" aria-describedby="e-amount"><span class="unit">ETH</span></div>
-            <p class="error" id="e-amount" role="alert"></p>
-          </div>
-          <div class="field">
-            <label for="f-slip">For USDG, max slippage</label>
-            <div class="input"><select id="f-slip" name="slippage"><option value="10">0.1%</option><option value="50" selected>0.5%</option><option value="100">1%</option></select></div>
-          </div>
-          <div class="field wide">
-            <label for="f-account">Practise as</label>
-            <div class="input"><input id="f-account" name="account" autocomplete="off" spellcheck="false" placeholder="A fresh practice wallet" aria-describedby="h-account e-account"></div>
-            <p class="hint" id="h-account">Or paste any address. Watch only: nothing is signed and nothing leaves any wallet.</p>
-            <p class="error" id="e-account" role="alert"></p>
-          </div>
-          <div class="actions">
-            <button class="btn primary" type="submit" id="roll">Roll the take</button>
-            <button class="btn" type="button" id="roll-bad">Roll a bad take</button>
-          </div>
-        </form>
+      <figure class="stage" id="demo" aria-labelledby="demo-title">
+        <figcaption class="stage-head">
+          <span id="demo-title">What your agent gets back</span>
+          <span class="live" id="live" data-state="example"><span class="dot" aria-hidden="true"></span><span id="live-text">Example</span></span>
+        </figcaption>
         <div class="sheet" id="sheet" aria-live="polite">
-          <div class="sheet-empty">
-            <p>Press roll. Stuntman quotes the swap on Uniswap, then plays it out on the latest Robinhood Chain block with practice ETH.</p>
-            <p>A bad take asks for more than the pool can give, so you can see how a failed send looks.</p>
-          </div>
+          <div class="take-title"><h3>Take 3</h3><span class="chip">Filled</span></div>
+          <p class="take-summary">Swapped 0.05 ETH for 78.36 USDG</p>
+          <dl class="rows">
+            <dt>Quote</dt><dd>78.36 USDG</dd>
+            <dt>Price</dt><dd>1 ETH = 1,567.22 USDG</dd>
+            <dt>Gas</dt><dd>154,926 units, 0.00000311 ETH</dd>
+            <dt>Block</dt><dd>129,795,918</dd>
+            <dt>Broadcast</dt><dd>Never</dd>
+          </dl>
         </div>
-        <div class="ledger">
-          <span>Practice ETH <b id="led-eth">1</b></span>
-          <span>USDG from takes <b id="led-usdg">0</b></span>
-          <span>Takes <b id="led-takes">0</b></span>
-          <button type="button" id="led-reset">Reset</button>
+        <div class="stage-foot">
+          <button class="btn primary small" type="button" id="roll">Run one live</button>
+          <button class="textbtn" type="button" id="roll-bad">or a failing one</button>
+          <p class="note">A real Uniswap quote and swap on Robinhood Chain, played out with practice ETH from your browser.</p>
         </div>
-      </div>
+      </figure>
     </div>
   </section>
 
@@ -192,6 +174,7 @@
     <nav aria-label="Footer">
       <a href="/docs">Docs</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>
       <a href="https://x.com/stuntmanhq" rel="noopener">X</a>
       <a href="/terms">Terms</a>
       <a href="/privacy">Privacy</a>
