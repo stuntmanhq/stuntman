@@ -1,0 +1,39 @@
+name: Publish to npm
+
+# Run by hand from the Actions tab. The first release uses an NPM_TOKEN
+# secret; once trusted publishing is set up on npmjs.com, delete the secret
+# and this workflow publishes with GitHub's OIDC token instead.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Use a recent npm (trusted publishing needs 11.5.1 or later)
+        run: npm install -g npm@latest
+      - run: npm ci
+      - run: npm test
+      - name: Stop if this version is already on npm
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "stuntman@$VERSION" version >/dev/null 2>&1; then
+            echo "stuntman@$VERSION is already published. Bump the version in package.json first."
+            exit 1
+          fi
+      - name: Publish
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
+          fi
+          npm publish --provenance --access public --ignore-scripts
