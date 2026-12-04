@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+// Test fixtures only. Never deployed anywhere but a local test chain.
+
+/// Standard ERC-20: balances at slot 0, allowances at slot 1.
+contract TestToken {
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+    string public symbol;
+    uint8 public decimals;
+    uint256 public totalSupply;
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+
+    constructor(string memory s, uint8 d) {
+        symbol = s;
+        decimals = d;
+    }
+
+    function mint(address to, uint256 amount) external {
+        balanceOf[to] += amount;
+        totalSupply += amount;
+        emit Transfer(address(0), to, amount);
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        emit Approval(msg.sender, spender, amount);
+        return true;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        require(balanceOf[msg.sender] >= amount, "insufficient balance");
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        emit Transfer(msg.sender, to, amount);
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        uint256 allowed = allowance[from][msg.sender];
+        require(allowed >= amount, "insufficient allowance");
+        // Like OpenZeppelin v5: spending an allowance emits no Approval event.
+        if (allowed != type(uint256).max) allowance[from][msg.sender] = allowed - amount;
+        require(balanceOf[from] >= amount, "insufficient balance");
+        balanceOf[from] -= amount;
+        balanceOf[to] += amount;
+        emit Transfer(from, to, amount);
+        return true;
+    }
+}
+
+/// ERC-20 with OpenZeppelin v5 namespaced (ERC-7201) storage.
+contract NamespacedToken {
+    // keccak256(abi.encode(uint256(keccak256("openzeppelin.storage.ERC20")) - 1)) & ~bytes32(uint256(0xff))
+    bytes32 private constant LOCATION = 0x52c63247e1f47db19d5ce0460030c497f067ca4cebf71ba98eeadabe20bace00;
+
+    struct Store {
+        mapping(address => uint256) balances;
+        mapping(address => mapping(address => uint256)) allowances;
+        uint256 totalSupply;
+    }
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+
+    function _s() private pure returns (Store storage $) {
+        assembly {
+            $.slot := LOCATION
+        }
+    }
+
+    function symbol() external pure returns (string memory) {
+        return "NSX";
+    }
+
+    function decimals() external pure returns (uint8) {
+        return 6;
+    }
+
+    function balanceOf(address a) external view returns (uint256) {
+        return _s().balances[a];
+    }
+
+    function allowance(address o, address s) external view returns (uint256) {
+        return _s().allowances[o][s];
+    }
+
+    function mint(address to, uint256 amount) external {
+        _s().balances[to] += amount;
+        emit Transfer(address(0), to, amount);
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        _s().allowances[msg.sender][spender] = amount;
+        emit Approval(msg.sender, spender, amount);
+        return true;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        Store storage $ = _s();
+        require($.balances[msg.sender] >= amount, "insufficient balance");
+        $.balances[msg.sender] -= amount;
+        $.balances[to] += amount;
+        emit Transfer(msg.sender, to, amount);
+        return true;
+    }
+}
+
+/// Minimal WETH9.
+contract TestWETH {
+    string public constant symbol = "WETH";
+    uint8 public constant decimals = 18;
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+    event Deposit(address indexed dst, uint256 wad);
+    event Withdrawal(address indexed src, uint256 wad);
+
+    function deposit() public payable {
+        balanceOf[msg.sender] += msg.value;
+        emit Deposit(msg.sender, msg.value);
+    }
+
+    function withdraw(uint256 wad) external {
+        require(balanceOf[msg.sender] >= wad, "insufficient balance");
+        balanceOf[msg.sender] -= wad;
+        (bool ok,) = msg.sender.call{value: wad}("");
+        require(ok, "eth transfer failed");
+        emit Withdrawal(msg.sender, wad);
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        emit Approval(msg.sender, spender, amount);
+        return true;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        require(balanceOf[msg.sender] >= amount, "insufficient balance");
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        emit Transfer(msg.sender, to, amount);
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        if (from != msg.sender) {
+            uint256 allowed = allowance[from][msg.sender];
+            require(allowed >= amount, "insufficient allowance");
+            if (allowed != type(uint256).max) allowance[from][msg.sender] = allowed - amount;
+        }
+        require(balanceOf[from] >= amount, "insufficient balance");
+        balanceOf[from] -= amount;
+        balanceOf[to] += amount;
+        emit Transfer(from, to, amount);
+        return true;
+    }
+
+    receive() external payable {
+        deposit();
+    }
+}
+
+interface IERC20Like {
+    function transferFrom(address, address, uint256) external returns (bool);
+    function transfer(address, uint256) external returns (bool);
+    function balanceOf(address) external view returns (uint256);
+    function approve(address, uint256) external returns (bool);
+}
+
+/// Constant-product pool with a 0.3% fee.
+contract TestPool {
+    address public token0;
+    address public token1;
+    uint256 public reserve0;
+    uint256 public reserve1;
+
+    constructor(address a, address b) {
+        token0 = a;
+        token1 = b;
+    }
+
+    function seed(uint256 a0, uint256 a1) external {
+        IERC20Like(token0).transferFrom(msg.sender, address(this), a0);
+        IERC20Like(token1).transferFrom(msg.sender, address(this), a1);
+        reserve0 += a0;
+        reserve1 += a1;
+    }
+
+    function quote(address tokenIn, uint256 amountIn) public view returns (uint256) {
+        (uint256 rin, uint256 rout) = tokenIn == token0 ? (reserve0, reserve1) : (reserve1, reserve0);
+        uint256 inWithFee = amountIn * 997;
+        return (inWithFee * rout) / (rin * 1000 + inWithFee);
+    }
+
+    function swap(address tokenIn, uint256 amountIn, uint256 minOut) external returns (uint256 out) {
+        return _swap(tokenIn, amountIn, minOut, msg.sender, msg.sender);
+    }
+
+    function swapFor(address tokenIn, uint256 amountIn, uint256 minOut, address payer, address to)
+        external
+        returns (uint256 out)
+    {
+        require(msg.sender == payer || payer == address(this), "payer must be caller");
+        return _swap(tokenIn, amountIn, minOut, payer, to);
+    }
+
+    function _swap(address tokenIn, uint256 amountIn, uint256 minOut, address payer, address to)
+        private
+        returns (uint256 out)
+    {
+        require(tokenIn == token0 || tokenIn == token1, "unknown token");
+        out = quote(tokenIn, amountIn);
+        require(out >= minOut, "slippage: output below minimum");
+        if (payer != address(this)) IERC20Like(tokenIn).transferFrom(payer, address(this), amountIn);
+        address tokenOut = tokenIn == token0 ? token1 : token0;
+        IERC20Like(tokenOut).transfer(to, out);
+        if (tokenIn == token0) {
+            reserve0 += amountIn;
+            reserve1 -= out;
+        } else {
+            reserve1 += amountIn;
+            reserve0 -= out;
+        }
+    }
+}
+
+/// Swaps ETH for a token through WETH and a pool.
+contract TestRouter {
+    TestWETH public immutable weth;
+    TestPool public immutable pool;
+
+    constructor(TestWETH w, TestPool p) {
+        weth = w;
+        pool = p;
+    }
+
+    function swapETHForToken(uint256 minOut) external payable returns (uint256 out) {
+        weth.deposit{value: msg.value}();
+        weth.approve(address(pool), msg.value);
+        out = pool.swap(address(weth), msg.value, minOut);
+        address tokenOut = pool.token0() == address(weth) ? pool.token1() : pool.token0();
+        IERC20Like(tokenOut).transfer(msg.sender, out);
+    }
+
+    receive() external payable {}
+}
+
+contract TestReverter {
+    function fail() external pure {
+        revert("nope");
+    }
+}
+
+/// Permit2 stand-in with the canonical storage layout:
+/// slot 0 nonceBitmap, slot 1 allowance[owner][token][spender] packed
+/// (amount uint160 | expiration uint48 | nonce uint48).
+contract TestPermit2 {
+    struct PackedAllowance {
+        uint160 amount;
+        uint48 expiration;
+        uint48 nonce;
+    }
+
+    mapping(address => mapping(uint256 => uint256)) public nonceBitmap;
+    mapping(address => mapping(address => mapping(address => PackedAllowance))) public allowance;
+
+    event Approval(address indexed owner, address indexed token, address indexed spender, uint160 amount, uint48 expiration);
+
+    function approve(address token, address spender, uint160 amount, uint48 expiration) external {
+        PackedAllowance storage a = allowance[msg.sender][token][spender];
+        a.amount = amount;
+        a.expiration = expiration;
+        emit Approval(msg.sender, token, spender, amount, expiration);
+    }
+
+    function transferFrom(address from, address to, uint160 amount, address token) external {
+        PackedAllowance storage a = allowance[from][token][msg.sender];
+        require(block.timestamp <= a.expiration, "AllowanceExpired");
+        if (a.amount != type(uint160).max) {
+            require(a.amount >= amount, "InsufficientAllowance");
+            a.amount -= amount;
+        }
+        IERC20Like(token).transferFrom(from, to, amount);
+    }
+}
+
+/// Pulls tokens through Permit2, like a router that uses it.
+contract TestPermit2Puller {
+    TestPermit2 public immutable permit2;
+
+    constructor(TestPermit2 p) {
+        permit2 = p;
+    }
+
+    function pull(address token, uint160 amount, address to) external {
+        permit2.transferFrom(msg.sender, to, amount, token);
+    }
+}

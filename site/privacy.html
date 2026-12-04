@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Privacy: Stuntman</title>
+<meta name="description" content="Stuntman has no accounts, no analytics and no cookies. Here is exactly what goes where.">
+<link rel="canonical" href="https://stuntmanhq.com/privacy">
+<meta name="theme-color" content="#121314">
+<meta property="og:site_name" content="Stuntman">
+<meta property="og:title" content="Privacy: Stuntman">
+<meta property="og:description" content="Stuntman has no accounts, no analytics and no cookies. Here is exactly what goes where.">
+<meta property="og:image" content="https://stuntmanhq.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css">
+<script type="module" src="/js/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="Stuntman home">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><defs><clipPath id="arm-h"><path d="M7 14 40 8l1 5-33 6Z"/></clipPath></defs><g clip-path="url(#arm-h)"><path fill="#F2C230" d="M0 0h48v24H0z"/><path fill="#121314" d="M14 0h5l-4 24h-5Zm13 0h5l-4 24h-5Zm13 0h5l-4 24h-5Z"/></g><rect x="8" y="21" width="32" height="19" rx="3" fill="#EDEBE6"/></svg>
+      <span>Stuntman</span>
+    </a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="nav" id="site-nav" aria-label="Main">
+      <a href="/#try">Try it</a>
+      <a href="/#how">How it works</a>
+      <a href="/docs">Docs</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a class="btn primary cta" href="/docs#start">Get started</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap page-head">
+    <p class="kicker">Privacy</p>
+    <h1>Privacy notice</h1>
+    <p class="updated">Last updated 4 December 2026</p>
+  </div>
+  <div class="wrap legal">
+    <article class="prose">
+      <p>Short version: Stuntman has no accounts, no analytics, no cookies and no servers of its own that receive your data.</p>
+
+      <h2 id="site">This website</h2>
+      <ul>
+        <li>No cookies, no tracking scripts, no analytics, no ads.</li>
+        <li>The site is hosted on Vercel, which keeps standard request logs such as IP address and browser type to run and protect the service.</li>
+        <li>The live demo runs entirely in your browser. When you roll a take, your browser sends requests straight to the public Robinhood Chain RPC at rpc.mainnet.chain.robinhood.com. Those requests include the wallet address you typed, or a random address created for the visit, and the swap amount. That RPC is run by a third party under its own privacy terms. Stuntman never sees these requests.</li>
+        <li>Practice balances in the demo live in the page and are gone when you close or reload it.</li>
+      </ul>
+
+      <h2 id="software">The software</h2>
+      <ul>
+        <li>Stuntman runs on your machine. Settings, practice balances and takes are stored in <code>~/.stuntman</code> (or <code>STUNTMAN_HOME</code>) and never uploaded.</li>
+        <li>With <code>init --new</code>, a practice key is created and stored in that folder with owner-only permissions. It holds no real funds.</li>
+        <li>The software talks to the RPC node you configure, which by default is the public Robinhood Chain RPC. That node sees the addresses and calls your agent makes, as it would without Stuntman.</li>
+        <li>Running it with <code>npx</code> downloads the package from the npm registry, under npm's terms.</li>
+        <li>There is no telemetry.</li>
+      </ul>
+
+      <h2 id="contact">Contact</h2>
+      <p>Questions about privacy go to <a href="https://github.com/stuntmanhq/stuntman/issues" rel="noopener">GitHub issues</a>. Do not post keys or personal details there.</p>
+    </article>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>&copy; <span data-year>2026</span> Stuntman. Practice mode for AI agents.</span>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a href="https://x.com/stuntmanhq" rel="noopener">X</a>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

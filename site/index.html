@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stuntman: practice mode for AI agents on Robinhood Chain</title>
+<meta name="description" content="Your agent uses real apps at real prices with practice money. Every send is caught and played out on live Robinhood Chain. Nothing is broadcast.">
+<link rel="canonical" href="https://stuntmanhq.com/">
+<meta name="theme-color" content="#121314">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Stuntman">
+<meta property="og:title" content="Stuntman: let the stuntman take the fall">
+<meta property="og:description" content="Practice mode for AI agents on Robinhood Chain. Real apps, real prices, practice money. Nothing is broadcast.">
+<meta property="og:url" content="https://stuntmanhq.com/">
+<meta property="og:image" content="https://stuntmanhq.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Stuntman clapperboard logo with the line: let the stuntman take the fall.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@stuntmanhq">
+<meta name="twitter:title" content="Stuntman: let the stuntman take the fall">
+<meta name="twitter:description" content="Practice mode for AI agents on Robinhood Chain. Real apps, real prices, practice money.">
+<meta name="twitter:image" content="https://stuntmanhq.com/og.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://rpc.mainnet.chain.robinhood.com" crossorigin>
+<link rel="stylesheet" href="/css/site.css">
+<script type="module" src="/js/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="Stuntman home">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><defs><clipPath id="arm-h"><path d="M7 14 40 8l1 5-33 6Z"/></clipPath></defs><g clip-path="url(#arm-h)"><path fill="#F2C230" d="M0 0h48v24H0z"/><path fill="#121314" d="M14 0h5l-4 24h-5Zm13 0h5l-4 24h-5Zm13 0h5l-4 24h-5Z"/></g><rect x="8" y="21" width="32" height="19" rx="3" fill="#EDEBE6"/></svg>
+      <span>Stuntman</span>
+    </a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="nav" id="site-nav" aria-label="Main">
+      <a href="/#try">Try it</a>
+      <a href="/#how">How it works</a>
+      <a href="/docs">Docs</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a class="btn primary cta" href="/docs#start">Get started</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <section class="hero" id="try" aria-labelledby="hero-title">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="kicker">Practice mode for AI agents on Robinhood Chain</p>
+        <h1 id="hero-title">Let the stuntman take the fall.</h1>
+        <p class="lede">Your agent uses the real apps, at real prices, with practice money. Every send is caught and played out on the live chain. Nothing is broadcast until you call action.</p>
+        <div class="hero-actions">
+          <div class="cmd">
+            <code>npx stuntman init --new</code>
+            <button class="copy" type="button" data-copy="npx stuntman init --new" aria-label="Copy the setup command">Copy</button>
+          </div>
+          <a class="btn" href="/docs">Read the docs</a>
+        </div>
+        <ul class="facts">
+          <li>Works with any MCP agent</li>
+          <li>Or as a drop-in RPC</li>
+          <li>Open source, MIT</li>
+        </ul>
+      </div>
+
+      <div class="stage" id="demo">
+        <div class="stage-head">
+          <span><strong>Roll a take</strong> on live Robinhood Chain</span>
+          <span class="live" id="live" data-state="loading" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="live-text">Connecting</span></span>
+        </div>
+        <form id="take-form" novalidate>
+          <div class="field">
+            <label for="f-amount">Swap on Uniswap</label>
+            <div class="input"><input id="f-amount" name="amount" inputmode="decimal" autocomplete="off" value="0.05" aria-describedby="e-amount"><span class="unit">ETH</span></div>
+            <p class="error" id="e-amount" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="f-slip">For USDG, max slippage</label>
+            <div class="input"><select id="f-slip" name="slippage"><option value="10">0.1%</option><option value="50" selected>0.5%</option><option value="100">1%</option></select></div>
+          </div>
+          <div class="field wide">
+            <label for="f-account">Practise as</label>
+            <div class="input"><input id="f-account" name="account" autocomplete="off" spellcheck="false" placeholder="A fresh practice wallet" aria-describedby="h-account e-account"></div>
+            <p class="hint" id="h-account">Or paste any address. Watch only: nothing is signed and nothing leaves any wallet.</p>
+            <p class="error" id="e-account" role="alert"></p>
+          </div>
+          <div class="actions">
+            <button class="btn primary" type="submit" id="roll">Roll the take</button>
+            <button class="btn" type="button" id="roll-bad">Roll a bad take</button>
+          </div>
+        </form>
+        <div class="sheet" id="sheet" aria-live="polite">
+          <div class="sheet-empty">
+            <p>Press roll. Stuntman quotes the swap on Uniswap, then plays it out on the latest Robinhood Chain block with practice ETH.</p>
+            <p>A bad take asks for more than the pool can give, so you can see how a failed send looks.</p>
+          </div>
+        </div>
+        <div class="ledger">
+          <span>Practice ETH <b id="led-eth">1</b></span>
+          <span>USDG from takes <b id="led-usdg">0</b></span>
+          <span>Takes <b id="led-takes">0</b></span>
+          <button type="button" id="led-reset">Reset</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">How it works</p>
+        <h2 id="how-title">Same agent. Same apps. No real money on the line.</h2>
+        <p class="lede">Stuntman sits where the money would leave: at the wallet. Everything before it is real. Nothing after it happens.</p>
+      </div>
+      <ol class="path">
+        <li><span class="who">Agent</span><p class="what"><strong>Decides to trade</strong>Your prompt, your model, your tools. Nothing changes.</p></li>
+        <li><span class="who">App</span><p class="what"><strong>Builds a real transaction</strong>Live quotes from live pools, the same calldata a real trade uses.</p></li>
+        <li class="catch"><span class="who">Stuntman</span><p class="what"><strong>Catches the send</strong>Plays it out on the latest block with practice balances on top.</p></li>
+        <li><span class="who">Chain</span><p class="what"><strong>Read, never written</strong>The take is recorded. Nothing is broadcast.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section" id="connect" aria-labelledby="connect-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Connect</p>
+        <h2 id="connect-title">One line in, one line out.</h2>
+        <p class="lede">Point your agent at Stuntman instead of its wallet. When the takes look right, point it back.</p>
+      </div>
+      <div class="split">
+        <div>
+          <h3>As a wallet tool</h3>
+          <p>For agents that use MCP. Stuntman becomes the wallet: it gives the address, sends transactions, shows balances and takes.</p>
+          <div class="cmd">
+            <code>claude mcp add stuntman -- npx -y stuntman mcp</code>
+            <button class="copy" type="button" data-copy="claude mcp add stuntman -- npx -y stuntman mcp" aria-label="Copy the MCP command">Copy</button>
+          </div>
+          <p>Codex, Cursor and any other MCP client work too. <a href="/docs#connect">See the setup lines</a>.</p>
+        </div>
+        <div>
+          <h3>As an RPC</h3>
+          <p>For agents that sign and send their own transactions with viem, ethers, web3.py or Foundry. Reads go to the chain, sends stop here.</p>
+          <div class="cmd">
+            <code>npx stuntman rpc</code>
+            <button class="copy" type="button" data-copy="npx stuntman rpc" aria-label="Copy the RPC command">Copy</button>
+          </div>
+          <p>Then use <code>http://127.0.0.1:8545</code> as the RPC address.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="takes" aria-labelledby="takes-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Takes</p>
+        <h2 id="takes-title">Every send becomes a take.</h2>
+        <p class="lede">A take is what would have happened, in plain words, with the numbers to back it.</p>
+      </div>
+      <dl class="defs">
+        <dt>Filled or bad</dt>
+        <dd>Filled means the chain would have accepted it. A bad take says why not: the revert message, an overspend, out of gas, or not enough ETH to pay for it.</dd>
+        <dt>Balance changes</dt>
+        <dd>What left and what arrived, read from the token contracts before and after, not guessed from events.</dd>
+        <dt>Approvals</dt>
+        <dd>Every allowance the agent granted, including Permit2, with unlimited approvals called out.</dd>
+        <dt>Gas</dt>
+        <dd>Charged at the live gas price, on reverts too, the way the chain would charge it.</dd>
+        <dt>Practice ledger</dt>
+        <dd>Balances, allowances and the nonce carry over between takes, so a multi-step strategy plays out in order.</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section class="section" id="go-live" aria-labelledby="live-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Call action</p>
+        <h2 id="live-title">Ready when the takes say so.</h2>
+        <p class="lede">Run <code>npx stuntman status</code> for the go-live checklist.</p>
+      </div>
+      <ol class="rules">
+        <li><div>At least ten takes<span>Enough to see the agent handle more than one situation.</span></div></li>
+        <li><div>No bad takes in the last ten<span>Reverts and overspends are the cheapest lessons it will ever get.</span></div></li>
+        <li><div>No unlimited approvals in the last ten<span>An agent that approves exactly what it spends is an agent you can leave alone.</span></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section" id="roadmap" aria-labelledby="roadmap-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Roadmap</p>
+        <h2 id="roadmap-title">Practice mode is the first stunt.</h2>
+      </div>
+      <table class="roadmap">
+        <tbody>
+          <tr class="now"><th scope="row">0.1</th><td><b>Practice wallet and RPC.</b> Takes, practice ledger, go-live checklist, three simulation backends.</td></tr>
+          <tr><th scope="row">0.2</th><td><b>Take reports.</b> Shareable reports and agent scorecards.</td></tr>
+          <tr><th scope="row">0.3</th><td><b>Replay.</b> Run a strategy back through days that already happened.</td></tr>
+          <tr><th scope="row">0.4</th><td><b>Adapters.</b> Agent wallets and settlement layers that sign on their own.</td></tr>
+          <tr><th scope="row">0.5</th><td><b>Limits.</b> Spend, slippage and approval caps, enforced in practice before they are enforced live.</td></tr>
+          <tr><th scope="row">0.6</th><td><b>Hosted runs.</b> Practice in the cloud with a dashboard.</td></tr>
+          <tr><th scope="row">0.7</th><td><b>Graduation.</b> A signed record that an agent passed its takes.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="close-title">
+    <div class="wrap closing">
+      <h2 id="close-title">Until your agent does its own stunts.</h2>
+      <p class="lede">One command to start. One line to go live.</p>
+      <div class="row">
+        <div class="cmd">
+          <code>npx stuntman init --new</code>
+          <button class="copy" type="button" data-copy="npx stuntman init --new" aria-label="Copy the setup command">Copy</button>
+        </div>
+        <a class="btn" href="/docs#start">Setup guide</a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>&copy; <span data-year>2026</span> Stuntman. Practice mode for AI agents.</span>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a href="https://x.com/stuntmanhq" rel="noopener">X</a>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

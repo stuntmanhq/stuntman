@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.stuntman/
+*.log
+.env
+.env.*
+.DS_Store
+.vercel/
+test/.build/
+scratch/

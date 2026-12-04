@@ -1,0 +1,224 @@
+// Practice state on disk: virtual balances, allowances, nonces and the log of takes.
+// The RPC proxy and the MCP server can run at the same time, so every write goes
+// through a small cross-process lock and an atomic rename.
+
+import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, statSync, appendFileSync } from 'node:fs';
+import { ensureHome } from './config.js';
+
+export type Hex = `0x${string}`;
+
+export interface SlotRef {
+  /** Storage slot holding the value for this holder (or owner/spender pair). */
+  slot: Hex;
+}
+
+export interface TokenInfo {
+  address: Hex;
+  symbol: string;
+  decimals: number;
+  /** false when no ERC-20 metadata could be read. */
+  erc20: boolean;
+}
+
+export interface Permit2Allowance {
+  amount: string; // uint160 as decimal string
+  expiration: number;
+  nonce: number;
+}
+
+export interface AccountState {
+  /** Virtual ETH balance in wei, or undefined to use the real balance. */
+  eth?: string;
+  /** Practice nonce: the next nonce the account will use. */
+  nonce?: number;
+  /** Virtual ERC-20 balances (wei-like base units, decimal strings), keyed by token. */
+  tokens: Record<string, string>;
+  /** Virtual ERC-20 allowances: token -> spender -> amount. */
+  allowances: Record<string, Record<string, string>>;
+  /** Virtual Permit2 allowances: token -> spender -> allowance. */
+  permit2: Record<string, Record<string, Permit2Allowance>>;
+}
+
+export interface PracticeState {
+  version: 1;
+  chainId: number;
+  account: Hex;
+  accountState: AccountState;
+  /** Token metadata cache. */
+  tokens: Record<string, TokenInfo>;
+  /** Discovered storage slots, keyed by `${kind}:${token}:${holder}[:${spender}]`. */
+  slots: Record<string, Hex | null>;
+  /** Number of takes recorded so far. */
+  takeCount: number;
+  /** Practice transaction hash -> take id. */
+  hashes: Record<string, number>;
+}
+
+export interface BalanceChange {
+  token: Hex | 'ETH';
+  symbol: string;
+  decimals: number;
+  before: string;
+  after: string;
+  delta: string;
+}
+
+export interface ApprovalChange {
+  token: Hex;
+  symbol: string;
+  decimals: number;
+  spender: Hex;
+  amount: string;
+  kind: 'erc20' | 'permit2';
+}
+
+export type TakeStatus = 'filled' | 'reverted' | 'rejected';
+
+export interface TakeLog {
+  address: Hex;
+  topics: Hex[];
+  data: Hex;
+}
+
+export interface Take {
+  id: number;
+  at: string;
+  account: Hex;
+  source: 'rpc' | 'mcp' | 'cli';
+  backend: 'simulateV1' | 'debug' | 'compat' | 'none';
+  request: { to: Hex | null; data: Hex; value: string; nonce?: number };
+  status: TakeStatus;
+  /** Short plain-language summary, e.g. "Swapped 50 USDG for 0.33 TSLA". */
+  summary: string;
+  reason?: string;
+  gasUsed?: string;
+  gasPrice?: string;
+  gasCostWei?: string;
+  changes: BalanceChange[];
+  approvals: ApprovalChange[];
+  notes: string[];
+  txHash: Hex;
+  blockNumber: string;
+  blockHash: Hex;
+  logs: TakeLog[];
+  returnData?: Hex;
+}
+
+function emptyAccount(): AccountState {
+  return { tokens: {}, allowances: {}, permit2: {} };
+}
+
+export function freshState(chainId: number, account: Hex): PracticeState {
+  return {
+    version: 1,
+    chainId,
+    account,
+    accountState: emptyAccount(),
+    tokens: {},
+    slots: {},
+    takeCount: 0,
+    hashes: {},
+  };
+}
+
+export function statePath(): string {
+  return join(ensureHome(), 'state.json');
+}
+
+export function takesPath(): string {
+  return join(ensureHome(), 'takes.jsonl');
+}
+
+function lockPath(): string {
+  return join(ensureHome(), 'state.lock');
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Run fn while holding the cross-process lock. */
+export async function withLock<T>(fn: () => Promise<T>): Promise<T> {
+  const path = lockPath();
+  const started = Date.now();
+  for (;;) {
+    try {
+      mkdirSync(path);
+      break;
+    } catch {
+      // A lock older than 60s belongs to a process that died mid-write.
+      try {
+        if (Date.now() - statSync(path).mtimeMs > 60_000) {
+          rmSync(path, { recursive: true, force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() - started > 30_000) {
+        throw new Error(`Timed out waiting for the practice state lock at ${path}. If no other Stuntman process is running, delete that folder.`);
+      }
+      await sleep(25);
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    rmSync(path, { recursive: true, force: true });
+  }
+}
+
+export function readState(chainId: number, account: Hex): PracticeState {
+  const path = statePath();
+  if (!existsSync(path)) return freshState(chainId, account);
+  const parsed = JSON.parse(readFileSync(path, 'utf8')) as PracticeState;
+  // A state for a different account or chain is stale: start clean.
+  if (parsed.account?.toLowerCase() !== account.toLowerCase() || parsed.chainId !== chainId) {
+    return freshState(chainId, account);
+  }
+  parsed.accountState ??= emptyAccount();
+  parsed.accountState.tokens ??= {};
+  parsed.accountState.allowances ??= {};
+  parsed.accountState.permit2 ??= {};
+  parsed.tokens ??= {};
+  parsed.slots ??= {};
+  parsed.hashes ??= {};
+  return parsed;
+}
+
+export function writeState(state: PracticeState): void {
+  const path = statePath();
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
+  renameSync(tmp, path);
+}
+
+export function appendTake(take: Take): void {
+  appendFileSync(takesPath(), JSON.stringify(take) + '\n', { mode: 0o600 });
+}
+
+export function readTakes(): Take[] {
+  const path = takesPath();
+  if (!existsSync(path)) return [];
+  const out: Take[] = [];
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      out.push(JSON.parse(trimmed) as Take);
+    } catch {
+      // A half-written last line (crash mid-append) is skipped, not fatal.
+    }
+  }
+  return out;
+}
+
+export function findTakeByHash(hash: string): Take | undefined {
+  const lower = hash.toLowerCase();
+  return readTakes().find((t) => t.txHash.toLowerCase() === lower);
+}
+
+export function resetPractice(chainId: number, account: Hex): void {
+  writeState(freshState(chainId, account));
+  const takes = takesPath();
+  if (existsSync(takes)) rmSync(takes);
+}

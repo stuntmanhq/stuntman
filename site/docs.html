@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Docs: Stuntman</title>
+<meta name="description" content="Set up Stuntman, connect your agent as an MCP wallet or an RPC, read takes, add practice funds, and check when your agent is ready to go live.">
+<link rel="canonical" href="https://stuntmanhq.com/docs">
+<meta name="theme-color" content="#121314">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Stuntman">
+<meta property="og:title" content="Stuntman docs">
+<meta property="og:description" content="Set up practice mode for your agent on Robinhood Chain in one command.">
+<meta property="og:url" content="https://stuntmanhq.com/docs">
+<meta property="og:image" content="https://stuntmanhq.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@stuntmanhq">
+<meta name="twitter:image" content="https://stuntmanhq.com/og.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css">
+<script type="module" src="/js/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="Stuntman home">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><defs><clipPath id="arm-h"><path d="M7 14 40 8l1 5-33 6Z"/></clipPath></defs><g clip-path="url(#arm-h)"><path fill="#F2C230" d="M0 0h48v24H0z"/><path fill="#121314" d="M14 0h5l-4 24h-5Zm13 0h5l-4 24h-5Zm13 0h5l-4 24h-5Z"/></g><rect x="8" y="21" width="32" height="19" rx="3" fill="#EDEBE6"/></svg>
+      <span>Stuntman</span>
+    </a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="nav" id="site-nav" aria-label="Main">
+      <a href="/#try">Try it</a>
+      <a href="/#how">How it works</a>
+      <a href="/docs" aria-current="page">Docs</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a class="btn primary cta" href="/docs#start">Get started</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap page-head">
+    <p class="kicker">Docs</p>
+    <h1>Practice first. Then call action.</h1>
+    <p class="lede">Stuntman gives your agent a practice wallet on Robinhood Chain. This page covers setup, connecting an agent, reading takes and going live.</p>
+  </div>
+
+  <div class="wrap docs">
+    <aside class="toc" aria-label="On this page">
+      <p>On this page</p>
+      <ol>
+        <li><a href="#start">Start</a></li>
+        <li><a href="#connect">Connect an agent</a></li>
+        <li><a href="#modes">Two ways to practise</a></li>
+        <li><a href="#funds">Practice funds</a></li>
+        <li><a href="#takes">Takes</a></li>
+        <li><a href="#go-live">Going live</a></li>
+        <li><a href="#commands">Commands</a></li>
+        <li><a href="#simulation">Simulation</a></li>
+        <li><a href="#rpc-node">Your RPC node</a></li>
+        <li><a href="#limits">Limits in 0.1</a></li>
+        <li><a href="#faq">Questions</a></li>
+      </ol>
+    </aside>
+
+    <article class="prose">
+      <h2 id="start">Start</h2>
+      <p>You need Node.js 20 or newer. Nothing else to install: <code>npx</code> fetches Stuntman when you run it.</p>
+      <pre class="code"><code>npx stuntman init --new --eth 1</code></pre>
+      <p>That creates a practice account with 1 practice ETH, checks what your RPC node supports, and prints the line to connect your agent. Settings and takes are kept in <code>~/.stuntman</code> on your machine.</p>
+      <p>To practise as your own wallet instead, see <a href="#modes">two ways to practise</a>.</p>
+
+      <h2 id="connect">Connect an agent</h2>
+      <p>Pick the one that matches how your agent sends transactions today.</p>
+      <h3>As a wallet tool (MCP)</h3>
+      <p>For agents that use a wallet through MCP. Stuntman replaces that wallet while you practise.</p>
+<pre class="code"><code><span class="c"># Claude Code</span>
+claude mcp add stuntman -- npx -y stuntman mcp
+
+<span class="c"># Codex</span>
+codex mcp add stuntman -- npx -y stuntman mcp</code></pre>
+      <p>For any other MCP client, add this to its server list:</p>
+<pre class="code"><code>{
+  "mcpServers": {
+    "stuntman": { "command": "npx", "args": ["-y", "stuntman", "mcp"] }
+  }
+}</code></pre>
+      <p>The agent gets these tools:</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>wallet_address</code></td><td>The address the agent is practising as, and the chain.</td></tr>
+            <tr><td><code>send_transaction</code></td><td>Sends what an app returned (to, data, value). Comes back with the take.</td></tr>
+            <tr><td><code>get_balances</code></td><td>Practice balances for ETH and every token touched.</td></tr>
+            <tr><td><code>list_takes</code>, <code>get_take</code></td><td>Recent takes, or one take in full.</td></tr>
+            <tr><td><code>fund_practice</code></td><td>Adds practice ETH or tokens.</td></tr>
+            <tr><td><code>practice_status</code></td><td>The go-live checklist.</td></tr>
+            <tr><td><code>reset_practice</code></td><td>Clears practice balances and takes, only when confirmed.</td></tr>
+            <tr><td><code>sign_message</code>, <code>sign_typed_data</code></td><td>Only with a practice key, for Permit2 permits and logins.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>As an RPC</h3>
+      <p>For agents that sign and send their own transactions with viem, ethers, web3.py or Foundry.</p>
+      <pre class="code"><code>npx stuntman rpc</code></pre>
+      <p>Then set the agent's RPC address to <code>http://127.0.0.1:8545</code> (change it with <code>--port</code>). Reads go to Robinhood Chain with practice balances on top, so quotes and balance checks see practice money. Sends are caught and become takes. Signing methods, and every other way of sending, are refused. The practice RPC only answers requests from your own machine.</p>
+
+      <h2 id="modes">Two ways to practise</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col"></th><th scope="col"><code>init --address &lt;wallet&gt;</code></th><th scope="col"><code>init --new</code></th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Practises as</th><td>Your real wallet, watch only</td><td>A new key that holds no real funds</td></tr>
+            <tr><th scope="row">Starts with</th><td>Your real balances</td><td>Nothing until you add practice funds</td></tr>
+            <tr><th scope="row">Signing</th><td>Your agent signs with its own key. Stuntman never forwards anything.</td><td>Stuntman can sign messages and Permit2 permits with the practice key.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Practising as your wallet is the closest rehearsal: the agent sees the balances it will really have. Nothing can leave the wallet, because Stuntman never sends a transaction anywhere.</p>
+
+      <h2 id="funds">Practice funds</h2>
+<pre class="code"><code>npx stuntman fund ETH 2
+npx stuntman fund 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168 500   <span class="c"># USDG</span>
+npx stuntman balances</code></pre>
+      <p>Amounts are in whole units. Practice balances are shown to every app the agent reads from. Stuntman finds where each token keeps its balances and confirms it with a test read before it uses it, so a token it cannot map is reported instead of guessed.</p>
+
+      <h2 id="takes">Takes</h2>
+      <p>Every send becomes a take. A take is either filled, meaning the chain would have accepted it, or a bad take with the reason.</p>
+<pre class="code"><code>$ npx stuntman takes
+   3  bad     Reverted: Too little received  (2026-12-04 15:12)
+   2  filled  Swapped 0.05 ETH for 78.104761 USDG  (2026-12-04 15:10)
+   1  filled  Sent 0.25 ETH  (2026-12-04 15:02)</code></pre>
+      <p><code>npx stuntman take 2</code> shows one take in full: balance changes, approvals, gas, the block it ran on and the practice hash. Add <code>--json</code> to either command for machine-readable output.</p>
+      <p>Stuntman behaves like a node where it matters. A send the account cannot pay for is refused with the node's own error. A reverted send still costs gas. The nonce moves with every accepted take, so agents that track nonces keep working.</p>
+
+      <h2 id="go-live">Going live</h2>
+      <p><code>npx stuntman status</code> shows the checklist:</p>
+      <ul>
+        <li>At least ten takes.</li>
+        <li>No bad takes in the last ten.</li>
+        <li>No unlimited approvals in the last ten.</li>
+      </ul>
+      <p>When it passes, swap the Stuntman wallet tool or RPC address back for your real one. That is the only change. From then on your agent does its own stunts.</p>
+
+      <h2 id="commands">Commands</h2>
+<pre class="code"><code>stuntman init --address &lt;wallet&gt; | --new  [--rpc &lt;url&gt;] [--eth &lt;amount&gt;]
+stuntman mcp                       <span class="c"># MCP server over stdio</span>
+stuntman rpc [--port 8545]         <span class="c"># practice RPC</span>
+stuntman connect [claude|codex|json]
+stuntman takes [--limit 20] [--json]
+stuntman take &lt;id&gt; [--json]
+stuntman balances [token ...]
+stuntman fund ETH &lt;amount&gt;
+stuntman fund &lt;token&gt; &lt;amount&gt;
+stuntman status
+stuntman reset --yes
+stuntman doctor                    <span class="c"># what your RPC node supports</span></code></pre>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Setting</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>STUNTMAN_HOME</code></td><td>Where settings and takes live. Default <code>~/.stuntman</code>.</td></tr>
+            <tr><td><code>STUNTMAN_RPC_URL</code></td><td>The node to read from. Default is the public Robinhood Chain RPC.</td></tr>
+            <tr><td><code>STUNTMAN_PORT</code></td><td>Port for <code>stuntman rpc</code>. Default 8545.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="simulation">Simulation</h2>
+      <p>Stuntman uses the best method your node supports and names it on every take.</p>
+      <ol>
+        <li><strong>eth_simulateV1.</strong> Balances, allowances and Permit2 allowances are read before and after the send inside the same simulated block. The public Robinhood Chain RPC supports this.</li>
+        <li><strong>debug_traceCall.</strong> Changes come from the call trace and its events.</li>
+        <li><strong>Compatibility.</strong> A small contract stands in at the agent's address for a single call, then reads balances back. Works on any node that supports state overrides.</li>
+      </ol>
+      <p>Every take runs on the latest block, so prices, liquidity and gas are whatever the chain says right now.</p>
+
+      <h2 id="rpc-node">Your RPC node</h2>
+      <p>The public Robinhood Chain RPC is rate limited and meant for light use. Stuntman retries politely when it is busy, but for an agent that trades often, use your own endpoint from a provider:</p>
+      <pre class="code"><code>STUNTMAN_RPC_URL=https://your-endpoint npx stuntman doctor</code></pre>
+      <p><code>doctor</code> shows which simulation method that node supports.</p>
+
+      <h2 id="limits">Limits in 0.1</h2>
+      <ul>
+        <li>Contract deployments are not simulated.</li>
+        <li>With <code>debug_traceCall</code>, allowances used up without an Approval event are not tracked.</li>
+        <li>In compatibility mode, balances are tracked for tokens the send names, tokens already in practice, and the two tokens of any pool it calls. Apps that refuse calls from contracts can behave differently.</li>
+        <li>Apps that hold their own keys and sign for the agent need an adapter. Those arrive in 0.4.</li>
+      </ul>
+
+      <h2 id="faq">Questions</h2>
+      <h3>Can Stuntman spend my money?</h3>
+      <p>No. It never broadcasts a transaction and never asks for a key to your real wallet. In watch-only mode it only knows your address.</p>
+      <h3>Does my agent need changes?</h3>
+      <p>No. It points at a different wallet tool or RPC address while it practises.</p>
+      <h3>Is anything sent to Stuntman's servers?</h3>
+      <p>There are none. The tool runs on your machine and talks only to the RPC node you choose. See the <a href="/privacy">privacy notice</a>.</p>
+      <h3>Where do I report a problem?</h3>
+      <p>Open an issue on <a href="https://github.com/stuntmanhq/stuntman/issues" rel="noopener">GitHub</a>.</p>
+    </article>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>&copy; <span data-year>2026</span> Stuntman. Practice mode for AI agents.</span>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a href="https://x.com/stuntmanhq" rel="noopener">X</a>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

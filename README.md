@@ -1,0 +1,130 @@
+# Stuntman
+
+**Let the stuntman take the fall.**
+
+Practice mode for AI agents on Robinhood Chain. Your agent uses real apps at real prices with practice money. Every transaction it sends is caught and played out against the live chain, and nothing is ever broadcast. When the takes look clean, swap your real wallet back in and your agent does its own stunts.
+
+```bash
+npx stuntman init --new --eth 1
+claude mcp add stuntman -- npx -y stuntman mcp
+```
+
+## Why
+
+Agents learn by doing, and doing onchain costs real money. Testnets have fake apps and fake liquidity. Paper trading has fake prices. Stuntman sits where the money would leave: at the wallet. Apps still build real transactions against real pools, your agent still signs and sends them, and Stuntman simulates each one on the latest block with practice balances layered on top.
+
+Your agent does not change. It points at a different wallet.
+
+## How it works
+
+```
+agent ──> app (real quote, real calldata) ──> wallet
+                                               │
+                                        Stuntman catches the send
+                                               │
+                  simulate on the latest block with practice balances
+                                               │
+                    record the take, update practice balances
+                                               │
+                     return a receipt (nothing broadcast)
+```
+
+- **Practice ledger.** ETH, token balances, allowances, Permit2 allowances and the nonce live in `~/.stuntman`. They are shown to every app the agent reads from, so quotes, `balanceOf` and `allowance` all see practice money.
+- **Takes.** Every send becomes a take: filled, or a bad take with the reason (revert message, overspend, out of gas, cannot afford gas).
+- **Same answers as a node.** Unaffordable sends are refused with the node's own error, reverted sends still cost gas, the nonce moves.
+- **Go-live checklist.** At least 10 takes, no bad takes in the last 10, no unlimited approvals in the last 10.
+
+## Connect your agent
+
+Pick whichever matches how your agent sends transactions.
+
+**As a wallet tool (MCP).** For agents that use a wallet MCP server.
+
+```bash
+claude mcp add stuntman -- npx -y stuntman mcp     # Claude Code
+codex mcp add stuntman -- npx -y stuntman mcp      # Codex
+npx stuntman connect json                          # any MCP client
+```
+
+Tools: `wallet_address`, `send_transaction`, `get_balances`, `list_takes`, `get_take`, `fund_practice`, `practice_status`, `reset_practice`, and with a practice key `sign_message` and `sign_typed_data`.
+
+**As an RPC.** For agents that sign and send their own transactions (viem, ethers, web3.py, Foundry).
+
+```bash
+npx stuntman rpc            # http://127.0.0.1:8545
+```
+
+Point the agent's RPC URL at it. Reads go to the real chain with practice balances on top. Sends are caught. Signing methods and every other way of sending are refused.
+
+## Two ways to practise
+
+| | `init --address <wallet>` | `init --new` |
+|---|---|---|
+| Practises as | your real wallet, watch only | a new key with no real funds |
+| Starts with | your real balances | nothing, add practice funds |
+| Signing | the agent signs with its own key, Stuntman never forwards | Stuntman can sign messages and Permit2 permits |
+
+```bash
+npx stuntman init --address 0xYourWallet
+npx stuntman fund ETH 2
+npx stuntman fund 0xTokenAddress 500
+```
+
+## Commands
+
+```
+stuntman init --address <wallet> | --new [--rpc <url>] [--eth <amount>]
+stuntman mcp                     MCP server over stdio
+stuntman rpc [--port 8545]       Practice RPC
+stuntman connect [claude|codex|json]
+stuntman takes [--limit 20] [--json]
+stuntman take <id> [--json]
+stuntman balances [token ...]
+stuntman fund ETH <amount> | <token> <amount>
+stuntman status                  Account, simulation mode, go-live checklist
+stuntman reset --yes
+stuntman doctor                  What your RPC supports
+```
+
+Settings and takes live in `~/.stuntman` (set `STUNTMAN_HOME` to move them). Set `STUNTMAN_RPC_URL` to read from another node.
+
+## Simulation
+
+Stuntman picks the best method your node supports and tells you which one it used for every take.
+
+1. **`eth_simulateV1`**: full accuracy. Token balances, allowances and Permit2 allowances are read before and after the transaction in the same simulated block. The public Robinhood Chain RPC supports it.
+2. **`debug_traceCall`**: balances from the call trace and its logs.
+3. **Compatibility**: a small executor contract is placed at the agent's address through a state override for a single `eth_call`. Works on any node with state overrides.
+
+Practice balances are written into token storage only after the storage slot is confirmed with a probe read, covering standard Solidity and Vyper layouts, OpenZeppelin v5 namespaced storage and Solady.
+
+## Limits in 0.1
+
+- Contract deployments are not simulated.
+- With `debug_traceCall`, allowances used up without an `Approval` event are not tracked.
+- In compatibility mode, balances are tracked for tokens the transaction names, tokens already in practice, and the two tokens of any pool it calls.
+- Apps that refuse calls from contracts can behave differently in compatibility mode.
+
+## Roadmap
+
+- **0.2** Take reports you can share, and agent scorecards
+- **0.3** Replay: run a strategy over past blocks
+- **0.4** Adapters for agent wallets and settlement layers
+- **0.5** Limits: daily spend, slippage, approval caps, enforced in practice before they are enforced live
+- **0.6** Hosted runs with a dashboard
+- **0.7** Graduation: a signed record that an agent passed its takes
+
+## Development
+
+```bash
+npm install
+npm test        # builds, starts a local chain, runs every backend end to end
+```
+
+`npm run build:executor` recompiles `contracts/StuntmanExecutor.sol`.
+
+The website lives in `site/`: static files with no build step. Deploy it on Vercel with `site` as the root directory.
+
+## License
+
+MIT
