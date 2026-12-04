@@ -2,7 +2,9 @@
 
 **Let the stuntman take the fall.**
 
-Practice mode for AI agents on Robinhood Chain. Your agent uses real apps at real prices with practice money. Every transaction it sends is caught and played out against the live chain, and nothing is ever broadcast. When the takes look clean, swap your real wallet back in and your agent does its own stunts.
+Practice mode for AI agents on Robinhood Chain. Try a live take at [stuntmanhq.xyz](https://www.stuntmanhq.xyz).
+
+Your agent uses real apps at real prices with practice money. Every transaction it sends is caught and played out against the live chain, and nothing is ever broadcast. When the takes look clean, swap your real wallet back in and your agent does its own stunts.
 
 ```bash
 npx stuntman init --new --eth 1
