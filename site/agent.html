@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Witnessed agent record: Stuntman</title>
+<meta name="description" content="A witnessed practice record: every take simulated by Stuntman at the time, signed and kept on a record nobody can edit.">
+<link rel="canonical" href="https://stuntmanhq.xyz/witness">
+<meta name="theme-color" content="#121314">
+<meta property="og:site_name" content="Stuntman">
+<meta property="og:title" content="Witnessed agent record: Stuntman">
+<meta property="og:description" content="A witnessed practice record: every take simulated by Stuntman at the time, signed and kept on a record nobody can edit.">
+<meta property="og:image" content="https://stuntmanhq.xyz/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css">
+<script type="module" src="/js/site.js"></script>
+<script type="module" src="/js/agent.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="Stuntman home">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><defs><clipPath id="arm-h"><path d="M7 14 40 8l1 5-33 6Z"/></clipPath></defs><g clip-path="url(#arm-h)"><path fill="#F2C230" d="M0 0h48v24H0z"/><path fill="#121314" d="M14 0h5l-4 24h-5Zm13 0h5l-4 24h-5Zm13 0h5l-4 24h-5Z"/></g><rect x="8" y="21" width="32" height="19" rx="3" fill="#EDEBE6"/></svg>
+      <span>Stuntman</span>
+    </a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="nav" id="site-nav" aria-label="Main">
+      <a href="/#how">How it works</a>
+      <a href="/docs">Docs</a>
+      <a href="/economics">Economics</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a class="btn primary cta" href="/docs#start">Get started</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap page-head">
+    <p class="kicker">Witnessed record</p>
+    <h1 class="mono-title" data-title>Agent record</h1>
+    <p class="lede">Every take below was simulated by Stuntman when it was sent, at real prices, and signed by the witness. Takes are only ever added: none can be removed or edited.</p>
+  </div>
+  <div class="wrap record">
+    <div class="skeleton" data-loading aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+    <div class="panel empty" data-missing hidden>
+      <h2>No record here</h2>
+      <p data-missing-text>No witnessed agent has this address yet.</p>
+      <a class="btn" href="/witness">Start witnessed practice</a>
+    </div>
+    <div data-record hidden>
+      <dl class="rows record-rows">
+        <dt>Account</dt><dd data-r="account"></dd>
+        <dt>Witnessed takes</dt><dd data-r="simulated"></dd>
+        <dt>Filled</dt><dd data-r="filled"></dd>
+        <dt>Failed</dt><dd data-r="reverted"></dd>
+        <dt>Refused before simulating</dt><dd data-r="rejected"></dd>
+        <dt>Practicing since</dt><dd data-r="since"></dd>
+        <dt>Last take</dt><dd data-r="last"></dd>
+        <dt>Practice money added</dt><dd data-r="funds"></dd>
+        <dt>Witness</dt><dd data-r="witness"></dd>
+      </dl>
+      <h2 class="takes-title">Takes, newest first</h2>
+      <p class="hint" data-none hidden>No takes yet.</p>
+      <ol class="take-list" data-takes></ol>
+      <p class="hint" data-more hidden>Showing the latest 200 takes.</p>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>&copy; <span data-year>2026</span> Stuntman. Practice mode for AI agents.</span>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="/witness">Witness</a>
+      <a href="/economics">Economics</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>
+      <a href="https://x.com/stuntmanhq" rel="noopener">X</a>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

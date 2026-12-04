@@ -14,6 +14,8 @@ import { describeCapabilities } from './caps.js';
 import { readiness, formatTake } from './report.js';
 
 import { VERSION } from './version.js';
+import { RemoteError, remoteCall, remoteTake, remoteTakes } from './remote.js';
+import type { Take } from './store.js';
 
 function text(value: string) {
   return { content: [{ type: 'text' as const, text: value }] };
@@ -32,6 +34,9 @@ export function buildMcpServer(engine: Engine): McpServer {
     },
   );
   const { cfg } = engine;
+  // Witness mode: sends, balances and takes live on the agent's witness endpoint.
+  const witness = cfg.witness;
+  const takesNow = async (limit = 200): Promise<Take[]> => (witness ? (await remoteTakes(witness, limit)).reverse() : readTakes());
 
   server.registerTool(
     'wallet_address',
@@ -54,6 +59,15 @@ export function buildMcpServer(engine: Engine): McpServer {
     },
     async ({ tokens }) => {
       const extra = (tokens ?? []).filter(isAddr) as Hex[];
+      if (witness) {
+        try {
+          const rows = await remoteCall<{ token: string; symbol: string; formatted: string; practice: boolean }[]>(witness, 'stuntman_balances');
+          const lines = rows.map((r) => `${r.symbol.padEnd(10)} ${r.formatted}${r.practice ? '' : ' (real balance, untouched in practice)'}${r.token === 'ETH' ? '' : `  ${r.token}`}`);
+          return text(`Practice balances for ${checksum(cfg.account)} (witnessed):\n${lines.join('\n')}`);
+        } catch (err) {
+          return errorText((err as Error).message);
+        }
+      }
       const rows = await balances(engine, extra);
       const lines = rows.map((r) => `${r.symbol.padEnd(10)} ${fmt(r.balance, r.decimals)}${r.practice ? '' : ' (real balance, untouched in practice)'}${r.token === 'ETH' ? '' : `  ${r.token}`}`);
       return text(`Practice balances for ${checksum(cfg.account)}:\n${lines.join('\n')}`);
@@ -87,6 +101,27 @@ export function buildMcpServer(engine: Engine): McpServer {
       } catch {
         return errorText('value and gas must be whole numbers (decimal or 0x hex).');
       }
+      if (witness) {
+        try {
+          const tx: Record<string, string> = { from: cfg.account, data: callData, value: `0x${v.toString(16)}` };
+          if (!deploying) tx.to = to as string;
+          if (g !== undefined) tx.gas = `0x${g.toString(16)}`;
+          const hash = await remoteCall<string>(witness, 'eth_sendTransaction', [tx]);
+          const take = await remoteTake(witness, hash);
+          if (!take) return text(`Witnessed. Practice transaction hash: ${hash}\nNothing was broadcast.`);
+          const where = take.contractAddress ? `\nContract address: ${take.contractAddress}` : '';
+          const body = `${formatTake(take)}\n\nPractice transaction hash: ${take.txHash}${where}\nWitnessed by Stuntman. Nothing was broadcast.`;
+          return take.status === 'filled' ? text(body) : errorText(body);
+        } catch (err) {
+          if (err instanceof RemoteError && err.code !== -32603) {
+            const latest = (await remoteTakes(witness, 1).catch(() => []))[0];
+            if (latest?.status === 'rejected' && Date.now() - Date.parse(latest.at) < 15_000) {
+              return errorText(`${formatTake(latest)}\n\nNothing was broadcast.`);
+            }
+          }
+          return errorText(`Could not simulate: ${(err as Error).message}`);
+        }
+      }
       try {
         const take = await runTake(engine, { from: cfg.account, to: deploying ? null : (to as Hex), data: callData, value: v, gas: g, source: 'mcp' });
         const where = take.contractAddress ? `\nContract address: ${take.contractAddress}` : '';
@@ -107,7 +142,7 @@ export function buildMcpServer(engine: Engine): McpServer {
       annotations: { readOnlyHint: true },
     },
     async ({ limit }) => {
-      const takes = readTakes().slice(-(limit ?? 10)).reverse();
+      const takes = (await takesNow(limit ?? 10)).slice(-(limit ?? 10)).reverse();
       if (!takes.length) return text('No takes yet. Send a transaction to start practicing.');
       return text(takes.map((t) => `Take ${t.id}  ${t.status.padEnd(8)}  ${t.summary}`).join('\n'));
     },
@@ -122,7 +157,7 @@ export function buildMcpServer(engine: Engine): McpServer {
       annotations: { readOnlyHint: true },
     },
     async ({ id }) => {
-      const take = readTakes().find((t) => t.id === id);
+      const take = (await takesNow()).find((t) => t.id === id);
       return take ? text(formatTake(take, true)) : errorText(`No take ${id}.`);
     },
   );
@@ -149,6 +184,10 @@ export function buildMcpServer(engine: Engine): McpServer {
           }
         }
         const units = parseUnits(amount, decimals);
+        if (witness) {
+          const res = await remoteCall<{ symbol: string; decimals: number; balance: string }>(witness, 'stuntman_fund', [isEth ? 'ETH' : asset, units.toString()]);
+          return text(`Added ${amount} ${res.symbol}. Practice balance is now ${fmt(BigInt(res.balance), res.decimals)} ${res.symbol}. This shows on the agent's public record.`);
+        }
         const res = await fund(engine, isEth ? 'ETH' : (asset as Hex), units);
         return text(`Added ${amount} ${res.symbol}. Practice balance is now ${fmt(res.balance, res.decimals)} ${res.symbol}.`);
       } catch (err) {
@@ -196,10 +235,11 @@ export function buildMcpServer(engine: Engine): McpServer {
       annotations: { readOnlyHint: true },
     },
     async () => {
-      const r = readiness(readTakes());
+      const r = readiness(await takesNow().catch(() => []));
       return text(
         [
           `Practicing as ${checksum(cfg.account)} (${cfg.mode === 'shadow' ? 'your wallet, watch only' : 'practice key'}) on chain ${cfg.chainId}.`,
+          ...(witness ? ['Witnessed: every take is simulated and signed by Stuntman and kept on a public record.'] : []),
           `Simulation: ${describeCapabilities(engine.caps)}.`,
           `Takes: ${r.total} (${r.filled} filled, ${r.bad} bad).`,
           `Ready to go live: ${r.ready ? 'yes' : 'not yet'}.`,
@@ -218,6 +258,7 @@ export function buildMcpServer(engine: Engine): McpServer {
       annotations: { destructiveHint: true },
     },
     async () => {
+      if (witness) return errorText('A witnessed record cannot be reset: every witnessed take stays on the public record. Turn witness mode off with "stuntman witness off" to practice locally.');
       resetPractice(cfg.chainId, cfg.account);
       return text(`Practice reset for ${shortAddr(cfg.account)}.`);
     },

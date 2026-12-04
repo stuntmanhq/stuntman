@@ -125,6 +125,11 @@ a:hover {
   color: var(--yellow-ink);
 }
 
+/* Elements hidden with the attribute stay hidden, whatever display they normally use. */
+[hidden] {
+  display: none !important;
+}
+
 .wrap {
   width: 100%;
   max-width: var(--wrap);
@@ -1009,7 +1014,7 @@ pre.code .c {
 /* ---------- docs and legal pages ---------- */
 
 .page-head {
-  padding: clamp(48px, 7vw, 88px) 0 clamp(28px, 4vw, 40px);
+  padding: clamp(48px, 7vw, 88px) var(--pad) clamp(28px, 4vw, 40px);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1278,4 +1283,286 @@ pre.code .c {
 
 .panel .small {
   font-size: 15px;
+}
+
+/* ---------- witness, economics and records ---------- */
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: clamp(32px, 6vw, 72px);
+  align-items: start;
+  padding-bottom: clamp(56px, 8vw, 96px);
+}
+
+.econ-panel {
+  position: sticky;
+  top: 96px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 22px;
+  max-width: none;
+}
+
+.econ-panel h2,
+.step h2,
+.empty h2,
+.takes-title {
+  font-size: 22px;
+}
+
+.econ-panel .stats-box {
+  /* The height of the seven rows, so nothing moves when they replace the skeleton. */
+  min-height: 287px;
+}
+
+.econ-panel .panel-sub {
+  margin-top: 12px;
+}
+
+.econ-panel .rows dd,
+.record-rows dd {
+  font-size: 14px;
+}
+
+.hint {
+  color: var(--dim);
+  font-size: 15px;
+}
+
+.hint:empty {
+  display: none;
+}
+
+.hint.bad,
+.note.bad {
+  color: var(--red);
+}
+
+.note {
+  color: var(--text);
+  border-left: 0;
+  font-size: 16px;
+}
+
+.witness {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: clamp(56px, 8vw, 96px);
+}
+
+.step {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: clamp(20px, 3vw, 28px);
+  max-width: 48rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.form label {
+  font-size: 15px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+
+.form input {
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font: 400 16px var(--mono);
+  width: 100%;
+  min-width: 0;
+}
+
+.form input:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: 1px;
+}
+
+.form .actions {
+  margin-top: 8px;
+}
+
+.field-row {
+  display: flex;
+  gap: 10px;
+}
+
+.field-row input {
+  flex: 1 1 auto;
+}
+
+.cmd.plain code::before {
+  content: none;
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.result[hidden] {
+  display: none;
+}
+
+.withdraw summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+}
+
+.withdraw[open] summary {
+  color: var(--text);
+}
+
+.withdraw > p,
+.withdraw > .actions {
+  margin-top: 10px;
+}
+
+.page-head h1.mono-title {
+  font-family: var(--mono);
+  font-weight: 500;
+  letter-spacing: 0;
+  font-size: clamp(30px, 7vw, 60px);
+  white-space: nowrap;
+}
+
+.record {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: clamp(56px, 8vw, 96px);
+  /* Keeps the footer below the fold while the record loads, so nothing jumps. */
+  min-height: 100vh;
+}
+
+.record > * {
+  max-width: 52rem;
+}
+
+.record [data-record] {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.record [data-record][hidden] {
+  display: none;
+}
+
+.empty {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 24px;
+  align-items: flex-start;
+}
+
+.takes-title {
+  margin-top: 16px;
+}
+
+.take-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.take-item {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.take-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.take-id {
+  font: 500 14px var(--mono);
+  color: var(--muted);
+}
+
+.take-line {
+  font-size: 17px;
+}
+
+.take-why {
+  color: var(--red);
+  font-size: 15px;
+}
+
+.take-meta {
+  color: var(--dim);
+  font: 400 13px var(--mono);
+}
+
+.take-proof summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 14px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.take-proof .rows dd {
+  font-size: 12px;
+  text-align: left;
+}
+
+.take-proof .hint {
+  margin: 12px 0 8px;
+  font-size: 14px;
+}
+
+pre.code.small {
+  font-size: 12px;
+  max-height: 320px;
+}
+
+@media (max-width: 900px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .econ-panel {
+    position: static;
+    order: -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .field-row {
+    flex-direction: column;
+  }
+
+  .actions .btn {
+    width: 100%;
+  }
 }

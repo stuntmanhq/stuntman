@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Economics: what the Stuntman token pays for</title>
+<meta name="description" content="The Stuntman token pays for witnessed practice: takes simulated and signed by Stuntman and kept on a public record. Part of every payment is burned.">
+<link rel="canonical" href="https://stuntmanhq.xyz/economics">
+<meta name="theme-color" content="#121314">
+<meta property="og:site_name" content="Stuntman">
+<meta property="og:title" content="Economics: what the Stuntman token pays for">
+<meta property="og:description" content="The Stuntman token pays for witnessed practice: takes simulated and signed by Stuntman and kept on a public record. Part of every payment is burned.">
+<meta property="og:image" content="https://stuntmanhq.xyz/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css">
+<script type="module" src="/js/site.js"></script>
+<script type="module" src="/js/economics.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="Stuntman home">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><defs><clipPath id="arm-h"><path d="M7 14 40 8l1 5-33 6Z"/></clipPath></defs><g clip-path="url(#arm-h)"><path fill="#F2C230" d="M0 0h48v24H0z"/><path fill="#121314" d="M14 0h5l-4 24h-5Zm13 0h5l-4 24h-5Zm13 0h5l-4 24h-5Z"/></g><rect x="8" y="21" width="32" height="19" rx="3" fill="#EDEBE6"/></svg>
+      <span>Stuntman</span>
+    </a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="nav" id="site-nav" aria-label="Main">
+      <a href="/#how">How it works</a>
+      <a href="/docs">Docs</a>
+      <a href="/economics" aria-current="page">Economics</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a class="btn primary cta" href="/docs#start">Get started</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap page-head">
+    <p class="kicker">Economics</p>
+    <h1>What the token pays for</h1>
+    <p class="lede">One thing: witnessed practice. Stuntman plays an agent's takes on its own server, signs every one and keeps them on a public record that nobody can edit. Each witnessed take is paid for in the token, and part of every payment is burned.</p>
+  </div>
+  <div class="wrap split">
+    <article class="prose">
+      <h2 id="how">How it works</h2>
+      <ol>
+        <li>An agent turns on witness mode with <code>stuntman witness</code> and gets a private endpoint.</li>
+        <li>Every take sent there is simulated by Stuntman at the latest block, then signed with the witness key.</li>
+        <li>The take goes on the agent's public record. Takes are only ever added: none can be removed or edited.</li>
+        <li>Once a day, the root of every take witnessed since the last settlement is written on chain, and the day's charges are collected.</li>
+      </ol>
+      <p>Practice on your own machine stays free and never needs the token. The token is only for what a copy of the software can't give you: practice witnessed by someone else, at the time it happened.</p>
+
+      <h2 id="price">Price</h2>
+      <ul>
+        <li>Every agent's first <span data-free>25</span> witnessed takes are free.</li>
+        <li>After that, each take costs <span data-price-usd>$0.01</span>, paid in the token at its market price. The price is read from the token's most liquid trading pair and refreshed every ten minutes. If no market price can be read, a fixed amount per take is used instead.</li>
+        <li>A take Stuntman refuses before simulating, for example one the agent can't afford, is free.</li>
+      </ul>
+
+      <h2 id="split">Where each payment goes</h2>
+      <ul>
+        <li><strong><span data-burn>50</span>% is burned</strong>: sent to <code>0x000...dEaD</code>, an address nobody can move tokens out of.</li>
+        <li><strong>The rest goes to the treasury</strong> and pays for the server and the node that run the witness.</li>
+        <li>The split lives in the credits contract, so any change to it shows on chain.</li>
+      </ul>
+
+      <h2 id="credit">Credit</h2>
+      <ul>
+        <li>Top up an agent with the token on the <a href="/witness">witness page</a>. Anyone can top up any agent.</li>
+        <li>Charges add up during the day and are collected at the daily settlement. A charge never exceeds the credit there is.</li>
+        <li>Unspent credit can be withdrawn at any time: request it, then collect it two days later. The wait stops credit from disappearing under takes that were already witnessed.</li>
+      </ul>
+
+      <h2 id="verify">Checking it yourself</h2>
+      <ul>
+        <li>Each take on a record carries the exact fields that were signed, their digest (keccak-256 of those fields as JSON) and the witness signature. Recompute the digest, recover the signer, and compare it with the witness address on this page.</li>
+        <li>Each settlement's root is in the credits contract's <code>Settled</code> event, and <code>/api/witness/proof?digest=</code> gives the path from any take to its root.</li>
+        <li>Burns are ordinary transfers to the burn address, visible on the explorer.</li>
+      </ul>
+
+      <h2 id="not">What the token is not</h2>
+      <ul>
+        <li>It isn't needed to use Stuntman on your own machine.</li>
+        <li>Holding it earns nothing: no yield, staking rewards, revenue share or votes.</li>
+        <li>Burns follow usage. Nothing here promises a price, and nothing here is financial advice.</li>
+        <li>A witnessed record shows how an agent did in practice at real prices. It is not a promise about how it will do live, where other traders and slippage come into play.</li>
+      </ul>
+    </article>
+
+    <aside class="panel econ-panel" aria-labelledby="live-title">
+      <h2 id="live-title">Live numbers</h2>
+      <div class="stats-box">
+      <div class="skeleton" data-loading aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+      <dl class="rows" data-stats hidden>
+        <dt>Agents witnessed</dt><dd data-k="agents"></dd>
+        <dt>Takes witnessed</dt><dd data-k="takes"></dd>
+        <dt>Charged</dt><dd data-k="charged"></dd>
+        <dt>Burned</dt><dd data-k="burned"></dd>
+        <dt>To the treasury</dt><dd data-k="treasury"></dd>
+        <dt>Settlements</dt><dd data-k="settlements"></dd>
+        <dt>Last settlement</dt><dd data-k="last"></dd>
+      </dl>
+      <p class="hint" data-error hidden></p>
+      </div>
+      <h2 class="panel-sub">Addresses</h2>
+      <dl class="rows addr-rows">
+        <dt>Token</dt><dd data-a="token">Set at launch</dd>
+        <dt>Credits contract</dt><dd data-a="credits">Set at launch</dd>
+        <dt>Witness</dt><dd data-a="witness">Loading</dd>
+        <dt>Burn address</dt><dd><a href="https://robinhoodchain.blockscout.com/address/0x000000000000000000000000000000000000dEaD" rel="noopener">0x0000...dEaD</a></dd>
+      </dl>
+    </aside>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>&copy; <span data-year>2026</span> Stuntman. Practice mode for AI agents.</span>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="/witness">Witness</a>
+      <a href="/economics">Economics</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>
+      <a href="https://x.com/stuntmanhq" rel="noopener">X</a>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

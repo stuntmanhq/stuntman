@@ -3,6 +3,7 @@
 // through a small cross-process lock and an atomic rename.
 
 import { join } from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, statSync, appendFileSync } from 'node:fs';
 import { ensureHome } from './config.js';
 
@@ -165,8 +166,33 @@ function lockPath(): string {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * A practice record held in memory for one request. The hosted witness loads an
+ * agent's record from its database, runs the engine inside `withMemoryStore`,
+ * then saves what changed. Outside that, everything reads and writes files.
+ */
+export interface MemoryStore {
+  state: PracticeState | null;
+  /** The most recent takes, oldest first. Earlier ones stay in the database. */
+  takes: Take[];
+  /** Takes looked up by hash ahead of time, for receipts of older takes. */
+  byHash: Map<string, Take>;
+  /** Takes added during this request. */
+  added: Take[];
+}
+
+const memory = new AsyncLocalStorage<MemoryStore>();
+
+export function withMemoryStore<T>(store: MemoryStore, fn: () => Promise<T>): Promise<T> {
+  return memory.run(store, fn);
+}
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
 /** Run fn while holding the cross-process lock. */
 export async function withLock<T>(fn: () => Promise<T>): Promise<T> {
+  // The hosted witness locks each agent in its database instead.
+  if (memory.getStore()) return fn();
   const path = lockPath();
   const started = Date.now();
   for (;;) {
@@ -197,9 +223,11 @@ export async function withLock<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export function readState(chainId: number, account: Hex): PracticeState {
-  const path = statePath();
-  if (!existsSync(path)) return freshState(chainId, account);
-  const parsed = JSON.parse(readFileSync(path, 'utf8')) as PracticeState;
+  const mem = memory.getStore();
+  if (mem && !mem.state) return freshState(chainId, account);
+  const path = mem ? '' : statePath();
+  if (!mem && !existsSync(path)) return freshState(chainId, account);
+  const parsed = mem ? clone(mem.state as PracticeState) : (JSON.parse(readFileSync(path, 'utf8')) as PracticeState);
   // A state for a different account or chain is stale: start clean.
   if (parsed.account?.toLowerCase() !== account.toLowerCase() || parsed.chainId !== chainId) {
     return freshState(chainId, account);
@@ -221,6 +249,11 @@ export function readState(chainId: number, account: Hex): PracticeState {
 }
 
 export function writeState(state: PracticeState): void {
+  const mem = memory.getStore();
+  if (mem) {
+    mem.state = clone(state);
+    return;
+  }
   const path = statePath();
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
@@ -228,10 +261,18 @@ export function writeState(state: PracticeState): void {
 }
 
 export function appendTake(take: Take): void {
+  const mem = memory.getStore();
+  if (mem) {
+    mem.takes.push(clone(take));
+    mem.added.push(clone(take));
+    return;
+  }
   appendFileSync(takesPath(), JSON.stringify(take) + '\n', { mode: 0o600 });
 }
 
 export function readTakes(): Take[] {
+  const mem = memory.getStore();
+  if (mem) return clone(mem.takes);
   const path = takesPath();
   if (!existsSync(path)) return [];
   const out: Take[] = [];
@@ -249,6 +290,8 @@ export function readTakes(): Take[] {
 
 export function findTakeByHash(hash: string): Take | undefined {
   const lower = hash.toLowerCase();
+  const mem = memory.getStore();
+  if (mem) return mem.takes.find((t) => t.txHash.toLowerCase() === lower) ?? mem.byHash.get(lower);
   return readTakes().find((t) => t.txHash.toLowerCase() === lower);
 }
 

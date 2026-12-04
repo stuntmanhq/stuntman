@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Deploy the credits contract: Stuntman</title>
+<meta name="description" content="Deploy the StuntmanCredits contract on Robinhood Chain.">
+<link rel="canonical" href="https://stuntmanhq.xyz/deploy">
+<meta name="theme-color" content="#121314">
+<meta property="og:site_name" content="Stuntman">
+<meta property="og:title" content="Deploy the credits contract: Stuntman">
+<meta property="og:description" content="Deploy the StuntmanCredits contract on Robinhood Chain.">
+<meta property="og:image" content="https://stuntmanhq.xyz/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css">
+<script type="module" src="/js/site.js"></script>
+<script type="module" src="/js/deploy.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="Stuntman home">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><defs><clipPath id="arm-h"><path d="M7 14 40 8l1 5-33 6Z"/></clipPath></defs><g clip-path="url(#arm-h)"><path fill="#F2C230" d="M0 0h48v24H0z"/><path fill="#121314" d="M14 0h5l-4 24h-5Zm13 0h5l-4 24h-5Zm13 0h5l-4 24h-5Z"/></g><rect x="8" y="21" width="32" height="19" rx="3" fill="#EDEBE6"/></svg>
+      <span>Stuntman</span>
+    </a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="nav" id="site-nav" aria-label="Main">
+      <a href="/#how">How it works</a>
+      <a href="/docs">Docs</a>
+      <a href="/economics">Economics</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a class="btn primary cta" href="/docs#start">Get started</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap page-head">
+    <p class="kicker">Launch</p>
+    <h1>Deploy the credits contract</h1>
+    <p class="lede">For the Stuntman team. Deploys StuntmanCredits on Robinhood Chain from your wallet. The wallet that deploys it becomes its owner.</p>
+  </div>
+  <div class="wrap witness">
+    <section class="panel step">
+      <form class="form" data-deploy novalidate>
+        <label for="d-token">Token address</label>
+        <input id="d-token" autocomplete="off" spellcheck="false" placeholder="0x..." required>
+        <label for="d-treasury">Treasury address</label>
+        <input id="d-treasury" autocomplete="off" spellcheck="false" placeholder="0x..." required>
+        <label for="d-operator">Operator (the witness address)</label>
+        <input id="d-operator" autocomplete="off" spellcheck="false" placeholder="0x..." required>
+        <label for="d-burn">Share burned, in percent</label>
+        <input id="d-burn" inputmode="numeric" value="50" required>
+        <div class="actions">
+          <button class="btn primary" type="submit">Connect wallet and deploy</button>
+        </div>
+        <p class="hint" data-deploy-status role="status" aria-live="polite"></p>
+      </form>
+    </section>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span>&copy; <span data-year>2026</span> Stuntman. Practice mode for AI agents.</span>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="/witness">Witness</a>
+      <a href="/economics">Economics</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>
+      <a href="https://x.com/stuntmanhq" rel="noopener">X</a>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

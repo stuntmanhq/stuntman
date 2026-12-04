@@ -1,0 +1,652 @@
+// Witnessed practice: the hosted side of Stuntman.
+//
+// An agent registers its practice account and gets a private endpoint. Every
+// take sent there is simulated by Stuntman itself, at the latest block, and
+// signed with the witness key, so the agent's record can be trusted by people
+// who never saw its machine. Each agent gets some free takes; after that every
+// simulated take is charged in the Stuntman token from credit held in the
+// StuntmanCredits contract. Once a day the operator settles: it puts the root
+// of every take witnessed since the last settlement on chain and collects the
+// charges, part burned and part to the treasury.
+
+import {
+  concat,
+  createWalletClient,
+  decodeFunctionResult,
+  defineChain,
+  encodeFunctionData,
+  http,
+  keccak256,
+  parseUnits,
+  toBytes,
+  verifyMessage,
+} from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { randomBytes } from 'node:crypto';
+import { DEFAULT_CHAIN_ID, DEFAULT_RPC_URL, type StuntmanConfig } from './config.js';
+import { CREDITS_ABI } from './credits.generated.js';
+import { createEngine, fund } from './engine.js';
+import { hashToObject, type KV } from './kv.js';
+import { launchSettings, type LaunchSettings } from './launch.js';
+import { handle } from './proxy.js';
+import { RpcClient } from './rpc.js';
+import { withMemoryStore, type Hex, type MemoryStore, type PracticeState, type Take } from './store.js';
+
+export interface WitnessEnv {
+  kv: KV;
+  /** Signs takes and sends settlements. Holds ETH for gas, never user funds. */
+  witnessKey: Hex;
+  rpcUrl: string;
+  chainId: number;
+  launch: LaunchSettings;
+  /** Public base URL, e.g. https://stuntmanhq.xyz */
+  baseUrl: string;
+  /** Market price of one whole token in USD, or null. Replaceable in tests. */
+  priceUsd?: (token: Hex) => Promise<number | null>;
+}
+
+export class WitnessError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function witnessEnvFromProcess(kv: KV, env: Record<string, string | undefined> = process.env): WitnessEnv {
+  const key = env.STUNTMAN_WITNESS_KEY;
+  if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new WitnessError(503, 'Witnessing is not set up on this server yet.');
+  return {
+    kv,
+    witnessKey: key as Hex,
+    rpcUrl: env.STUNTMAN_RPC_URL || DEFAULT_RPC_URL,
+    chainId: Number(env.STUNTMAN_CHAIN_ID || DEFAULT_CHAIN_ID),
+    launch: launchSettings(env),
+    baseUrl: (env.STUNTMAN_BASE_URL || 'https://stuntmanhq.xyz').replace(/\/$/, ''),
+  };
+}
+
+const lower = (s: string) => s.toLowerCase();
+const isAddress = (s: unknown): s is Hex => typeof s === 'string' && /^0x[0-9a-fA-F]{40}$/.test(s);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function witnessAddress(env: WitnessEnv): Hex {
+  return privateKeyToAccount(env.witnessKey).address;
+}
+
+// ---------- registration ----------
+
+export const REGISTER_WINDOW_MS = 10 * 60 * 1000;
+
+export function registerMessage(account: string, issued: string): string {
+  return `Stuntman witness\nAccount: ${account}\nIssued: ${issued}`;
+}
+
+/**
+ * Give an account its private witness endpoint. The caller proves it holds the
+ * account by signing a short message. Registering again replaces the endpoint.
+ */
+export async function register(env: WitnessEnv, body: { account?: unknown; issued?: unknown; signature?: unknown }): Promise<{ account: Hex; endpoint: string }> {
+  const { account, issued, signature } = body ?? {};
+  if (!isAddress(account)) throw new WitnessError(400, 'account must be an address');
+  if (typeof issued !== 'string' || Number.isNaN(Date.parse(issued))) throw new WitnessError(400, 'issued must be an ISO time');
+  if (Math.abs(Date.now() - Date.parse(issued)) > REGISTER_WINDOW_MS) throw new WitnessError(400, 'The signed message has expired. Sign a new one.');
+  if (typeof signature !== 'string' || !signature.startsWith('0x')) throw new WitnessError(400, 'signature is missing');
+  const valid = await verifyMessage({ address: account, message: registerMessage(account, issued), signature: signature as Hex }).catch(() => false);
+  if (!valid) throw new WitnessError(401, 'The signature does not match the account.');
+
+  const a = lower(account);
+  const secret = randomBytes(24).toString('hex');
+  const old = await env.kv.cmd<string | null>('HGET', `w:agent:${a}`, 'key');
+  const now = new Date().toISOString();
+  await env.kv.pipeline([
+    ...(old ? [['DEL', `w:key:${old}`]] : []),
+    ['SET', `w:key:${secret}`, a],
+    ['HSET', `w:agent:${a}`, 'account', a, 'key', secret],
+    ['SADD', 'w:agents', a],
+  ]);
+  const created = await env.kv.cmd<string | null>('HGET', `w:agent:${a}`, 'since');
+  if (!created) await env.kv.cmd('HSET', `w:agent:${a}`, 'since', now);
+  return { account: account as Hex, endpoint: `${env.baseUrl}/w/${secret}` };
+}
+
+// ---------- signed takes ----------
+
+export interface WitnessedTake {
+  /** The fields the witness signs, exactly as signed. */
+  signed: {
+    v: 1;
+    chainId: number;
+    account: string;
+    id: number;
+    at: string;
+    txHash: Hex;
+    blockNumber: string;
+    blockHash: Hex;
+    status: Take['status'];
+    summary: string;
+    request: Take['request'];
+    changes: Take['changes'];
+  };
+  digest: Hex;
+  signature: Hex;
+  witness: Hex;
+  /** Charge in the token's smallest unit; "0" for free takes. */
+  charge: string;
+  reason?: string;
+  notes: string[];
+}
+
+export function signedFields(take: Take, chainId: number): WitnessedTake['signed'] {
+  return {
+    v: 1,
+    chainId,
+    account: lower(take.account),
+    id: take.id,
+    at: take.at,
+    txHash: take.txHash,
+    blockNumber: take.blockNumber,
+    blockHash: take.blockHash,
+    status: take.status,
+    summary: take.summary,
+    request: take.request,
+    changes: take.changes,
+  };
+}
+
+/** The digest of a take's signed fields. Anyone can recompute it. */
+export function takeDigest(signed: WitnessedTake['signed']): Hex {
+  return keccak256(toBytes(JSON.stringify(signed)));
+}
+
+async function witnessTake(env: WitnessEnv, take: Take, charge: bigint): Promise<WitnessedTake> {
+  const signer = privateKeyToAccount(env.witnessKey);
+  const signed = signedFields(take, env.chainId);
+  const digest = takeDigest(signed);
+  const signature = await signer.signMessage({ message: { raw: digest } });
+  return { signed, digest, signature, witness: signer.address, charge: charge.toString(), reason: take.reason, notes: take.notes };
+}
+
+// ---------- merkle root of a settlement ----------
+
+const pair = (a: Hex, b: Hex): Hex => (BigInt(a) < BigInt(b) ? keccak256(concat([a, b])) : keccak256(concat([b, a])));
+
+export function merkleRoot(leaves: Hex[]): Hex {
+  if (!leaves.length) return `0x${'00'.repeat(32)}`;
+  let level = [...leaves];
+  while (level.length > 1) {
+    const next: Hex[] = [];
+    for (let i = 0; i < level.length; i += 2) next.push(i + 1 < level.length ? pair(level[i], level[i + 1]) : level[i]);
+    level = next;
+  }
+  return level[0];
+}
+
+export function merkleProof(leaves: Hex[], index: number): Hex[] {
+  const proof: Hex[] = [];
+  let level = [...leaves];
+  let i = index;
+  while (level.length > 1) {
+    const sibling = i % 2 === 0 ? i + 1 : i - 1;
+    if (sibling < level.length) proof.push(level[sibling]);
+    const next: Hex[] = [];
+    for (let j = 0; j < level.length; j += 2) next.push(j + 1 < level.length ? pair(level[j], level[j + 1]) : level[j]);
+    level = next;
+    i = Math.floor(i / 2);
+  }
+  return proof;
+}
+
+export function verifyProof(leaf: Hex, proof: Hex[], root: Hex): boolean {
+  let h = leaf;
+  for (const p of proof) h = pair(h, p);
+  return lower(h) === lower(root);
+}
+
+// ---------- pricing and credit ----------
+
+async function ethCall(env: WitnessEnv, to: Hex, data: Hex): Promise<Hex> {
+  return new RpcClient(env.rpcUrl).request<Hex>('eth_call', [{ to, data }, 'latest']);
+}
+
+async function readCredits(env: WitnessEnv, fn: string, args: unknown[] = []): Promise<unknown> {
+  const credits = env.launch.credits as Hex;
+  const data = encodeFunctionData({ abi: CREDITS_ABI, functionName: fn as never, args: args as never });
+  return decodeFunctionResult({ abi: CREDITS_ABI, functionName: fn as never, data: await ethCall(env, credits, data) });
+}
+
+const ERC20_META = [
+  { type: 'function', name: 'decimals', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint8' }] },
+  { type: 'function', name: 'symbol', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] },
+] as const;
+
+export async function tokenMeta(env: WitnessEnv): Promise<{ decimals: number; symbol: string } | null> {
+  const token = env.launch.token;
+  if (!token) return null;
+  const cached = await env.kv.cmd<string | null>('GET', `w:meta:${lower(token)}`);
+  if (cached) return JSON.parse(cached);
+  const decimals = Number(
+    decodeFunctionResult({ abi: ERC20_META, functionName: 'decimals', data: await ethCall(env, token, encodeFunctionData({ abi: ERC20_META, functionName: 'decimals' })) }),
+  );
+  const symbol = String(
+    decodeFunctionResult({ abi: ERC20_META, functionName: 'symbol', data: await ethCall(env, token, encodeFunctionData({ abi: ERC20_META, functionName: 'symbol' })) }),
+  );
+  const meta = { decimals, symbol };
+  await env.kv.cmd('SET', `w:meta:${lower(token)}`, JSON.stringify(meta));
+  return meta;
+}
+
+/** USD price from DexScreener: the most liquid pair that reports one. */
+export async function dexScreenerPrice(token: Hex): Promise<number | null> {
+  try {
+    const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${token}`, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { pairs?: { priceUsd?: string; liquidity?: { usd?: number }; baseToken?: { address?: string } }[] };
+    const pairs = (body.pairs ?? []).filter((p) => p.priceUsd && lower(p.baseToken?.address ?? '') === lower(token));
+    pairs.sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
+    const price = Number(pairs[0]?.priceUsd);
+    return Number.isFinite(price) && price > 0 ? price : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Charges are counted in millionths of a token so totals fit Redis's 64-bit
+ * counters; this is how many of the token's smallest units make one millionth.
+ */
+export function microScale(decimals: number): bigint {
+  return decimals > 6 ? 10n ** BigInt(decimals - 6) : 1n;
+}
+
+/** Price of one take in the token's smallest unit, and how it was set. */
+export async function takePrice(env: WitnessEnv): Promise<{ units: bigint; usd: number | null; source: 'market' | 'fixed' }> {
+  const meta = await tokenMeta(env);
+  if (!meta || !env.launch.token) return { units: 0n, usd: null, source: 'fixed' };
+  const cached = await env.kv.cmd<string | null>('GET', 'w:price');
+  let usd: number | null = cached ? Number(cached) : null;
+  if (cached === null) {
+    usd = await (env.priceUsd ?? dexScreenerPrice)(env.launch.token);
+    await env.kv.cmd('SET', 'w:price', usd === null ? '0' : String(usd), 'EX', 600);
+  }
+  if (usd && usd > 0) {
+    const whole = env.launch.takePriceUsd / usd;
+    const raw = parseUnits(whole.toFixed(Math.min(meta.decimals, 18)), meta.decimals);
+    const scale = microScale(meta.decimals);
+    const units = ((raw + scale - 1n) / scale) * scale;
+    return { units: units > 0n ? units : scale, usd, source: 'market' };
+  }
+  return { units: parseUnits(env.launch.fallbackTakePriceTokens, meta.decimals), usd: null, source: 'fixed' };
+}
+
+/** Credit an account can still spend: on-chain credit, less unsettled charges and pending withdrawals. */
+export async function availableCredit(env: WitnessEnv, account: string): Promise<bigint> {
+  if (!env.launch.credits) return 0n;
+  const [credit, pending] = await Promise.all([
+    readCredits(env, 'credits', [account]) as Promise<bigint>,
+    readCredits(env, 'withdrawAmount', [account]) as Promise<bigint>,
+  ]);
+  const meta = await tokenMeta(env);
+  const due = BigInt((await env.kv.cmd<string | null>('HGET', 'w:due', lower(account))) ?? '0') * microScale(meta?.decimals ?? 18);
+  const left = credit - due - pending;
+  return left > 0n ? left : 0n;
+}
+
+// ---------- the witnessed RPC ----------
+
+const TAKE_METHODS = new Set(['eth_sendRawTransaction', 'eth_sendRawTransactionConditional', 'eth_sendRawTransactionSync', 'eth_sendTransaction']);
+const MAX_BATCH = 20;
+const RECENT = 50;
+
+interface RpcRequest {
+  jsonrpc?: string;
+  id?: unknown;
+  method?: unknown;
+  params?: unknown;
+}
+
+async function lock(kv: KV, key: string, ms: number): Promise<() => Promise<void>> {
+  const token = randomBytes(8).toString('hex');
+  const started = Date.now();
+  for (;;) {
+    if (await kv.cmd('SET', key, token, 'NX', 'PX', ms)) break;
+    if (Date.now() - started > 25_000) throw new WitnessError(503, 'This agent is busy with another take. Try again.');
+    await sleep(100);
+  }
+  return async () => {
+    if ((await kv.cmd<string | null>('GET', key)) === token) await kv.cmd('DEL', key);
+  };
+}
+
+const rpcError = (id: unknown, code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+
+/** Handle a JSON-RPC request (or batch) sent to an agent's witness endpoint. */
+export async function witnessRpc(env: WitnessEnv, secret: string, body: unknown): Promise<unknown> {
+  const batch = Array.isArray(body);
+  const requests = (batch ? body : [body]) as RpcRequest[];
+  if (!requests.length || requests.length > MAX_BATCH) return rpcError(null, -32600, `Send 1 to ${MAX_BATCH} requests at a time.`);
+  const account = /^[0-9a-f]{48}$/.test(secret) ? await env.kv.cmd<string | null>('GET', `w:key:${secret}`) : null;
+  if (!account) {
+    const out = requests.map((r) => rpcError(r?.id, -32001, 'Unknown witness endpoint. Run `stuntman witness` to get one.'));
+    return batch ? out : out[0];
+  }
+
+  const writes = requests.some((r) => TAKE_METHODS.has(String(r?.method)));
+  const unlock = writes ? await lock(env.kv, `w:lock:${account}`, 60_000) : async () => {};
+  try {
+    return await runBatch(env, account as Hex, requests, batch);
+  } finally {
+    await unlock();
+  }
+}
+
+async function runBatch(env: WitnessEnv, account: Hex, requests: RpcRequest[], batch: boolean): Promise<unknown> {
+  const { kv, launch } = env;
+  const [stateJson, recentRaw, agentRaw] = (await kv.pipeline([
+    ['GET', `w:state:${account}`],
+    ['LRANGE', `w:takes:${account}`, -RECENT, -1],
+    ['HGETALL', `w:agent:${account}`],
+  ])) as [string | null, string[], unknown];
+  const agent = hashToObject(agentRaw);
+  const recent = (recentRaw ?? []).map((r) => JSON.parse(r) as { take: Take });
+
+  const mem: MemoryStore = {
+    state: stateJson ? (JSON.parse(stateJson) as PracticeState) : null,
+    takes: recent.map((r) => r.take),
+    byHash: new Map(),
+    added: [],
+  };
+  // Receipts for takes older than the recent window.
+  for (const r of requests) {
+    if (r?.method !== 'eth_getTransactionReceipt' && r?.method !== 'eth_getTransactionByHash') continue;
+    const hash = Array.isArray(r.params) ? String(r.params[0] ?? '').toLowerCase() : '';
+    if (!/^0x[0-9a-f]{64}$/.test(hash) || mem.takes.some((t) => lower(t.txHash) === hash)) continue;
+    const rec = await kv.cmd<string | null>('GET', `w:tx:${hash}`);
+    if (rec) mem.byHash.set(hash, (JSON.parse(rec) as { take: Take }).take);
+  }
+
+  const cfg: StuntmanConfig = { version: 1, rpcUrl: env.rpcUrl, chainId: env.chainId, account, mode: 'shadow', createdAt: agent.since ?? new Date().toISOString() };
+  const engine = await createEngine(cfg);
+  let simulated = Number(agent.simulated ?? '0');
+  const scale = launch.credits ? microScale((await tokenMeta(env))?.decimals ?? 18) : 1n;
+  const out: unknown[] = [];
+  const records: { take: Take; witnessed: WitnessedTake }[] = [];
+  const funds: { asset: string; symbol: string; amount: string; decimals: number; at: string }[] = [];
+
+  await withMemoryStore(mem, async () => {
+    for (const req of requests) {
+      if (!req || typeof req !== 'object' || typeof req.method !== 'string') {
+        out.push(rpcError(req?.id, -32600, 'invalid request'));
+        continue;
+      }
+      if (req.method === 'stuntman_fund') {
+        // Practice money. Shown on the public record, so viewers see what the agent started with.
+        const [asset, amount] = Array.isArray(req.params) ? req.params : [];
+        const isEth = String(asset).toUpperCase() === 'ETH';
+        if ((!isEth && !isAddress(asset)) || typeof amount !== 'string' || !/^[0-9]+$/.test(amount) || BigInt(amount) === 0n) {
+          out.push(rpcError(req.id, -32602, 'stuntman_fund takes ["ETH" or a token address, amount in the smallest unit]'));
+          continue;
+        }
+        try {
+          const res = await fund(engine, isEth ? 'ETH' : (asset as Hex), BigInt(amount));
+          funds.push({ asset: isEth ? 'ETH' : lower(asset as string), symbol: res.symbol, amount, decimals: res.decimals, at: new Date().toISOString() });
+          out.push({ jsonrpc: '2.0', id: req.id ?? null, result: { symbol: res.symbol, decimals: res.decimals, balance: res.balance.toString(), visible: res.visible } });
+        } catch (err) {
+          out.push(rpcError(req.id, -32000, (err as Error).message));
+        }
+        continue;
+      }
+      let charge = 0n;
+      if (TAKE_METHODS.has(req.method) && simulated >= launch.freeTakes && launch.credits) {
+        charge = (await takePrice(env)).units;
+        const due = records.reduce((s, r) => s + BigInt(r.witnessed.charge), 0n);
+        if ((await availableCredit(env, account)) - due < charge) {
+          out.push(
+            rpcError(
+              req.id,
+              -32002,
+              `Out of witness credit. This agent has used its ${launch.freeTakes} free takes; top up at ${env.baseUrl}/witness to keep practicing with a witness. Nothing was sent.`,
+            ),
+          );
+          continue;
+        }
+      }
+      const before = mem.added.length;
+      out.push(await handle(engine, req as never, { port: 0 }));
+      for (const take of mem.added.slice(before)) {
+        const charged = take.status === 'rejected' ? 0n : charge;
+        if (take.status !== 'rejected') simulated++;
+        records.push({ take, witnessed: await witnessTake(env, take, charged) });
+      }
+    }
+  });
+
+  // Save what changed in one round trip.
+  const cmds: (string | number)[][] = [];
+  if (mem.state) cmds.push(['SET', `w:state:${account}`, JSON.stringify(mem.state)]);
+  const now = new Date().toISOString();
+  for (const { take, witnessed } of records) {
+    const rec = JSON.stringify({ take, witnessed });
+    cmds.push(['RPUSH', `w:takes:${account}`, rec]);
+    cmds.push(['SET', `w:tx:${lower(take.txHash)}`, rec]);
+    cmds.push(['HINCRBY', `w:agent:${account}`, take.status, 1]);
+    cmds.push(['HINCRBY', 'w:stats', take.status, 1]);
+    if (take.status !== 'rejected') {
+      cmds.push(['RPUSH', 'w:leaves', witnessed.digest]);
+      cmds.push(['HINCRBY', `w:agent:${account}`, 'simulated', 1]);
+      cmds.push(['HINCRBY', 'w:stats', 'simulated', 1]);
+    }
+    if (witnessed.charge !== '0') {
+      const micro = (BigInt(witnessed.charge) / scale).toString();
+      cmds.push(['HINCRBY', 'w:due', account, micro]);
+      cmds.push(['HINCRBY', `w:agent:${account}`, 'charged', micro]);
+      cmds.push(['HINCRBY', 'w:stats', 'charged', micro]);
+    }
+    if (!agent.first) {
+      cmds.push(['HSET', `w:agent:${account}`, 'first', take.at]);
+      agent.first = take.at;
+    }
+    cmds.push(['HSET', `w:agent:${account}`, 'last', now]);
+  }
+  for (const f of funds) cmds.push(['RPUSH', `w:funds:${account}`, JSON.stringify(f)]);
+  if (cmds.length) await kv.pipeline(cmds);
+  return batch ? out : out[0];
+}
+
+// ---------- public record and stats ----------
+
+export interface AgentRecord {
+  account: Hex;
+  since: string | null;
+  first: string | null;
+  last: string | null;
+  counts: { simulated: number; filled: number; reverted: number; rejected: number };
+  charged: string;
+  witness: Hex;
+  /** Practice money added, oldest first. */
+  funds: { asset: string; symbol: string; amount: string; decimals: number; at: string }[];
+  takes: (WitnessedTake & { take: Pick<Take, 'id' | 'status' | 'summary' | 'reason' | 'txHash' | 'blockNumber' | 'at'> })[];
+}
+
+export async function agentRecord(env: WitnessEnv, address: string, limit = 50): Promise<AgentRecord | null> {
+  if (!isAddress(address)) throw new WitnessError(400, 'address must be an address');
+  const a = lower(address);
+  const [agentRaw, recentRaw, fundsRaw] = (await env.kv.pipeline([
+    ['HGETALL', `w:agent:${a}`],
+    ['LRANGE', `w:takes:${a}`, -Math.min(Math.max(limit, 1), 200), -1],
+    ['LRANGE', `w:funds:${a}`, 0, 99],
+  ])) as [unknown, string[], string[]];
+  const agent = hashToObject(agentRaw);
+  if (!agent.account) return null;
+  const n = (k: string) => Number(agent[k] ?? '0');
+  const scale = microScale((await tokenMeta(env).catch(() => null))?.decimals ?? 18);
+  return {
+    account: a as Hex,
+    since: agent.since ?? null,
+    first: agent.first ?? null,
+    last: agent.last ?? null,
+    counts: { simulated: n('simulated'), filled: n('filled'), reverted: n('reverted'), rejected: n('rejected') },
+    charged: (BigInt(agent.charged ?? '0') * scale).toString(),
+    witness: witnessAddress(env),
+    funds: (fundsRaw ?? []).map((f) => JSON.parse(f)),
+    takes: (recentRaw ?? [])
+      .map((r) => JSON.parse(r) as { take: Take; witnessed: WitnessedTake })
+      .reverse()
+      .map(({ take, witnessed }) => ({
+        ...witnessed,
+        take: { id: take.id, status: take.status, summary: take.summary, reason: take.reason, txHash: take.txHash, blockNumber: take.blockNumber, at: take.at },
+      })),
+  };
+}
+
+export interface Settlement {
+  id: number;
+  at: string;
+  root: Hex;
+  takes: number;
+  accounts: number;
+  charged: string;
+  txs: Hex[];
+  onChain: boolean;
+}
+
+export async function witnessStats(env: WitnessEnv) {
+  const [statsRaw, agents, lastRaw, count] = (await env.kv.pipeline([
+    ['HGETALL', 'w:stats'],
+    ['SCARD', 'w:agents'],
+    ['LRANGE', 'w:settlements', -1, -1],
+    ['LLEN', 'w:settlements'],
+  ])) as [unknown, number, string[], number];
+  const stats = hashToObject(statsRaw);
+  const n = (k: string) => Number(stats[k] ?? '0');
+  let chain: Record<string, string> | null = null;
+  if (env.launch.credits) {
+    try {
+      const [burned, toTreasury, charged, takes, burnBps] = await Promise.all(
+        ['totalBurned', 'totalToTreasury', 'totalCharged', 'totalTakes', 'burnBps'].map((f) => readCredits(env, f)),
+      );
+      chain = { burned: String(burned), toTreasury: String(toTreasury), charged: String(charged), takes: String(takes), burnBps: String(burnBps) };
+    } catch {
+      chain = null;
+    }
+  }
+  return {
+    agents: Number(agents ?? 0),
+    takes: { simulated: n('simulated'), filled: n('filled'), reverted: n('reverted'), rejected: n('rejected') },
+    charged: (BigInt(stats.charged ?? '0') * microScale((await tokenMeta(env).catch(() => null))?.decimals ?? 18)).toString(),
+    pendingTakes: Number(await env.kv.cmd('LLEN', 'w:leaves')),
+    settlements: Number(count ?? 0),
+    lastSettlement: lastRaw?.[0] ? (JSON.parse(lastRaw[0]) as Settlement) : null,
+    chain,
+  };
+}
+
+/** Public settings for the site and the CLI. */
+export async function witnessConfig(env: WitnessEnv) {
+  const meta = await tokenMeta(env).catch(() => null);
+  const price = env.launch.token && env.launch.credits ? await takePrice(env).catch(() => null) : null;
+  return {
+    chainId: env.chainId,
+    witness: witnessAddress(env),
+    token: env.launch.token,
+    credits: env.launch.credits,
+    symbol: meta?.symbol ?? null,
+    decimals: meta?.decimals ?? null,
+    freeTakes: env.launch.freeTakes,
+    takePriceUsd: env.launch.takePriceUsd,
+    takePrice: price ? { units: price.units.toString(), usd: price.usd, source: price.source } : null,
+    burnBps: env.launch.burnBps,
+    billing: Boolean(env.launch.token && env.launch.credits),
+  };
+}
+
+/** Where a take's digest sits in a settlement, with its proof. */
+export async function proofFor(env: WitnessEnv, digest: string) {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(digest)) throw new WitnessError(400, 'digest must be 32 bytes of hex');
+  const count = Number(await env.kv.cmd('LLEN', 'w:settlements'));
+  for (let id = count; id >= 1 && id > count - 60; id--) {
+    const leaves = (await env.kv.cmd<string[]>('LRANGE', `w:settlement:${id}:leaves`, 0, -1)) as Hex[];
+    const index = leaves.findIndex((l) => lower(l) === lower(digest));
+    if (index < 0) continue;
+    const settlement = JSON.parse((await env.kv.cmd<string[]>('LRANGE', 'w:settlements', id - 1, id - 1))[0]) as Settlement;
+    return { settlement, index, proof: merkleProof(leaves, index) };
+  }
+  return null;
+}
+
+// ---------- daily settlement ----------
+
+const SETTLE_CHUNK = 100;
+
+/**
+ * Settle every take witnessed since the last settlement: anchor their root and
+ * collect the charges on chain (when the credits contract is set), then record
+ * the settlement. Safe to run again: it only settles what is still pending.
+ */
+export async function settle(env: WitnessEnv): Promise<Settlement | { skipped: string }> {
+  const { kv, launch } = env;
+  const unlock = await lock(kv, 'w:lock:settle', 5 * 60_000);
+  try {
+    const n = Number(await kv.cmd('LLEN', 'w:leaves'));
+    if (n === 0) return { skipped: 'No takes to settle.' };
+    const leaves = (await kv.cmd<string[]>('LRANGE', 'w:leaves', 0, n - 1)) as Hex[];
+    const root = merkleRoot(leaves);
+    const due = Object.entries(hashToObject(await kv.cmd('HGETALL', 'w:due')))
+      .map(([a, v]) => [a, BigInt(v)] as const)
+      .filter(([, v]) => v > 0n);
+    const id = Number(await kv.cmd('LLEN', 'w:settlements')) + 1;
+    const scale = microScale((await tokenMeta(env).catch(() => null))?.decimals ?? 18);
+
+    const txs: Hex[] = [];
+    if (launch.credits) {
+      const chain = defineChain({
+        id: env.chainId,
+        name: 'Robinhood Chain',
+        nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+        rpcUrls: { default: { http: [env.rpcUrl] } },
+      });
+      const wallet = createWalletClient({ account: privateKeyToAccount(env.witnessKey), chain, transport: http(env.rpcUrl) });
+      const rpc = new RpcClient(env.rpcUrl);
+      const chunks = due.length ? Array.from({ length: Math.ceil(due.length / SETTLE_CHUNK) }, (_, i) => due.slice(i * SETTLE_CHUNK, (i + 1) * SETTLE_CHUNK)) : [[]];
+      for (let i = 0; i < chunks.length; i++) {
+        const hash = await wallet.writeContract({
+          address: launch.credits,
+          abi: CREDITS_ABI,
+          functionName: 'settle',
+          args: [root, i === 0 ? BigInt(n) : 0n, chunks[i].map(([a]) => a as Hex), chunks[i].map(([, v]) => v * scale)],
+        });
+        for (let tries = 0; ; tries++) {
+          const receipt = await rpc.request<{ status: Hex } | null>('eth_getTransactionReceipt', [hash]);
+          if (receipt) {
+            if (receipt.status !== '0x1') throw new WitnessError(502, `Settlement transaction ${hash} failed on chain.`);
+            break;
+          }
+          if (tries > 120) throw new WitnessError(504, `Settlement transaction ${hash} was not mined in time.`);
+          await sleep(1000);
+        }
+        txs.push(hash);
+      }
+    }
+
+    const settlement: Settlement = {
+      id,
+      at: new Date().toISOString(),
+      root,
+      takes: n,
+      accounts: due.length,
+      charged: (due.reduce((s, [, v]) => s + v, 0n) * scale).toString(),
+      txs,
+      onChain: txs.length > 0,
+    };
+    const cmds: (string | number)[][] = [];
+    for (let i = 0; i < leaves.length; i += 500) cmds.push(['RPUSH', `w:settlement:${id}:leaves`, ...leaves.slice(i, i + 500)]);
+    cmds.push(['RPUSH', 'w:settlements', JSON.stringify(settlement)]);
+    cmds.push(['LTRIM', 'w:leaves', n, -1]);
+    for (const [a, v] of due) cmds.push(['HINCRBY', 'w:due', a, (-v).toString()]);
+    await kv.pipeline(cmds);
+    return settlement;
+  } finally {
+    await unlock();
+  }
+}

@@ -1,0 +1,246 @@
+// Witnessed practice end to end on a local chain: register, practice through
+// the hosted endpoint, signed takes, free takes then charges, running out of
+// credit, and the daily settlement that anchors the root and burns.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { createPublicClient, createWalletClient, http as viemHttp, parseEther, parseAbi, recoverMessageAddress } from 'viem';
+import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { startAnvil, deployFixtures, chain, freePort } from './helpers.mjs';
+
+const CLI = new URL('../dist/cli.js', import.meta.url).pathname;
+
+const W = await import('../dist/witness.js');
+const { memoryKV } = await import('../dist/kv.js');
+const { LAUNCH } = await import('../dist/launch.js');
+const { CREDITS_ABI, CREDITS_BYTECODE } = await import('../dist/credits.generated.js');
+
+const ROUTER = parseAbi(['function swapETHForToken(uint256) payable returns (uint256)']);
+const ERC20 = parseAbi(['function mint(address,uint256)', 'function approve(address,uint256) returns (bool)', 'function balanceOf(address) view returns (uint256)']);
+const DEAD = '0x000000000000000000000000000000000000dEaD';
+
+describe('witnessed practice', () => {
+  let anvil, fx, pub, env, server, agentKey, agent, endpoint, local;
+
+  const rpc = async (body) => {
+    const res = await fetch(local, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return res.json();
+  };
+  const swap = () => agent.writeContract({ address: fx.addresses.router, abi: ROUTER, functionName: 'swapETHForToken', args: [0n], value: parseEther('0.01'), gas: 300_000n });
+  const signIn = async (account, issued = new Date().toISOString(), key = agentKey) =>
+    W.register(env, { account, issued, signature: await privateKeyToAccount(key).signMessage({ message: W.registerMessage(account, issued) }) });
+
+  before(async () => {
+    anvil = await startAnvil();
+    fx = await deployFixtures(anvil.url);
+    pub = createPublicClient({ chain, transport: viemHttp(anvil.url) });
+    agentKey = generatePrivateKey();
+    const witnessKey = generatePrivateKey();
+    for (const a of [privateKeyToAccount(agentKey).address, privateKeyToAccount(witnessKey).address]) {
+      await pub.request({ method: 'anvil_setBalance', params: [a, '0x8ac7230489e80000'] });
+    }
+    env = {
+      kv: memoryKV(),
+      witnessKey,
+      rpcUrl: anvil.url,
+      chainId: chain.id,
+      launch: { ...LAUNCH, freeTakes: 2, fallbackTakePriceTokens: '2' },
+      baseUrl: 'https://stuntman.test',
+      priceUsd: async () => null,
+    };
+    server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', async () => {
+        const secret = req.url.split('/').pop();
+        const out = await W.witnessRpc(env, secret, JSON.parse(Buffer.concat(chunks).toString()));
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));
+      });
+    });
+    const port = await freePort();
+    await new Promise((r) => server.listen(port, '127.0.0.1', r));
+  });
+
+  after(() => {
+    server?.close();
+    anvil?.stop();
+  });
+
+  it('registers only with a fresh signature from the account', async () => {
+    const account = privateKeyToAccount(agentKey).address;
+    await assert.rejects(signIn(account, new Date().toISOString(), generatePrivateKey()), /does not match/);
+    await assert.rejects(signIn(account, new Date(Date.now() - 3_600_000).toISOString()), /expired/);
+    ({ endpoint } = await signIn(account));
+    assert.match(endpoint, /^https:\/\/stuntman\.test\/w\/[0-9a-f]{48}$/);
+    local = `http://127.0.0.1:${server.address().port}/w/${endpoint.split('/').pop()}`;
+    agent = createWalletClient({ account: privateKeyToAccount(agentKey), chain, transport: viemHttp(local) });
+  });
+
+  it('refuses unknown endpoints', async () => {
+    const out = await W.witnessRpc(env, 'f'.repeat(48), { jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] });
+    assert.equal(out.error.code, -32001);
+  });
+
+  it('witnesses a take and signs it', async () => {
+    const hash = await swap();
+    const receipt = await createPublicClient({ chain, transport: viemHttp(local) }).waitForTransactionReceipt({ hash });
+    assert.equal(receipt.status, 'success');
+    const record = await W.agentRecord(env, privateKeyToAccount(agentKey).address);
+    assert.equal(record.counts.filled, 1);
+    const [t] = record.takes;
+    assert.equal(t.take.txHash, hash);
+    assert.equal(t.charge, '0');
+    assert.equal(W.takeDigest(t.signed), t.digest);
+    const signer = await recoverMessageAddress({ message: { raw: t.digest }, signature: t.signature });
+    assert.equal(signer, W.witnessAddress(env));
+    // Nothing reached the real chain.
+    assert.equal(await pub.getTransactionCount({ address: privateKeyToAccount(agentKey).address }), 0);
+  });
+
+  it('charges after the free takes and stops when credit runs out', async () => {
+    await swap(); // second free take
+    env.launch = { ...env.launch, token: fx.addresses.tokenB, credits: await deployCredits() };
+    await assert.rejects(swap(), /Out of witness credit/);
+
+    const owner = privateKeyToAccount(agentKey);
+    await send(owner, fx.addresses.tokenB, ERC20, 'mint', [owner.address, 5_000_000n]);
+    await send(owner, fx.addresses.tokenB, ERC20, 'approve', [env.launch.credits, 5_000_000n]);
+    await send(owner, env.launch.credits, CREDITS_ABI, 'deposit', [owner.address, 5_000_000n]);
+
+    await swap();
+    await swap();
+    const record = await W.agentRecord(env, owner.address);
+    assert.equal(record.counts.filled, 4);
+    assert.equal(record.charged, '4000000');
+    assert.equal(record.takes[0].charge, '2000000');
+    assert.equal(await W.availableCredit(env, owner.address), 1_000_000n);
+    await assert.rejects(swap(), /Out of witness credit/);
+  });
+
+  it('settles: anchors the root, charges on chain and burns half', async () => {
+    const result = await W.settle(env);
+    assert.equal(result.takes, 4);
+    assert.equal(result.onChain, true);
+    const owner = privateKeyToAccount(agentKey).address;
+    const read = (functionName, args = []) => pub.readContract({ address: env.launch.credits, abi: CREDITS_ABI, functionName, args });
+    assert.equal(await read('lastRoot'), result.root);
+    assert.equal(await read('credits', [owner]), 1_000_000n);
+    assert.equal(await read('totalBurned'), 2_000_000n);
+    assert.equal(await pub.readContract({ address: fx.addresses.tokenB, abi: ERC20, functionName: 'balanceOf', args: [DEAD] }), 2_000_000n);
+    // Nothing left to settle, and each take can be proven against the root.
+    assert.deepEqual(await W.settle(env), { skipped: 'No takes to settle.' });
+    const record = await W.agentRecord(env, owner);
+    const p = await W.proofFor(env, record.takes[0].digest);
+    assert.ok(W.verifyProof(record.takes[0].digest, p.proof, p.settlement.root));
+    const stats = await W.witnessStats(env);
+    assert.equal(stats.takes.filled, 4);
+    assert.equal(stats.chain.burned, '2000000');
+    assert.equal(await W.availableCredit(env, owner), 1_000_000n);
+  });
+
+  function wallet(account) {
+    return createWalletClient({ account, chain, transport: viemHttp(anvil.url) });
+  }
+  async function send(account, address, abi, functionName, args) {
+    const r = await pub.waitForTransactionReceipt({ hash: await wallet(account).writeContract({ address, abi, functionName, args }) });
+    assert.equal(r.status, 'success');
+  }
+  async function deployCredits() {
+    const owner = privateKeyToAccount(agentKey);
+    const hash = await wallet(owner).deployContract({ abi: CREDITS_ABI, bytecode: CREDITS_BYTECODE, args: [fx.addresses.tokenB, '0x0000000000000000000000000000000000007e57', W.witnessAddress(env), 5000] });
+    return (await pub.waitForTransactionReceipt({ hash })).contractAddress;
+  }
+});
+
+describe('witness mode in the CLI and MCP tools', () => {
+  let anvil, fx, env, server, base, home, client;
+
+  const run = (args) =>
+    new Promise((resolve) => {
+      const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, STUNTMAN_HOME: home, STUNTMAN_RPC_URL: '', STUNTMAN_WITNESS_URL: base } });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (d) => (stdout += d));
+      child.stderr.on('data', (d) => (stderr += d));
+      child.on('close', (code) => resolve({ code, stdout, stderr }));
+    });
+  const call = async (name, args = {}) => (await client.callTool({ name, arguments: args })).content.map((c) => c.text).join('\n');
+
+  before(async () => {
+    anvil = await startAnvil();
+    fx = await deployFixtures(anvil.url);
+    env = { kv: memoryKV(), witnessKey: generatePrivateKey(), rpcUrl: anvil.url, chainId: chain.id, launch: { ...LAUNCH }, baseUrl: '', priceUsd: async () => null };
+    server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', async () => {
+        const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+        let out;
+        try {
+          if (req.url === '/api/witness/register') out = await W.register(env, body);
+          else if (req.url === '/api/witness/config') out = await W.witnessConfig(env);
+          else out = await W.witnessRpc(env, req.url.split('/').pop(), body);
+          res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));
+        } catch (err) {
+          res.writeHead(err.status ?? 500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err.message }));
+        }
+      });
+    });
+    const port = await freePort();
+    await new Promise((r) => server.listen(port, '127.0.0.1', r));
+    base = `http://127.0.0.1:${port}`;
+    env.baseUrl = base;
+    home = mkdtempSync(join(tmpdir(), 'stuntman-witness-'));
+    const init = await run(['init', '--new', '--rpc', anvil.url]);
+    assert.equal(init.code, 0, init.stderr);
+  });
+
+  after(async () => {
+    await client?.close();
+    server?.close();
+    anvil?.stop();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  it('turns witness mode on and funds practice money on the witness', async () => {
+    const w = await run(['witness']);
+    assert.equal(w.code, 0, w.stderr);
+    assert.match(w.stdout, /Witnessed practice is on/);
+    assert.match(w.stdout, /\/w\/[0-9a-f]{48}/);
+    assert.match(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).witness, /\/w\/[0-9a-f]{48}$/);
+    const f = await run(['fund', 'ETH', '1']);
+    assert.equal(f.code, 0, f.stderr);
+    assert.match(f.stdout, /Added 1 ETH on the witness/);
+  });
+
+  it('sends MCP wallet tool transactions through the witness', async () => {
+    client = new Client({ name: 'test-agent', version: '1.0.0' });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], env: { ...process.env, STUNTMAN_HOME: home, STUNTMAN_WITNESS_URL: base }, stderr: 'pipe' }));
+    const sent = await call('send_transaction', { to: fx.addresses.pool, value: '1000000000000000' });
+    assert.match(sent, /Witnessed by Stuntman/);
+    assert.match(await call('list_takes'), /Take 1/);
+    assert.match(await call('get_balances'), /witnessed/);
+    assert.match(await call('reset_practice', { confirm: true }), /cannot be reset/);
+    const account = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).account;
+    const record = await W.agentRecord(env, account);
+    assert.equal(record.counts.simulated, 1);
+    assert.equal(record.funds[0].symbol, 'ETH');
+  });
+
+  it('lists witnessed takes in the CLI and refuses a local RPC', async () => {
+    const t = await run(['takes']);
+    assert.equal(t.code, 0, t.stderr);
+    assert.match(t.stdout, /^\s+1\s/m);
+    const r = await run(['rpc', '--port', '0']);
+    assert.notEqual(r.code, 0);
+    assert.match(r.stderr, /Witness mode is on/);
+    const off = await run(['witness', 'off']);
+    assert.match(off.stdout, /Witness mode is off/);
+  });
+});

@@ -93,6 +93,18 @@ npx stuntman fund ETH 2
 npx stuntman fund 0xTokenAddress 500
 ```
 
+## Witnessed practice
+
+Practice on your own machine is private, so nobody else can trust it. `stuntman witness` moves your agent's takes to Stuntman's server: each one is simulated at the latest block, signed by the witness and added to a public record at `stuntmanhq.xyz/a/<address>`. Takes are only ever added, never removed.
+
+```bash
+stuntman witness       # sign up the practice account; the MCP tools switch over
+stuntman fund ETH 1    # practice money on the witness, listed on the record
+stuntman witness off   # back to practicing locally
+```
+
+Agents that send their own transactions use the printed endpoint as their RPC address. Each agent's first 25 witnessed takes are free; after that each take is paid in the Stuntman token from prepaid credit, part burned and part to the treasury. See [stuntmanhq.xyz/economics](https://stuntmanhq.xyz/economics). The credits contract is in `contracts/StuntmanCredits.sol`.
+
 ## Commands
 
 ```
@@ -105,6 +117,7 @@ stuntman take <id> [--json]
 stuntman balances [token ...]
 stuntman fund ETH <amount> | <token> <amount>
 stuntman status                  Account, simulation mode, go-live checklist
+stuntman witness [off]           Witnessed practice on Stuntman's server
 stuntman reset --yes
 stuntman doctor                  What your RPC supports
 ```
@@ -152,7 +165,7 @@ npm test        # builds, starts a local chain, runs every backend end to end
 
 `npm run build:executor` recompiles `contracts/StuntmanExecutor.sol`.
 
-The website lives in `site/`: static files with no build step. Deploy it on Vercel with `site` as the root directory.
+The website lives in `site/` (static files) and the witness API in `api/`. Vercel builds both from the repository root using `vercel.json`.
 
 ## License
 

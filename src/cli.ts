@@ -24,6 +24,8 @@ import { formatTake, readiness } from './report.js';
 import { startProxy } from './proxy.js';
 import { runMcp } from './mcp.js';
 import { VERSION } from './version.js';
+import { registerWitness, remoteCall, remoteTakes, witnessBase } from './remote.js';
+import type { Take } from './store.js';
 
 type Flags = Record<string, string | boolean>;
 
@@ -71,6 +73,11 @@ Watch the takes
   stuntman take <id>                 One take in full
   stuntman balances [token ...]      Practice balances
   stuntman status                    Account, simulation mode and go-live checklist
+
+Witnessed practice
+  stuntman witness                   Practice on Stuntman's server: every take signed and kept
+                                     on a public record. The MCP tools switch over to it.
+  stuntman witness off               Go back to practicing on this machine only
 
 Practice money
   stuntman fund ETH <amount>
@@ -180,9 +187,9 @@ async function cmdInit(flags: Flags): Promise<void> {
 async function cmdStatus(): Promise<void> {
   const cfg = requireConfig();
   const engine = await createEngine(cfg);
-  const state = readState(cfg.chainId, cfg.account);
-  const r = readiness(readTakes());
+  const r = readiness(await allTakes(cfg));
   out(`Practicing as ${checksum(cfg.account)} on chain ${cfg.chainId}`);
+  if (cfg.witness) out(`Witnessed: every take is simulated and signed by Stuntman. Record: ${witnessBase()}/a/${checksum(cfg.account)}`);
   out(`Simulation: ${describeCapabilities(engine.caps)}`);
   out(`Takes: ${r.total} (${r.filled} filled, ${r.bad} bad)`);
   out('');
@@ -193,16 +200,21 @@ async function cmdStatus(): Promise<void> {
     out('To go live, swap the Stuntman wallet tool (or RPC address) back for your real one.');
     out('Your agent then does its own stunts.');
   }
-  if (state.takeCount === 0) {
+  if (r.total === 0) {
     out('');
     out('No takes yet. Connect your agent with "npx stuntman connect" and let it trade.');
   }
 }
 
+/** Takes oldest first, from the witness when witness mode is on. */
+async function allTakes(cfg: StuntmanConfig, limit = 500): Promise<Take[]> {
+  return cfg.witness ? (await remoteTakes(cfg.witness, limit)).reverse() : readTakes();
+}
+
 async function cmdTakes(flags: Flags): Promise<void> {
-  requireConfig();
+  const cfg = requireConfig();
   const limit = Math.max(1, Number(flags.limit ?? 20));
-  const takes = readTakes().slice(-limit).reverse();
+  const takes = (await allTakes(cfg, limit)).slice(-limit).reverse();
   if (flags.json) {
     out(JSON.stringify(takes, null, 2));
     return;
@@ -220,15 +232,21 @@ async function cmdTakes(flags: Flags): Promise<void> {
 }
 
 async function cmdTake(args: string[], flags: Flags): Promise<void> {
-  requireConfig();
+  const cfg = requireConfig();
   const id = Number(args[0]);
-  const take = readTakes().find((t) => t.id === id);
+  const take = (await allTakes(cfg)).find((t) => t.id === id);
   if (!take) throw new Error(`No take ${args[0] ?? ''}. Run "stuntman takes" to see them.`);
   out(flags.json ? JSON.stringify(take, null, 2) : formatTake(take, true));
 }
 
 async function cmdBalances(args: string[]): Promise<void> {
   const cfg = requireConfig();
+  if (cfg.witness) {
+    const rows = await remoteCall<{ symbol: string; formatted: string; practice: boolean }[]>(cfg.witness, 'stuntman_balances');
+    out(`Practice balances for ${checksum(cfg.account)} (witnessed)`);
+    for (const r of rows) out(`  ${r.symbol.padEnd(10)} ${r.formatted.padStart(24)}${r.practice ? '' : '   real (untouched in practice)'}`);
+    return;
+  }
   const engine = await createEngine(cfg);
   const extra = args.filter(isAddr) as Hex[];
   const rows = await balances(engine, extra);
@@ -246,12 +264,19 @@ async function cmdFund(args: string[]): Promise<void> {
   const isEth = asset.toUpperCase() === 'ETH';
   if (!isEth && !isAddr(asset)) throw new Error(`${asset} is not ETH or a token address.`);
   const decimals = isEth ? 18 : (await readTokenInfo(engine.rpc, asset)).decimals;
+  if (cfg.witness) {
+    const r = await remoteCall<{ symbol: string; decimals: number; balance: string }>(cfg.witness, 'stuntman_fund', [isEth ? 'ETH' : asset, parseUnits(amount, decimals).toString()]);
+    out(`Added ${amount} ${r.symbol} on the witness. Practice balance: ${fmt(BigInt(r.balance), r.decimals)} ${r.symbol}.`);
+    out('Practice money added on the witness shows on your public record.');
+    return;
+  }
   const res = await fund(engine, isEth ? 'ETH' : (asset as Hex), parseUnits(amount, decimals));
   out(`Added ${amount} ${res.symbol}. Practice balance: ${fmt(res.balance, res.decimals)} ${res.symbol}.`);
 }
 
 async function cmdReset(flags: Flags): Promise<void> {
   const cfg = requireConfig();
+  if (cfg.witness) throw new Error('A witnessed record cannot be reset. Run "stuntman witness off" to practice on this machine again; that record is separate.');
   if (!flags.yes) throw new Error('This clears every practice balance and take. Run again with --yes to confirm.');
   resetPractice(cfg.chainId, cfg.account);
   out('Practice reset. Balances are back to your real wallet and the takes are cleared.');
@@ -288,6 +313,11 @@ async function cmdDoctor(): Promise<void> {
 
 async function cmdRpc(flags: Flags): Promise<void> {
   const cfg = requireConfig();
+  if (cfg.witness) {
+    throw new Error(
+      `Witness mode is on, so takes made through a local RPC would not be witnessed. Point your agent's RPC address at your witness endpoint instead (shown by "stuntman witness"), or run "stuntman witness off".`,
+    );
+  }
   const engine = await createEngine(cfg);
   const port = Number(flags.port ?? process.env.STUNTMAN_PORT ?? DEFAULT_PORT);
   const host = typeof flags.host === 'string' ? flags.host : '127.0.0.1';
@@ -304,6 +334,39 @@ async function cmdRpc(flags: Flags): Promise<void> {
   err(`Simulation: ${describeCapabilities(engine.caps)}. Nothing sent here is ever broadcast.`);
   err(`Xochi practice gateway on http://${host}:${port}/xochi (quotes from ${xochiUrl()}, executes stay here).`);
   err('Press Ctrl+C to stop.');
+}
+
+async function cmdWitness(args: string[]): Promise<void> {
+  const cfg = requireConfig();
+  if (args[0] === 'off') {
+    delete cfg.witness;
+    saveConfig(cfg);
+    out('Witness mode is off. Takes are simulated on this machine again. Your witnessed record stays online.');
+    return;
+  }
+  const { account, endpoint } = await registerWitness(cfg);
+  cfg.witness = endpoint;
+  saveConfig(cfg);
+  const base = witnessBase();
+  const conf = (await fetch(`${base}/api/witness/config`).then((r) => r.json()).catch(() => null)) as { freeTakes?: number; takePriceUsd?: number; symbol?: string | null; billing?: boolean } | null;
+  out(`Witnessed practice is on for ${account}.`);
+  out('');
+  out(`Endpoint (keep it private, it is your agent's key to the record):`);
+  out(`  ${endpoint}`);
+  out(`Public record:`);
+  out(`  ${base}/a/${account}`);
+  out('');
+  out('The Stuntman MCP tools now send through the witness. Agents that send their own');
+  out('transactions: use the endpoint above as the RPC address.');
+  out('Practice money on the witness is separate: add some with "stuntman fund ETH 1".');
+  if (conf?.freeTakes !== undefined) {
+    out('');
+    out(
+      conf.billing
+        ? `The first ${conf.freeTakes} witnessed takes are free. After that each take costs $${conf.takePriceUsd} in ${conf.symbol ?? 'the Stuntman token'}; top up at ${base}/witness.`
+        : `Witnessing is free while billing is off. Once it starts, each agent keeps ${conf.freeTakes} free takes.`,
+    );
+  }
 }
 
 async function cmdMcp(): Promise<void> {
@@ -345,6 +408,8 @@ async function main(): Promise<void> {
       return cmdMcp();
     case 'connect':
       return out(connectLines(args[0] ?? 'all'));
+    case 'witness':
+      return cmdWitness(args);
     default:
       throw new Error(`Unknown command "${cmd}". Run "stuntman help".`);
   }

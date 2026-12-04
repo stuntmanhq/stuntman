@@ -30,6 +30,8 @@ export interface StuntmanConfig {
   mode: AccountMode;
   /** Only set in practice-key mode. Never holds real funds. */
   practiceKey?: `0x${string}`;
+  /** Private witness endpoint. When set, takes are witnessed on Stuntman's server. */
+  witness?: string;
   createdAt: string;
 }
 

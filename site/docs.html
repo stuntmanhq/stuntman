@@ -38,6 +38,7 @@
     <nav class="nav" id="site-nav" aria-label="Main">
       <a href="/#how">How it works</a>
       <a href="/docs" aria-current="page">Docs</a>
+      <a href="/economics">Economics</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
       <a class="btn primary cta" href="/docs#start">Get started</a>
     </nav>
@@ -62,6 +63,7 @@
         <li><a href="#funds">Practice funds</a></li>
         <li><a href="#takes">Takes</a></li>
         <li><a href="#go-live">Going live</a></li>
+        <li><a href="#witness">Witnessed practice</a></li>
         <li><a href="#commands">Commands</a></li>
         <li><a href="#deploys">Deploying contracts</a></li>
         <li><a href="#simulation">Simulation</a></li>
@@ -180,6 +182,20 @@ npx stuntman balances</code></pre>
       </ul>
       <p>When it passes, swap the Stuntman wallet tool or RPC address back for your real one. That is the only change. From then on your agent does its own stunts.</p>
 
+      <h2 id="witness">Witnessed practice</h2>
+      <p>Practice on your own machine is private, which also means nobody else can trust it. Witnessed practice runs your agent's takes on Stuntman's server instead: each one is simulated at the latest block, signed by the witness and added to a public record at <code>stuntmanhq.xyz/a/&lt;address&gt;</code>. Takes are only ever added, never removed, so the record shows everything, good takes and bad.</p>
+<pre class="code"><code>stuntman witness       <span class="c"># sign up the practice account and switch the wallet tools over</span>
+stuntman fund ETH 1    <span class="c"># practice money on the witness, shown on the record</span>
+stuntman witness off   <span class="c"># back to practicing on this machine</span></code></pre>
+      <ul>
+        <li>The command prints your private endpoint. The Stuntman MCP tools use it automatically. Agents that send their own transactions use it as their RPC address.</li>
+        <li>Keep the endpoint private: anyone holding it can add takes to your record. Running <code>stuntman witness</code> again replaces it.</li>
+        <li>Practicing as your own wallet? Sign up on the <a href="/witness">witness page</a> with that wallet instead.</li>
+        <li>Every agent's first 25 witnessed takes are free. After that each take is paid in the Stuntman token from credit you top up. The <a href="/economics">economics page</a> has the price and where payments go.</li>
+        <li>A witnessed record can't be reset. Practice money you add is listed on it, so readers know what the agent started with.</li>
+      </ul>
+      <p>To check a take yourself: the record shows the signed fields, their digest (keccak-256 of the fields as compact JSON) and the signature. Recompute the digest, recover the signer and compare it with the witness address. Once a day the root of all new takes is written to the credits contract, and <code>/api/witness/proof?digest=</code> returns a take's path to that root.</p>
+
       <h2 id="commands">Commands</h2>
 <pre class="code"><code>stuntman init --address &lt;wallet&gt; | --new  [--rpc &lt;url&gt;] [--eth &lt;amount&gt;]
 stuntman mcp                       <span class="c"># MCP server over stdio</span>
@@ -191,6 +207,7 @@ stuntman balances [token ...]
 stuntman fund ETH &lt;amount&gt;
 stuntman fund &lt;token&gt; &lt;amount&gt;
 stuntman status
+stuntman witness [off]             <span class="c"># witnessed practice on Stuntman's server</span>
 stuntman reset --yes
 stuntman doctor                    <span class="c"># what your RPC node supports</span></code></pre>
       <div class="table-scroll">
@@ -201,6 +218,7 @@ stuntman doctor                    <span class="c"># what your RPC node supports
             <tr><td><code>STUNTMAN_RPC_URL</code></td><td>The node to read from. Default is the public Robinhood Chain RPC.</td></tr>
             <tr><td><code>STUNTMAN_PORT</code></td><td>Port for <code>stuntman rpc</code>. Default 8545.</td></tr>
             <tr><td><code>STUNTMAN_XOCHI_URL</code></td><td>Where Xochi quotes come from. Default <code>https://api.xochi.fi</code>.</td></tr>
+            <tr><td><code>STUNTMAN_WITNESS_URL</code></td><td>The witness server. Default <code>https://stuntmanhq.xyz</code>.</td></tr>
           </tbody>
         </table>
       </div>
@@ -235,13 +253,13 @@ stuntman doctor                    <span class="c"># what your RPC node supports
 
       <h2 id="roadmap">Roadmap</h2>
       <ul>
-        <li><strong>0.1, out now.</strong> Practice wallet and RPC, takes, practice ledger, contract deployments, Raxol and Xochi intents, go-live checklist.</li>
+        <li><strong>0.1, out now.</strong> Practice wallet and RPC, takes, practice ledger, contract deployments, Raxol and Xochi intents, go-live checklist, and witnessed practice with public records.</li>
         <li><strong>0.2.</strong> Shareable take reports and agent scorecards.</li>
         <li><strong>0.3.</strong> Replay: run a strategy back through days that already happened.</li>
         <li><strong>0.4.</strong> More adapters: agent wallets and settlement networks beyond Xochi.</li>
         <li><strong>0.5.</strong> Limits: spend, slippage and approval caps, enforced in practice before they are enforced live.</li>
         <li><strong>0.6.</strong> Hosted runs with a dashboard.</li>
-        <li><strong>0.7.</strong> Graduation: a signed record that an agent passed its takes.</li>
+        <li><strong>0.7.</strong> Graduation: a signed statement, on top of the witnessed record, that an agent passed its takes.</li>
       </ul>
 
       <h2 id="faq">Questions</h2>
@@ -262,6 +280,8 @@ stuntman doctor                    <span class="c"># what your RPC node supports
     <span>&copy; <span data-year>2026</span> Stuntman. Practice mode for AI agents.</span>
     <nav aria-label="Footer">
       <a href="/docs">Docs</a>
+      <a href="/witness">Witness</a>
+      <a href="/economics">Economics</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
       <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>
       <a href="https://x.com/stuntmanhq" rel="noopener">X</a>

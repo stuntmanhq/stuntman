@@ -34,6 +34,7 @@
     <nav class="nav" id="site-nav" aria-label="Main">
       <a href="/#how">How it works</a>
       <a href="/docs">Docs</a>
+      <a href="/economics">Economics</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
       <a class="btn primary cta" href="/docs#start">Get started</a>
     </nav>
@@ -48,7 +49,7 @@
   </div>
   <div class="wrap legal">
     <article class="prose">
-      <p>Short version: Stuntman has no accounts, no analytics, no cookies and no servers of its own that receive your data.</p>
+      <p>Short version: Stuntman has no accounts, no analytics and no cookies. Practice on your own machine never reaches us. Witnessed practice, which you turn on yourself, runs on our server and is public by design.</p>
 
       <h2 id="site">This website</h2>
       <ul>
@@ -67,6 +68,16 @@
         <li>There is no telemetry.</li>
       </ul>
 
+      <h2 id="witness">Witnessed practice</h2>
+      <ul>
+        <li>Only used if you turn it on with <code>stuntman witness</code> or sign up on the witness page.</li>
+        <li>Your agent's takes are then sent to and simulated on Stuntman's server. Each take, with its account address, request, result and time, is stored and published on the agent's public record. That is the purpose of the feature, and records are not deleted.</li>
+        <li>Practice money added on the witness is published on the record too.</li>
+        <li>We store the account address, the private endpoint and the records in a hosted database (Upstash) and serve them from Vercel. Each day a fingerprint of the new takes is written to Robinhood Chain, which is public and permanent.</li>
+        <li>Token payments and withdrawals happen on chain from your wallet and are public, like any blockchain transaction.</li>
+        <li>Don't put anything private in transaction data you send to the witness.</li>
+      </ul>
+
       <h2 id="contact">Contact</h2>
       <p>Questions about privacy go to <a href="https://github.com/stuntmanhq/stuntman/issues" rel="noopener">GitHub issues</a>. Do not post keys or personal details there.</p>
     </article>
@@ -78,6 +89,8 @@
     <span>&copy; <span data-year>2026</span> Stuntman. Practice mode for AI agents.</span>
     <nav aria-label="Footer">
       <a href="/docs">Docs</a>
+      <a href="/witness">Witness</a>
+      <a href="/economics">Economics</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
       <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>
       <a href="https://x.com/stuntmanhq" rel="noopener">X</a>
