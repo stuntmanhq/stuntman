@@ -30,13 +30,14 @@ export function formatTake(take: Take, detailed = false): string {
   } else if (take.gasCostWei) {
     lines.push(`  Gas: ${Number(take.gasUsed ?? 0).toLocaleString('en-US')} units, ${fmt(BigInt(take.gasCostWei), 18, 9)} ETH`);
   }
-  if (take.reason && take.status !== 'filled') lines.push(`  Why: ${take.reason}`);
+  // A rejected take's summary already says why.
+  if (take.reason && take.status === 'reverted') lines.push(`  Why: ${take.reason}`);
   if (detailed) {
     if (take.intent) lines.push(`  Via: ${take.intent.network} intent ${take.intent.id} (chain ${take.intent.fromChainId} to ${take.intent.toChainId})`);
     else lines.push(`  To: ${take.request.to ?? '(contract deploy)'}`);
     if (take.contractAddress) lines.push(`  Contract: ${take.contractAddress}`);
     if (take.request.value !== '0') lines.push(`  Value: ${fmt(BigInt(take.request.value), 18)} ETH`);
-    lines.push(`  Block: ${BigInt(take.blockNumber).toString()}  Simulated with: ${take.backend}`);
+    lines.push(`  Block: ${BigInt(take.blockNumber).toString()}${take.backend === 'none' ? '' : `  Simulated with: ${take.backend}`}`);
     lines.push(`  Practice hash: ${take.txHash}`);
     lines.push(`  At: ${take.at}`);
   }

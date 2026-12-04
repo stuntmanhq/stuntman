@@ -165,9 +165,21 @@ async function ensureBalanceSlot(engine: Engine, state: PracticeState, token: st
   if (!slot) {
     const info = state.tokens[lower(token)];
     notes.push(
-      `${info?.symbol ?? shortAddr(token)} uses storage Stuntman could not map, so other apps will still see your real ${info?.symbol ?? 'token'} balance. Practice keeps tracking it.`,
+      `${info?.symbol ?? shortAddr(token)} uses storage Stuntman could not map, so apps will still see your real ${info?.symbol ?? 'token'} balance and transactions that spend practice ${info?.symbol ?? 'tokens'} will fail. Practice keeps tracking it.`,
     );
   }
+}
+
+/** Symbols of practice tokens named by a transaction that apps can't see. */
+function unmappedHeld(state: PracticeState, account: Hex, addresses: string[]): string[] {
+  const out: string[] = [];
+  for (const a of new Set(addresses.map(lower))) {
+    const held = state.accountState.tokens[a];
+    if (held === undefined || BigInt(held) === 0n) continue;
+    if (state.slots[slotKey('balance', a, account)] !== null) continue;
+    out.push(state.tokens[a]?.symbol ?? shortAddr(a));
+  }
+  return out;
 }
 
 async function ensureAllowanceSlot(engine: Engine, state: PracticeState, token: string, spender: string): Promise<void> {
@@ -363,7 +375,7 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
 
     if (lower(req.from) !== lower(account)) {
       reject(
-        `Stuntman is practising as ${account}, but this transaction is from ${checksum(req.from)}. It was not sent anywhere.`,
+        `Stuntman is practicing as ${account}, but this transaction is from ${checksum(req.from)}. It was not sent anywhere.`,
         -32602,
       );
     }
@@ -620,8 +632,17 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
       state.accountState.eth = ethAfter.toString();
       changes.push({ token: 'ETH', symbol: 'ETH', decimals: 18, before: ethBefore.toString(), after: ethAfter.toString(), delta: (ethAfter - ethBefore).toString() });
 
-      for (const [token, after] of effects.tokensAfter) {
-        const before = effects.tokensBefore.get(token) ?? 0n;
+      for (const [token, chainAfter] of effects.tokensAfter) {
+        let before = effects.tokensBefore.get(token) ?? 0n;
+        let after = chainAfter;
+        // A token Stuntman can't map is read from chain at its real balance, so
+        // only the change the transaction made applies to the practice amount.
+        const tracked = state.accountState.tokens[token];
+        if (tracked !== undefined && state.slots[slotKey('balance', token, account)] === null) {
+          const delta = chainAfter - before;
+          before = BigInt(tracked);
+          after = before + delta;
+        }
         if (before === after && !(token in state.accountState.tokens)) continue;
         const info = await tokenInfo(engine, state, token);
         state.accountState.tokens[token] = after.toString();
@@ -662,6 +683,12 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
     } else {
       status = 'reverted';
       reason = revertReason(outcome.returnData) ?? cleanError(outcome.error) ?? 'execution reverted';
+      const unmapped = unmappedHeld(state, account, [to, ...addressesInCalldata(req.data)]);
+      if (unmapped.length) {
+        notes.push(
+          `This may have failed because Stuntman can't show your practice ${unmapped.join(', ')} to apps yet, so apps see your real balance. Spending practice ${unmapped.length > 1 ? 'tokens' : unmapped[0]} isn't supported for this token.`,
+        );
+      }
       const ethAfter = ethBefore - gasCost;
       state.accountState.eth = ethAfter.toString();
       changes.push({ token: 'ETH', symbol: 'ETH', decimals: 18, before: ethBefore.toString(), after: ethAfter.toString(), delta: (-gasCost).toString() });
@@ -941,7 +968,7 @@ export async function settleIntent(engine: Engine, s: IntentSettlement): Promise
     };
 
     if (s.fromChainId !== cfg.chainId) {
-      reject(`this intent spends on chain ${s.fromChainId}, and Stuntman practises on chain ${cfg.chainId}. Nothing was executed.`);
+      reject(`this intent spends on chain ${s.fromChainId}, and Stuntman practices on chain ${cfg.chainId}. Nothing was executed.`);
     }
     const overrides = buildOverrides(state);
     const from = lower(s.fromToken);

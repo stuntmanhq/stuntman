@@ -3,12 +3,20 @@
 
 import { numberToHex, type Hex } from 'viem';
 import { PERMIT2_ADDRESS, lower, word } from './chain.js';
-import { packPermit2 } from './slots.js';
-import type { PracticeState } from './store.js';
+import { encodeField, packPermit2 } from './slots.js';
+import type { PracticeState, StoredSlot } from './store.js';
 import type { Overrides } from './simulate.js';
 
 export function slotKey(kind: 'balance' | 'allowance' | 'permit2', token: string, holder: string, spender?: string): string {
   return [kind, lower(token), lower(holder), spender ? lower(spender) : ''].filter(Boolean).join(':');
+}
+
+/** The slot and word that store `value` where `stored` says it lives. */
+export function slotWrite(stored: StoredSlot | undefined, value: bigint): [Hex, Hex] | null {
+  if (!stored) return null;
+  if (typeof stored === 'string') return [stored, word(value)];
+  const encoded = encodeField(stored, value);
+  return encoded ? [stored.slot, encoded] : null;
 }
 
 export function buildOverrides(state: PracticeState): Overrides {
@@ -27,14 +35,14 @@ export function buildOverrides(state: PracticeState): Overrides {
   }
 
   for (const [token, amount] of Object.entries(acc.tokens)) {
-    const slot = state.slots[slotKey('balance', token, account)];
-    if (slot) add(token, slot, word(BigInt(amount)));
+    const w = slotWrite(state.slots[slotKey('balance', token, account)], BigInt(amount));
+    if (w) add(token, w[0], w[1]);
   }
 
   for (const [token, spenders] of Object.entries(acc.allowances)) {
     for (const [spender, amount] of Object.entries(spenders)) {
-      const slot = state.slots[slotKey('allowance', token, account, spender)];
-      if (slot) add(token, slot, word(BigInt(amount)));
+      const w = slotWrite(state.slots[slotKey('allowance', token, account, spender)], BigInt(amount));
+      if (w) add(token, w[0], w[1]);
     }
   }
 
@@ -48,7 +56,7 @@ export function buildOverrides(state: PracticeState): Overrides {
   for (const [token, spenders] of Object.entries(acc.permit2)) {
     for (const [spender, a] of Object.entries(spenders)) {
       const slot = state.slots[slotKey('permit2', token, account, spender)];
-      if (slot) add(PERMIT2_ADDRESS, slot, packPermit2(BigInt(a.amount), BigInt(a.expiration), BigInt(a.nonce)));
+      if (typeof slot === 'string') add(PERMIT2_ADDRESS, slot, packPermit2(BigInt(a.amount), BigInt(a.expiration), BigInt(a.nonce)));
     }
   }
   return out;

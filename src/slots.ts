@@ -7,16 +7,50 @@
 // 2. Otherwise try the common layouts (Solidity and Vyper mappings at slots
 //    0..63, OpenZeppelin v5 namespaced storage, Solady).
 // Every candidate is confirmed by overriding it with a probe value and checking
-// that the read returns that value. Nothing unconfirmed is ever used.
+// that the read returns that value, or a byte range of it: some tokens pack the
+// balance into part of a slot (Paxos USDG keeps a uint64 balance beside
+// rewards data). Nothing unconfirmed is ever used.
 
 import { concat, encodeAbiParameters, encodeFunctionData, decodeFunctionResult, keccak256, pad, type Hex } from 'viem';
 import { RpcClient, RpcError } from './rpc.js';
 import { ERC20_ABI, PERMIT2_ABI, PERMIT2_ADDRESS, checksum, word } from './chain.js';
 
-const PROBE = 0x5354554e544d414e000000000000002an; // "STUNTMAN" ... 42
 const PERMIT2_PROBE_AMOUNT = 0x5354554e544d414e0000002an;
 const PERMIT2_PROBE_EXPIRATION = 0x5354554en;
 const PERMIT2_PROBE_NONCE = 0x2an;
+
+// 32 bytes with no zero byte and no repeats, so any byte range of it is unique.
+const FIELD_PROBE = 0x53a4c7e1f29b6d0e8f71c3a5d2b94e67a1f8c3e5b7d9f2a4c6e8b1d3f5a7c9e2n;
+const MIN_FIELD_BYTES = 4;
+
+/** Where a value lives in its slot: `offset` and `bytes` count bytes from the low end. */
+export interface SlotField {
+  slot: Hex;
+  offset: number;
+  bytes: number;
+  /** The slot's other bits as they were on chain, kept when the field is written. */
+  rest: Hex;
+}
+
+/** The byte range of FIELD_PROBE that a read returned, if any. Full width first. */
+export function fieldOf(returned: bigint): { offset: number; bytes: number } | null {
+  for (let bytes = 32; bytes >= MIN_FIELD_BYTES; bytes--) {
+    for (let offset = 0; offset + bytes <= 32; offset++) {
+      const mask = (1n << BigInt(bytes * 8)) - 1n;
+      if (((FIELD_PROBE >> BigInt(offset * 8)) & mask) === returned) return { offset, bytes };
+    }
+  }
+  return null;
+}
+
+/** The slot word that stores `value` in `field`, keeping the slot's other bits. */
+export function encodeField(field: Pick<SlotField, 'offset' | 'bytes' | 'rest'>, value: bigint): Hex | null {
+  const width = BigInt(field.bytes * 8);
+  if (value < 0n || value >= 1n << width) return null;
+  const shift = BigInt(field.offset * 8);
+  const mask = ((1n << width) - 1n) << shift;
+  return word((BigInt(field.rest) & ~mask) | (value << shift));
+}
 
 const OZ_ERC20_NAMESPACE = 0x52c63247e1f47db19d5ce0460030c497f067ca4cebf71ba98eeadabe20bace00n;
 const SOLADY_BALANCE_SEED = '0x87a211a2';
@@ -131,21 +165,56 @@ async function confirm(
   return null;
 }
 
-export async function findBalanceSlot(rpc: RpcClient, caps: Capabilities, token: Hex, holder: Hex): Promise<Hex | null> {
+/** Like confirm, but also finds a value packed into part of a slot. */
+async function confirmField(rpc: RpcClient, target: Hex, data: Hex, candidates: Hex[]): Promise<SlotField | null> {
+  const probe = word(FIELD_PROBE);
+  for (let i = 0; i < candidates.length; i += 32) {
+    const chunk = candidates.slice(i, i + 32);
+    const results = await rpc.batch(
+      chunk.map((slot) => ({
+        method: 'eth_call',
+        params: [{ to: target, data }, 'latest', { [target]: { stateDiff: { [slot]: probe } } }],
+      })),
+    );
+    for (let j = 0; j < chunk.length; j++) {
+      const r = results[j];
+      if (r instanceof RpcError || typeof r !== 'string' || r.length < 66) continue;
+      const field = fieldOf(BigInt(r.slice(0, 66)));
+      if (!field) continue;
+      const slot = chunk[j];
+      const rest = field.bytes === 32 ? word(0n) : ((await rpc.request<Hex>('eth_getStorageAt', [target, slot, 'latest']).catch(() => null)) ?? null);
+      if (rest === null) continue;
+      // Confirm the encoding round-trips with a second, ordinary value.
+      const check = 123456789n;
+      const encoded = encodeField({ ...field, rest }, check);
+      if (!encoded) continue;
+      const back = await rpc
+        .request<Hex>('eth_call', [{ to: target, data }, 'latest', { [target]: { stateDiff: { [slot]: encoded } } }])
+        .catch(() => null);
+      if (!back || back.length < 66 || BigInt(back.slice(0, 66)) !== check) continue;
+      return { slot, offset: field.offset, bytes: field.bytes, rest: pad(rest, { size: 32 }) };
+    }
+  }
+  return null;
+}
+
+function ordered(traced: Hex[], candidates: Hex[]): Hex[] {
+  const seen = new Set<string>();
+  return [...traced, ...candidates]
+    .map((s) => pad(s, { size: 32 }))
+    .filter((s) => {
+      const k = s.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+}
+
+export async function findBalanceSlot(rpc: RpcClient, caps: Capabilities, token: Hex, holder: Hex): Promise<SlotField | null> {
   if (!caps.stateOverride) return null;
   const data = encodeFunctionData({ abi: ERC20_ABI, functionName: 'balanceOf', args: [checksum(holder)] });
-  const probe = word(PROBE);
-  const isProbe = (ret: Hex) =>
-    (decodeFunctionResult({ abi: ERC20_ABI, functionName: 'balanceOf', data: ret }) as bigint) === PROBE;
   const traced = caps.debugTraceCall ? await tracedSlots(rpc, token, data) : [];
-  const seen = new Set<string>();
-  const ordered = [...traced, ...balanceCandidates(holder)].filter((s) => {
-    const k = pad(s, { size: 32 }).toLowerCase();
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-  return confirm(rpc, token, data, ordered.map((s) => pad(s, { size: 32 })), probe, isProbe);
+  return confirmField(rpc, token, data, ordered(traced, balanceCandidates(holder)));
 }
 
 export async function findAllowanceSlot(
@@ -154,21 +223,11 @@ export async function findAllowanceSlot(
   token: Hex,
   owner: Hex,
   spender: Hex,
-): Promise<Hex | null> {
+): Promise<SlotField | null> {
   if (!caps.stateOverride) return null;
   const data = encodeFunctionData({ abi: ERC20_ABI, functionName: 'allowance', args: [checksum(owner), checksum(spender)] });
-  const probe = word(PROBE);
-  const isProbe = (ret: Hex) =>
-    (decodeFunctionResult({ abi: ERC20_ABI, functionName: 'allowance', data: ret }) as bigint) === PROBE;
   const traced = caps.debugTraceCall ? await tracedSlots(rpc, token, data) : [];
-  const seen = new Set<string>();
-  const ordered = [...traced, ...allowanceCandidates(owner, spender)].filter((s) => {
-    const k = pad(s, { size: 32 }).toLowerCase();
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-  return confirm(rpc, token, data, ordered.map((s) => pad(s, { size: 32 })), probe, isProbe);
+  return confirmField(rpc, token, data, ordered(traced, allowanceCandidates(owner, spender)));
 }
 
 export async function confirmPermit2Slot(

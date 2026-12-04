@@ -79,11 +79,11 @@ ORDER_XOCHI_URL=http://127.0.0.1:8545/xochi
 
 In code, pass `%{base_url: "http://127.0.0.1:8545/xochi", auth: ...}` as the Xochi config. Quotes go to the real Xochi API with the agent's own member token or mandate, so prices, fees and routes are real. Executes never leave your machine: Stuntman checks the signed intent the way a solver would (the right wallet, not expired, enough balance, Permit2 able to pull the input) and fills it on the practice ledger at the quoted amounts. Status polls answer from the practice record. Claims, relays and every other write are refused. Set `STUNTMAN_XOCHI_URL` to use another Xochi endpoint.
 
-## Two ways to practise
+## Two ways to practice
 
 | | `init --address <wallet>` | `init --new` |
 |---|---|---|
-| Practises as | your real wallet, watch only | a new key with no real funds |
+| Practices as | your real wallet, watch only | a new key with no real funds |
 | Starts with | your real balances | nothing, add practice funds |
 | Signing | the agent signs with its own key, Stuntman never forwards | Stuntman can sign messages and Permit2 permits |
 

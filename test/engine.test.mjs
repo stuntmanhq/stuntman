@@ -35,6 +35,7 @@ const anvil = await startAnvil();
 const fx = await deployFixtures(anvil.url);
 const A = fx.addresses;
 const realClient = createPublicClient({ chain, transport: http(anvil.url) });
+const realClientWrite = (address, fn, args) => fx.write(address, fx.c.PackedToken.abi, fn, args);
 const setupBlock = await realClient.getBlockNumber();
 
 const BACKENDS = {
@@ -171,6 +172,33 @@ for (const [backend, force] of Object.entries(BACKENDS)) {
       assert.equal(await pub.readContract({ address: A.ns, abi: ERC20, functionName: 'balanceOf', args: [ctx.account.address] }), 200_000_000n);
     });
 
+    it('maps a balance packed into part of a slot, like USDG', async () => {
+      // A real holder in a rewards group: the packed neighbours must survive.
+      await realClientWrite(A.packed, 'mint', [ctx.account.address, 5_000_000n]);
+      await fund(engine, A.packed, 80_000_000n);
+      const read = () => pub.readContract({ address: A.packed, abi: ERC20, functionName: 'balanceOf', args: [ctx.account.address] });
+      assert.equal(await read(), 85_000_000n);
+      await send({ address: A.packed, abi: ERC20, functionName: 'approve', args: [A.pool, 40_000_000n] });
+      assert.equal(await read(), 85_000_000n, 'an approve leaves the balance alone');
+      const receipt = await send({ address: A.packed, abi: ERC20, functionName: 'transfer', args: [A.pool, 40_000_000n] });
+      assert.equal(receipt.status, 'success');
+      assert.equal(await read(), 45_000_000n);
+      assert.equal(await realClient.readContract({ address: A.packed, abi: ERC20, functionName: 'balanceOf', args: [ctx.account.address] }), 5_000_000n);
+    });
+
+    it('keeps the practice balance of a token it cannot map, and says why spending fails', async () => {
+      const OPQ = parseAbi(['function mint(address,uint256)', 'function approve(address,uint256) returns (bool)', 'function transfer(address,uint256) returns (bool)']);
+      await send({ address: A.opaque, abi: OPQ, functionName: 'mint', args: [ctx.account.address, 77_000_000n] });
+      const tracked = () => readState(chain.id, ctx.account.address).accountState.tokens[A.opaque.toLowerCase()];
+      assert.equal(tracked(), '77000000');
+      await send({ address: A.opaque, abi: OPQ, functionName: 'approve', args: [A.pool, 38_000_000n] });
+      assert.equal(tracked(), '77000000', 'the approve must not wipe the practice balance');
+      const hash = await agent.writeContract({ address: A.opaque, abi: OPQ, functionName: 'transfer', args: [A.pool, 38_000_000n], gas: 100_000n });
+      assert.equal((await pub.waitForTransactionReceipt({ hash })).status, 'reverted');
+      assert.match(lastTake().notes.join(' '), /can't show your practice OPQ/);
+      assert.equal(tracked(), '77000000');
+    });
+
     it('tracks Permit2 approvals and spending', async () => {
       await send({ address: A.tokenA, abi: ERC20, functionName: 'approve', args: [PERMIT2, 2n ** 256n - 1n] });
       assert.match(lastTake().summary, /unlimited ALFA$/);
@@ -259,7 +287,7 @@ for (const [backend, force] of Object.entries(BACKENDS)) {
         chain,
         transport: http(proxy.address ? `http://127.0.0.1:${proxy.address().port}` : ''),
       });
-      await assert.rejects(stranger.sendTransaction({ to: A.pool, value: 1n, gas: 21_000n }), /practising as/);
+      await assert.rejects(stranger.sendTransaction({ to: A.pool, value: 1n, gas: 21_000n }), /practicing as/);
     });
 
     it('blocks signing and other send methods', async () => {

@@ -1,6 +1,6 @@
 {
   "name": "stuntman",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Practice mode for AI agents. Real apps, real prices, practice money. Every send is played out against the live chain and nothing is broadcast.",
   "type": "module",
   "bin": {

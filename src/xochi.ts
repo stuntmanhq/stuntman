@@ -300,7 +300,7 @@ async function execute(engine: Engine, body: string | undefined): Promise<XochiR
   const account = checksum(engine.cfg.account);
   const wallet = String(message.wallet ?? pick(rec.request, ['wallet']) ?? '');
   if (lower(wallet) !== lower(account)) {
-    return fail(422, 'wrong_wallet', `Stuntman is practising as ${account}, but this intent is for ${wallet || 'another wallet'}. Nothing was executed.`);
+    return fail(422, 'wrong_wallet', `Stuntman is practicing as ${account}, but this intent is for ${wallet || 'another wallet'}. Nothing was executed.`);
   }
 
   const notes: string[] = ['Quoted by Xochi, filled in practice at the quoted amounts. Nothing was executed.'];

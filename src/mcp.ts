@@ -37,7 +37,7 @@ export function buildMcpServer(engine: Engine): McpServer {
     'wallet_address',
     {
       title: 'Practice wallet address',
-      description: 'Returns the address this agent is practising as and the chain it is on. Use it wherever an app asks for your wallet address.',
+      description: 'Returns the address this agent is practicing as and the chain it is on. Use it wherever an app asks for your wallet address.',
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -108,7 +108,7 @@ export function buildMcpServer(engine: Engine): McpServer {
     },
     async ({ limit }) => {
       const takes = readTakes().slice(-(limit ?? 10)).reverse();
-      if (!takes.length) return text('No takes yet. Send a transaction to start practising.');
+      if (!takes.length) return text('No takes yet. Send a transaction to start practicing.');
       return text(takes.map((t) => `Take ${t.id}  ${t.status.padEnd(8)}  ${t.summary}`).join('\n'));
     },
   );
@@ -199,7 +199,7 @@ export function buildMcpServer(engine: Engine): McpServer {
       const r = readiness(readTakes());
       return text(
         [
-          `Practising as ${checksum(cfg.account)} (${cfg.mode === 'shadow' ? 'your wallet, watch only' : 'practice key'}) on chain ${cfg.chainId}.`,
+          `Practicing as ${checksum(cfg.account)} (${cfg.mode === 'shadow' ? 'your wallet, watch only' : 'practice key'}) on chain ${cfg.chainId}.`,
           `Simulation: ${describeCapabilities(engine.caps)}.`,
           `Takes: ${r.total} (${r.filled} filled, ${r.bad} bad).`,
           `Ready to go live: ${r.ready ? 'yes' : 'not yet'}.`,

@@ -40,6 +40,15 @@ export interface AccountState {
   permit2: Record<string, Record<string, Permit2Allowance>>;
 }
 
+/**
+ * A found slot: a bare slot holds the whole value; an object holds it in a byte
+ * range (see SlotField in slots.ts). null means no slot could be found.
+ */
+export type StoredSlot = Hex | { slot: Hex; offset: number; bytes: number; rest: Hex } | null;
+
+/** Bumped when slot search learns new layouts, so earlier misses are tried again. */
+export const SLOT_SEARCH_VERSION = 2;
+
 export interface PracticeState {
   version: 1;
   chainId: number;
@@ -48,7 +57,9 @@ export interface PracticeState {
   /** Token metadata cache. */
   tokens: Record<string, TokenInfo>;
   /** Discovered storage slots, keyed by `${kind}:${token}:${holder}[:${spender}]`. */
-  slots: Record<string, Hex | null>;
+  slots: Record<string, StoredSlot>;
+  /** Version of the slot search that filled `slots`; older misses are retried. */
+  slotSearch?: number;
   /** Number of takes recorded so far. */
   takeCount: number;
   /** Practice transaction hash -> take id. */
@@ -132,6 +143,7 @@ export function freshState(chainId: number, account: Hex): PracticeState {
     accountState: emptyAccount(),
     tokens: {},
     slots: {},
+    slotSearch: SLOT_SEARCH_VERSION,
     takeCount: 0,
     hashes: {},
     contracts: {},
@@ -198,6 +210,10 @@ export function readState(chainId: number, account: Hex): PracticeState {
   parsed.accountState.permit2 ??= {};
   parsed.tokens ??= {};
   parsed.slots ??= {};
+  if ((parsed.slotSearch ?? 1) < SLOT_SEARCH_VERSION) {
+    for (const [k, v] of Object.entries(parsed.slots)) if (v === null) delete parsed.slots[k];
+    parsed.slotSearch = SLOT_SEARCH_VERSION;
+  }
   parsed.hashes ??= {};
   parsed.contracts ??= {};
   parsed.known ??= [];

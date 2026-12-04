@@ -109,6 +109,128 @@ contract NamespacedToken {
     }
 }
 
+/// Paxos USDG style: the balance is a uint64 packed beside rewards data in one
+/// slot (mapping at slot 1), and balanceOf returns only that field.
+contract PackedToken {
+    struct Account {
+        uint64 balance;
+        uint64 shares;
+        uint16 payoutGroupId;
+        uint40 lastUpdateTime;
+    }
+
+    bool internal initialized; // slot 0
+    mapping(address => Account) internal accounts; // slot 1
+    uint256 public totalSupply; // slot 2
+    mapping(address => mapping(address => uint256)) public allowance; // slot 3
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+
+    function symbol() external pure returns (string memory) {
+        return "PUSD";
+    }
+
+    function decimals() external pure returns (uint8) {
+        return 6;
+    }
+
+    function balanceOf(address a) external view returns (uint256) {
+        return accounts[a].balance;
+    }
+
+    function mint(address to, uint64 amount) external {
+        accounts[to].balance += amount;
+        accounts[to].shares += 7;
+        accounts[to].lastUpdateTime = uint40(block.timestamp);
+        totalSupply += amount;
+        emit Transfer(address(0), to, amount);
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        emit Approval(msg.sender, spender, amount);
+        return true;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        _move(msg.sender, to, amount);
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        uint256 allowed = allowance[from][msg.sender];
+        require(allowed >= amount, "insufficient allowance");
+        allowance[from][msg.sender] = allowed - amount;
+        _move(from, to, amount);
+        return true;
+    }
+
+    function _move(address from, address to, uint256 amount) internal {
+        require(accounts[from].balance >= amount, "insufficient balance");
+        accounts[from].balance -= uint64(amount);
+        accounts[to].balance += uint64(amount);
+        emit Transfer(from, to, amount);
+    }
+}
+
+/// Stores each balance times three, so no slot override can show a chosen
+/// balance even when the slot is found by tracing.
+contract OpaqueToken {
+    bytes32 private constant SALT = keccak256("stuntman.tests.opaque");
+    mapping(address => mapping(address => uint256)) public allowance; // slot 0
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+
+    function _slot(address a) private pure returns (bytes32) {
+        return keccak256(abi.encode(a, SALT));
+    }
+
+    function symbol() external pure returns (string memory) {
+        return "OPQ";
+    }
+
+    function decimals() external pure returns (uint8) {
+        return 6;
+    }
+
+    function balanceOf(address a) public view returns (uint256 v) {
+        bytes32 s = _slot(a);
+        assembly {
+            v := sload(s)
+        }
+        v = v / 3;
+    }
+
+    function _set(address a, uint256 v) private {
+        bytes32 s = _slot(a);
+        uint256 stored = v * 3;
+        assembly {
+            sstore(s, stored)
+        }
+    }
+
+    function mint(address to, uint256 amount) external {
+        _set(to, balanceOf(to) + amount);
+        emit Transfer(address(0), to, amount);
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        emit Approval(msg.sender, spender, amount);
+        return true;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        require(balanceOf(msg.sender) >= amount, "insufficient balance");
+        _set(msg.sender, balanceOf(msg.sender) - amount);
+        _set(to, balanceOf(to) + amount);
+        emit Transfer(msg.sender, to, amount);
+        return true;
+    }
+}
+
 /// Minimal WETH9.
 contract TestWETH {
     string public constant symbol = "WETH";

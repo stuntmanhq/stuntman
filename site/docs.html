@@ -58,7 +58,7 @@
         <li><a href="#start">Start</a></li>
         <li><a href="#connect">Connect an agent</a></li>
         <li><a href="#raxol">Raxol agents</a></li>
-        <li><a href="#modes">Two ways to practise</a></li>
+        <li><a href="#modes">Two ways to practice</a></li>
         <li><a href="#funds">Practice funds</a></li>
         <li><a href="#takes">Takes</a></li>
         <li><a href="#go-live">Going live</a></li>
@@ -89,12 +89,12 @@ irm https://stuntmanhq.xyz/install.ps1 | iex</code></pre>
       </ul>
       <p>Already have Node.js 20 or newer? Skip the installer: <code>npx stuntman init --new --eth 1</code> does the same setup. Either way, settings and takes are kept in <code>~/.stuntman</code> on your machine.</p>
       <p>To remove the installed copy, delete <code>~/.stuntman/node</code>, <code>~/.stuntman/lib</code> and <code>~/.stuntman/bin</code>, and the Stuntman line from your shell's startup file (on Windows, that folder from your user PATH).</p>
-      <p>To practise as your own wallet instead, see <a href="#modes">two ways to practise</a>.</p>
+      <p>To practice as your own wallet instead, see <a href="#modes">two ways to practice</a>.</p>
 
       <h2 id="connect">Connect an agent</h2>
       <p>Pick the one that matches how your agent sends transactions today.</p>
       <h3>As a wallet tool (MCP)</h3>
-      <p>For agents that use a wallet through MCP. Stuntman replaces that wallet while you practise.</p>
+      <p>For agents that use a wallet through MCP. Stuntman replaces that wallet while you practice.</p>
 <pre class="code"><code><span class="c"># Claude Code</span>
 claude mcp add stuntman -- npx -y stuntman mcp
 
@@ -111,7 +111,7 @@ codex mcp add stuntman -- npx -y stuntman mcp</code></pre>
         <table>
           <thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead>
           <tbody>
-            <tr><td><code>wallet_address</code></td><td>The address the agent is practising as, and the chain.</td></tr>
+            <tr><td><code>wallet_address</code></td><td>The address the agent is practicing as, and the chain.</td></tr>
             <tr><td><code>send_transaction</code></td><td>Sends what an app returned (to, data, value). Leave out <code>to</code> to deploy a contract. Comes back with the take.</td></tr>
             <tr><td><code>get_balances</code></td><td>Practice balances for ETH and every token touched.</td></tr>
             <tr><td><code>list_takes</code>, <code>get_take</code></td><td>Recent takes, or one take in full.</td></tr>
@@ -128,7 +128,7 @@ codex mcp add stuntman -- npx -y stuntman mcp</code></pre>
       <p>Then set the agent's RPC address to <code>http://127.0.0.1:8545</code> (change it with <code>--port</code>). Reads go to Robinhood Chain with practice balances on top, so quotes and balance checks see practice money. Sends are caught and become takes, contract deployments included. Signing methods, and every other way of sending, are refused. The practice RPC only answers requests from your own machine.</p>
 
       <h2 id="raxol">Raxol agents</h2>
-      <p>Raxol agents settle trades as Xochi intents: quote, sign, execute, then poll. <code>stuntman rpc</code> also serves a Xochi practice gateway, so a Raxol agent practises with two settings and no code changes.</p>
+      <p>Raxol agents settle trades as Xochi intents: quote, sign, execute, then poll. <code>stuntman rpc</code> also serves a Xochi practice gateway, so a Raxol agent practices with two settings and no code changes.</p>
 <pre class="code"><code>npx stuntman rpc
 npx stuntman connect raxol   <span class="c"># prints these</span>
 
@@ -143,18 +143,18 @@ ORDER_XOCHI_URL=http://127.0.0.1:8545/xochi</code></pre>
       </ul>
       <p>Set <code>STUNTMAN_XOCHI_URL</code> to quote from another Xochi endpoint.</p>
 
-      <h2 id="modes">Two ways to practise</h2>
+      <h2 id="modes">Two ways to practice</h2>
       <div class="table-scroll">
         <table>
           <thead><tr><th scope="col"></th><th scope="col"><code>init --address &lt;wallet&gt;</code></th><th scope="col"><code>init --new</code></th></tr></thead>
           <tbody>
-            <tr><th scope="row">Practises as</th><td>Your real wallet, watch only</td><td>A new key that holds no real funds</td></tr>
+            <tr><th scope="row">Practices as</th><td>Your real wallet, watch only</td><td>A new key that holds no real funds</td></tr>
             <tr><th scope="row">Starts with</th><td>Your real balances</td><td>Nothing until you add practice funds</td></tr>
             <tr><th scope="row">Signing</th><td>Your agent signs with its own key. Stuntman never forwards anything.</td><td>Stuntman can sign messages and Permit2 permits with the practice key.</td></tr>
           </tbody>
         </table>
       </div>
-      <p>Practising as your wallet is the closest rehearsal: the agent sees the balances it will really have. Nothing can leave the wallet, because Stuntman never sends a transaction anywhere.</p>
+      <p>Practicing as your wallet is the closest rehearsal: the agent sees the balances it will really have. Nothing can leave the wallet, because Stuntman never sends a transaction anywhere.</p>
 
       <h2 id="funds">Practice funds</h2>
 <pre class="code"><code>npx stuntman fund ETH 2
@@ -248,7 +248,7 @@ stuntman doctor                    <span class="c"># what your RPC node supports
       <h3>Can Stuntman spend my money?</h3>
       <p>No. It never broadcasts a transaction and never asks for a key to your real wallet. In watch-only mode it only knows your address.</p>
       <h3>Does my agent need changes?</h3>
-      <p>No. It points at a different wallet tool or RPC address while it practises.</p>
+      <p>No. It points at a different wallet tool or RPC address while it practices.</p>
       <h3>Is anything sent to Stuntman's servers?</h3>
       <p>There are none. The tool runs on your machine and talks only to the RPC node you choose. See the <a href="/privacy">privacy notice</a>.</p>
       <h3>Where do I report a problem?</h3>

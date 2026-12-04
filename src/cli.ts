@@ -56,8 +56,8 @@ Practice mode for AI agents. Real apps, real prices, practice money.
 Every send is caught and played out against the live chain. Nothing is broadcast.
 
 Start
-  stuntman init --address <wallet>   Practise as your wallet (watch only)
-  stuntman init --new                Practise with a new key that can sign messages
+  stuntman init --address <wallet>   Practice as your wallet (watch only)
+  stuntman init --new                Practice with a new key that can sign messages
     --rpc <url>                      Node to read from (default: Robinhood Chain)
     --eth <amount>                   Start with this much practice ETH
 
@@ -137,7 +137,7 @@ async function cmdInit(flags: Flags): Promise<void> {
     account = checksum(flags.address);
     mode = 'shadow';
   } else {
-    throw new Error('Pass --address <your wallet address> to practise as your wallet, or --new for a fresh practice key.');
+    throw new Error('Pass --address <your wallet address> to practice as your wallet, or --new for a fresh practice key.');
   }
 
   const rpc = new RpcClient(rpcUrl);
@@ -163,7 +163,7 @@ async function cmdInit(flags: Flags): Promise<void> {
   }
 
   out(`Stuntman is set up.`);
-  out(`  Practising as  ${account}${mode === 'shadow' ? ' (your wallet, watch only: nothing can be signed or sent)' : ' (new practice key, holds no real funds)'}`);
+  out(`  Practicing as  ${account}${mode === 'shadow' ? ' (your wallet, watch only: nothing can be signed or sent)' : ' (new practice key, holds no real funds)'}`);
   out(`  Chain          ${chainId}`);
   out(`  RPC            ${rpcUrl}`);
   out(`  Simulation     ${describeCapabilities(caps)}`);
@@ -182,7 +182,7 @@ async function cmdStatus(): Promise<void> {
   const engine = await createEngine(cfg);
   const state = readState(cfg.chainId, cfg.account);
   const r = readiness(readTakes());
-  out(`Practising as ${checksum(cfg.account)} on chain ${cfg.chainId}`);
+  out(`Practicing as ${checksum(cfg.account)} on chain ${cfg.chainId}`);
   out(`Simulation: ${describeCapabilities(engine.caps)}`);
   out(`Takes: ${r.total} (${r.filled} filled, ${r.bad} bad)`);
   out('');
@@ -300,7 +300,7 @@ async function cmdRpc(flags: Flags): Promise<void> {
     onError: (m) => err(`Error: ${m}`),
   });
   err(`Stuntman practice RPC on http://${host}:${port}`);
-  err(`Practising as ${checksum(cfg.account)} on chain ${cfg.chainId}, reads from ${cfg.rpcUrl}`);
+  err(`Practicing as ${checksum(cfg.account)} on chain ${cfg.chainId}, reads from ${cfg.rpcUrl}`);
   err(`Simulation: ${describeCapabilities(engine.caps)}. Nothing sent here is ever broadcast.`);
   err(`Xochi practice gateway on http://${host}:${port}/xochi (quotes from ${xochiUrl()}, executes stay here).`);
   err('Press Ctrl+C to stop.');

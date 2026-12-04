@@ -274,7 +274,7 @@ describe('xochi practice gateway', () => {
     const q = (await quote({ wallet_override: '0x00000000000000000000000000000000000b0b02' })).body;
     const r = await signAndExecute(q);
     assert.equal(r.status, 422);
-    assert.match(r.body.message, /practising as/);
+    assert.match(r.body.message, /practicing as/);
   });
 
   it('takes only the input for a cross-chain intent', async () => {

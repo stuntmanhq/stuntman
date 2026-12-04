@@ -110,6 +110,8 @@ export async function deployFixtures(url) {
   const tokenA = await deploy('TestToken', ['ALFA', 18]);
   const tokenB = await deploy('TestToken', ['BRAVO', 6]);
   const ns = await deploy('NamespacedToken');
+  const packed = await deploy('PackedToken');
+  const opaque = await deploy('OpaqueToken');
   const weth = await deploy('TestWETH');
   const pool = await deploy('TestPool', [tokenA, tokenB]);
   const wethPool = await deploy('TestPool', [weth, tokenB]);
@@ -132,7 +134,7 @@ export async function deployFixtures(url) {
   await write(tokenB, tok, 'approve', [wethPool, 2n ** 256n - 1n]);
   await write(wethPool, c.TestPool.abi, 'seed', [parseEther('100'), 300_000_000_000n]);
 
-  return { c, pub, addresses: { tokenA, tokenB, ns, weth, pool, wethPool, router, reverter, puller } };
+  return { c, pub, write, addresses: { tokenA, tokenB, ns, packed, opaque, weth, pool, wethPool, router, reverter, puller } };
 }
 
 /** A temporary STUNTMAN_HOME with a config for a fresh practice key. */

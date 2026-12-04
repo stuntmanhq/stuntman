@@ -164,7 +164,7 @@ const unwrap = (item, what) => {
 /**
  * Runs one practice swap of ETH for USDG on live Robinhood Chain.
  * @param {object} o
- * @param {string} o.account  address to practise as
+ * @param {string} o.account  address to practice as
  * @param {bigint} o.practiceEth  practice ETH balance before the take
  * @param {bigint} o.amountIn  ETH to swap
  * @param {number} o.slippageBps  allowed slippage against the quote

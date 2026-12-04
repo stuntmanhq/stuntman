@@ -86,7 +86,7 @@ describe('cli', () => {
     const wallet = '0x00000000000000000000000000000000000cafe1';
     const r = await run(home, ['init', '--address', wallet, '--rpc', anvil.url, '--eth', '3']);
     assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /Practising as\s+0x00000000000000000000000000000000000CAFE1/i);
+    assert.match(r.stdout, /Practicing as\s+0x00000000000000000000000000000000000CAFE1/i);
     assert.match(r.stdout, /Chain\s+4663/);
     assert.match(r.stdout, /Practice ETH set to 3/);
     assert.match(r.stdout, /claude mcp add stuntman/);
