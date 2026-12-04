@@ -133,107 +133,47 @@
   </section>
 
   <section class="section" id="connect" aria-labelledby="connect-title">
-    <div class="wrap">
+    <div class="wrap connect">
       <div class="section-head">
         <p class="kicker">Connect</p>
         <h2 id="connect-title">One line in, one line out.</h2>
-        <p class="lede">Point your agent at Stuntman instead of its wallet. When the takes look right, point it back.</p>
       </div>
-      <div class="split">
-        <div>
-          <h3>As a wallet tool</h3>
-          <p>For agents that use MCP. Stuntman becomes the wallet: it gives the address, sends transactions, shows balances and takes.</p>
-          <div class="cmd">
-            <code>claude mcp add stuntman -- npx -y stuntman mcp</code>
-            <button class="copy" type="button" data-copy="claude mcp add stuntman -- npx -y stuntman mcp" aria-label="Copy the MCP command">Copy</button>
-          </div>
-          <p>Codex, Cursor and any other MCP client work too. <a href="/docs#connect">See the setup lines</a>.</p>
+      <div class="tabs" role="tablist" aria-label="How your agent connects">
+        <button type="button" role="tab" id="tab-mcp" aria-controls="panel-mcp" aria-selected="true">Wallet tool</button>
+        <button type="button" role="tab" id="tab-rpc" aria-controls="panel-rpc" aria-selected="false" tabindex="-1">RPC</button>
+        <button type="button" role="tab" id="tab-raxol" aria-controls="panel-raxol" aria-selected="false" tabindex="-1">Raxol</button>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-mcp" aria-labelledby="tab-mcp">
+        <p>For agents that use MCP. Stuntman becomes the wallet: it gives the address, sends transactions, deploys contracts and shows balances and takes.</p>
+        <div class="cmd">
+          <code>claude mcp add stuntman -- npx -y stuntman mcp</code>
+          <button class="copy" type="button" data-copy="claude mcp add stuntman -- npx -y stuntman mcp" aria-label="Copy the MCP command">Copy</button>
         </div>
-        <div>
-          <h3>As an RPC</h3>
-          <p>For agents that sign and send their own transactions with viem, ethers, web3.py or Foundry. Reads go to the chain, sends stop here.</p>
-          <div class="cmd">
-            <code>npx stuntman rpc</code>
-            <button class="copy" type="button" data-copy="npx stuntman rpc" aria-label="Copy the RPC command">Copy</button>
-          </div>
-          <p>Then use <code>http://127.0.0.1:8545</code> as the RPC address.</p>
+        <p class="small">Codex, Cursor and any other MCP client work too. <a href="/docs#connect">Setup lines</a></p>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-rpc" aria-labelledby="tab-rpc" hidden>
+        <p>For agents that sign and send their own transactions with viem, ethers, web3.py or Foundry. Reads go to the chain, sends stop here.</p>
+        <div class="cmd">
+          <code>npx stuntman rpc</code>
+          <button class="copy" type="button" data-copy="npx stuntman rpc" aria-label="Copy the RPC command">Copy</button>
         </div>
-        <div>
-          <h3>Raxol agents</h3>
-          <p>Xochi intents get a practice gateway. Quotes come from Xochi, executes fill on the practice ledger, and the agent's poll loop ends the way it would live.</p>
-          <div class="cmd">
-            <code>npx stuntman connect raxol</code>
-            <button class="copy" type="button" data-copy="npx stuntman connect raxol" aria-label="Copy the Raxol setup command">Copy</button>
-          </div>
-          <p><a href="/docs#raxol">How it works with Raxol</a></p>
+        <p class="small">Then use <code>http://127.0.0.1:8545</code> as the RPC address. <a href="/docs#connect">Details</a></p>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-raxol" aria-labelledby="tab-raxol" hidden>
+        <p>Xochi intents get a practice gateway. Quotes come from Xochi, executes fill on the practice ledger, and the agent's poll loop ends the way it would live.</p>
+        <div class="cmd">
+          <code>npx stuntman connect raxol</code>
+          <button class="copy" type="button" data-copy="npx stuntman connect raxol" aria-label="Copy the Raxol setup command">Copy</button>
         </div>
+        <p class="small">Prints the two settings a Raxol agent needs. <a href="/docs#raxol">How it works</a></p>
       </div>
-    </div>
-  </section>
-
-  <section class="section" id="takes" aria-labelledby="takes-title">
-    <div class="wrap">
-      <div class="section-head">
-        <p class="kicker">Takes</p>
-        <h2 id="takes-title">Every send becomes a take.</h2>
-        <p class="lede">A take is what would have happened, in plain words, with the numbers to back it.</p>
-      </div>
-      <dl class="defs">
-        <dt>Filled or bad</dt>
-        <dd>Filled means the chain would have accepted it. A bad take says why not: the revert message, an overspend, out of gas, or not enough ETH to pay for it.</dd>
-        <dt>Balance changes</dt>
-        <dd>What left and what arrived, read from the token contracts before and after, not guessed from events.</dd>
-        <dt>Approvals</dt>
-        <dd>Every allowance the agent granted, including Permit2, with unlimited approvals called out.</dd>
-        <dt>Gas</dt>
-        <dd>Charged at the live gas price, on reverts too, the way the chain would charge it.</dd>
-        <dt>Practice ledger</dt>
-        <dd>Balances, allowances and the nonce carry over between takes, so a multi-step strategy plays out in order.</dd>
-        <dt>Deployments</dt>
-        <dd>A contract the agent deploys lands at the address a real deployment would get and lives in the practice ledger, so the agent can launch a token and trade it before anything exists onchain.</dd>
-      </dl>
-    </div>
-  </section>
-
-  <section class="section" id="go-live" aria-labelledby="live-title">
-    <div class="wrap">
-      <div class="section-head">
-        <p class="kicker">Call action</p>
-        <h2 id="live-title">Ready when the takes say so.</h2>
-        <p class="lede">Run <code>npx stuntman status</code> for the go-live checklist.</p>
-      </div>
-      <ol class="rules">
-        <li><div>At least ten takes<span>Enough to see the agent handle more than one situation.</span></div></li>
-        <li><div>No bad takes in the last ten<span>Reverts and overspends are the cheapest lessons it will ever get.</span></div></li>
-        <li><div>No unlimited approvals in the last ten<span>An agent that approves exactly what it spends is an agent you can leave alone.</span></div></li>
-      </ol>
-    </div>
-  </section>
-
-  <section class="section" id="roadmap" aria-labelledby="roadmap-title">
-    <div class="wrap">
-      <div class="section-head">
-        <p class="kicker">Roadmap</p>
-        <h2 id="roadmap-title">Practice mode is the first stunt.</h2>
-      </div>
-      <table class="roadmap">
-        <tbody>
-          <tr class="now"><th scope="row">0.1</th><td><b>Practice wallet and RPC.</b> Takes, practice ledger, contract deployments, Raxol and Xochi intents, go-live checklist.</td></tr>
-          <tr><th scope="row">0.2</th><td><b>Take reports.</b> Shareable reports and agent scorecards.</td></tr>
-          <tr><th scope="row">0.3</th><td><b>Replay.</b> Run a strategy back through days that already happened.</td></tr>
-          <tr><th scope="row">0.4</th><td><b>More adapters.</b> Agent wallets and settlement networks beyond Xochi.</td></tr>
-          <tr><th scope="row">0.5</th><td><b>Limits.</b> Spend, slippage and approval caps, enforced in practice before they are enforced live.</td></tr>
-          <tr><th scope="row">0.6</th><td><b>Hosted runs.</b> Practice in the cloud with a dashboard.</td></tr>
-          <tr><th scope="row">0.7</th><td><b>Graduation.</b> A signed record that an agent passed its takes.</td></tr>
-        </tbody>
-      </table>
     </div>
   </section>
 
   <section class="section" aria-labelledby="close-title">
     <div class="wrap closing">
       <h2 id="close-title">Until your agent does its own stunts.</h2>
-      <p class="lede">One command to start. One line to go live.</p>
+      <p class="lede">Ten clean takes in a row, no unlimited approvals, then swap the real wallet back in. <a href="/docs#go-live">The go-live checklist</a></p>
       <div class="row">
         <div class="cmd">
           <code>npx stuntman init --new</code>

@@ -68,6 +68,7 @@
         <li><a href="#simulation">Simulation</a></li>
         <li><a href="#rpc-node">Your RPC node</a></li>
         <li><a href="#limits">Limits in 0.1</a></li>
+        <li><a href="#roadmap">Roadmap</a></li>
         <li><a href="#faq">Questions</a></li>
       </ol>
     </aside>
@@ -219,6 +220,17 @@ stuntman doctor                    <span class="c"># what your RPC node supports
         <li>With <code>debug_traceCall</code>, allowances used up without an Approval event are not tracked.</li>
         <li>In compatibility mode, balances are tracked for tokens the send names, tokens already in practice, and the two tokens of any pool it calls. Apps that refuse calls from contracts can behave differently.</li>
         <li>Other apps that hold their own keys and sign for the agent need an adapter of their own. More arrive in 0.4.</li>
+      </ul>
+
+      <h2 id="roadmap">Roadmap</h2>
+      <ul>
+        <li><strong>0.1, out now.</strong> Practice wallet and RPC, takes, practice ledger, contract deployments, Raxol and Xochi intents, go-live checklist.</li>
+        <li><strong>0.2.</strong> Shareable take reports and agent scorecards.</li>
+        <li><strong>0.3.</strong> Replay: run a strategy back through days that already happened.</li>
+        <li><strong>0.4.</strong> More adapters: agent wallets and settlement networks beyond Xochi.</li>
+        <li><strong>0.5.</strong> Limits: spend, slippage and approval caps, enforced in practice before they are enforced live.</li>
+        <li><strong>0.6.</strong> Hosted runs with a dashboard.</li>
+        <li><strong>0.7.</strong> Graduation: a signed record that an agent passed its takes.</li>
       </ul>
 
       <h2 id="faq">Questions</h2>
