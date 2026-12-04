@@ -106,6 +106,9 @@ for (const list of document.querySelectorAll('[role="tablist"]')) {
   });
 }
 
+// Show the install line for the visitor's system.
+if (/Windows/i.test(navigator.userAgent)) document.getElementById('os-win')?.click();
+
 // ---------- docs contents: highlight the section in view ----------
 const toc = $('.toc');
 if (toc && 'IntersectionObserver' in window) {

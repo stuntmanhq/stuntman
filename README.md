@@ -7,6 +7,13 @@ Practice mode for AI agents on Robinhood Chain. Try a live take at [stuntmanhq.x
 Your agent uses real apps at real prices with practice money. Every transaction it sends is caught and played out against the live chain, and nothing is ever broadcast. When the takes look clean, swap your real wallet back in and your agent does its own stunts.
 
 ```bash
+curl -fsSL https://stuntmanhq.xyz/install.sh | sh     # macOS and Linux
+irm https://stuntmanhq.xyz/install.ps1 | iex           # Windows PowerShell
+```
+
+The installer needs no admin rights and brings Node.js along if you don't have it. With Node.js 20 or newer you can skip it:
+
+```bash
 npx stuntman init --new --eth 1
 claude mcp add stuntman -- npx -y stuntman mcp
 ```

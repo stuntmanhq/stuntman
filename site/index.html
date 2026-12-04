@@ -58,12 +58,25 @@
         <p class="kicker">Practice mode for AI agents on Robinhood Chain</p>
         <h1 id="hero-title">Let the stuntman take the fall.</h1>
         <p class="lede">Your agent uses real apps at real prices with practice money. Every transaction it sends is caught and played out on the latest block, and nothing is broadcast. When the takes look clean, call action.</p>
-        <div class="hero-actions">
-          <div class="cmd">
-            <code>npx stuntman init --new</code>
-            <button class="copy" type="button" data-copy="npx stuntman init --new" aria-label="Copy the setup command">Copy</button>
+        <div class="install">
+          <div class="os" role="tablist" aria-label="Install for">
+            <button type="button" role="tab" id="os-unix" aria-controls="cmd-unix" aria-selected="true">macOS and Linux</button>
+            <button type="button" role="tab" id="os-win" aria-controls="cmd-win" aria-selected="false" tabindex="-1">Windows</button>
+            <button type="button" role="tab" id="os-npm" aria-controls="cmd-npm" aria-selected="false" tabindex="-1">npm</button>
           </div>
-          <a class="btn" href="/docs">Read the docs</a>
+          <div class="cmd" role="tabpanel" id="cmd-unix" aria-labelledby="os-unix">
+            <code>curl -fsSL https://stuntmanhq.xyz/install.sh | sh</code>
+            <button class="copy" type="button" data-copy="curl -fsSL https://stuntmanhq.xyz/install.sh | sh" aria-label="Copy the install command for macOS and Linux">Copy</button>
+          </div>
+          <div class="cmd" role="tabpanel" id="cmd-win" aria-labelledby="os-win" hidden>
+            <code>irm https://stuntmanhq.xyz/install.ps1 | iex</code>
+            <button class="copy" type="button" data-copy="irm https://stuntmanhq.xyz/install.ps1 | iex" aria-label="Copy the install command for Windows PowerShell">Copy</button>
+          </div>
+          <div class="cmd" role="tabpanel" id="cmd-npm" aria-labelledby="os-npm" hidden>
+            <code>npx stuntman init --new</code>
+            <button class="copy" type="button" data-copy="npx stuntman init --new" aria-label="Copy the npm setup command">Copy</button>
+          </div>
+          <p class="install-note">One line. No admin rights, and Node.js is brought along if you don't have it. <a href="/docs#start">What it does</a></p>
         </div>
         <ul class="facts">
           <li>Any MCP agent</li>

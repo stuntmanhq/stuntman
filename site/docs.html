@@ -74,9 +74,21 @@
 
     <article class="prose">
       <h2 id="start">Start</h2>
-      <p>You need Node.js 20 or newer. Nothing else to install: <code>npx</code> fetches Stuntman when you run it.</p>
-      <pre class="code"><code>npx stuntman init --new --eth 1</code></pre>
-      <p>That creates a practice account with 1 practice ETH, checks what your RPC node supports, and prints the line to connect your agent. Settings and takes are kept in <code>~/.stuntman</code> on your machine.</p>
+      <p>One line installs Stuntman, sets up a practice account with 1 practice ETH, and prints the line to connect your agent.</p>
+<pre class="code"><code><span class="c"># macOS and Linux</span>
+curl -fsSL https://stuntmanhq.xyz/install.sh | sh
+
+<span class="c"># Windows (PowerShell)</span>
+irm https://stuntmanhq.xyz/install.ps1 | iex</code></pre>
+      <p>The installer is short and readable: open <a href="/install.sh">install.sh</a> or <a href="/install.ps1">install.ps1</a> before you run it. It:</p>
+      <ul>
+        <li>uses your Node.js if it is version 20 or newer, and otherwise downloads Node.js 22 from nodejs.org into <code>~/.stuntman/node</code>, checking it against nodejs.org's published checksum;</li>
+        <li>installs the <code>stuntman</code> package from npm into <code>~/.stuntman/lib</code>;</li>
+        <li>adds a <code>stuntman</code> command in <code>~/.stuntman/bin</code> to your PATH;</li>
+        <li>needs no admin rights and touches nothing outside <code>~/.stuntman</code> and your shell's PATH setting.</li>
+      </ul>
+      <p>Already have Node.js 20 or newer? Skip the installer: <code>npx stuntman init --new --eth 1</code> does the same setup. Either way, settings and takes are kept in <code>~/.stuntman</code> on your machine.</p>
+      <p>To remove the installed copy, delete <code>~/.stuntman/node</code>, <code>~/.stuntman/lib</code> and <code>~/.stuntman/bin</code>, and the Stuntman line from your shell's startup file (on Windows, that folder from your user PATH).</p>
       <p>To practise as your own wallet instead, see <a href="#modes">two ways to practise</a>.</p>
 
       <h2 id="connect">Connect an agent</h2>

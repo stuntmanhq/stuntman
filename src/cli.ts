@@ -84,18 +84,27 @@ Other
 Settings live in ${stuntmanHome()}. Set STUNTMAN_RPC_URL to use another node.`;
 
 function connectLines(target: string): string {
-  const json = JSON.stringify({ mcpServers: { stuntman: { command: 'npx', args: ['-y', 'stuntman', 'mcp'] } } }, null, 2);
+  // Installed with the one-line installer: point agents at that exact Node.js
+  // and script, so MCP apps that don't read your shell PATH still find it.
+  const node = process.env.STUNTMAN_NODE;
+  const cli = process.env.STUNTMAN_CLI;
+  const installed = !!(node && cli && existsSync(node) && existsSync(cli));
+  const command = installed ? node! : 'npx';
+  const args = installed ? [cli!, 'mcp'] : ['-y', 'stuntman', 'mcp'];
+  const shellLine = installed ? `"${node}" "${cli}" mcp` : 'npx -y stuntman mcp';
+  const json = JSON.stringify({ mcpServers: { stuntman: { command, args } } }, null, 2);
+  const rpc = installed ? 'stuntman rpc' : 'npx stuntman rpc';
   switch (target) {
     case 'claude':
-      return 'claude mcp add stuntman -- npx -y stuntman mcp';
+      return `claude mcp add stuntman -- ${shellLine}`;
     case 'codex':
-      return 'codex mcp add stuntman -- npx -y stuntman mcp';
+      return `codex mcp add stuntman -- ${shellLine}`;
     case 'json':
       return json;
     case 'raxol':
       return [
         '# Raxol agents: on-chain sends go through the practice RPC,',
-        '# and Xochi intents through the practice gateway. Run "npx stuntman rpc" first.',
+        `# and Xochi intents through the practice gateway. Run "${rpc}" first.`,
         `RPC_ROBINHOOD=http://127.0.0.1:${DEFAULT_PORT}`,
         `ORDER_XOCHI_URL=http://127.0.0.1:${DEFAULT_PORT}/xochi`,
         '',
@@ -104,13 +113,13 @@ function connectLines(target: string): string {
       ].join('\n');
     default:
       return [
-        'Claude Code:  claude mcp add stuntman -- npx -y stuntman mcp',
-        'Codex:        codex mcp add stuntman -- npx -y stuntman mcp',
+        `Claude Code:  claude mcp add stuntman -- ${shellLine}`,
+        `Codex:        codex mcp add stuntman -- ${shellLine}`,
         'Any MCP app:',
         json,
         '',
-        `Agents that send their own transactions: run "npx stuntman rpc" and use http://127.0.0.1:${DEFAULT_PORT} as the RPC address.`,
-        `Raxol agents: run "npx stuntman rpc", then "npx stuntman connect raxol" for the two settings.`,
+        `Agents that send their own transactions: run "${rpc}" and use http://127.0.0.1:${DEFAULT_PORT} as the RPC address.`,
+        `Raxol agents: run "${rpc}", then "${installed ? 'stuntman' : 'npx stuntman'} connect raxol" for the two settings.`,
       ].join('\n');
   }
 }
