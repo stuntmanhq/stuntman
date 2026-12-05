@@ -153,7 +153,7 @@ describe('witnessed practice', () => {
   }
   async function deployCredits() {
     const owner = privateKeyToAccount(agentKey);
-    const hash = await wallet(owner).deployContract({ abi: CREDITS_ABI, bytecode: CREDITS_BYTECODE, args: [fx.addresses.tokenB, '0x0000000000000000000000000000000000007e57', W.witnessAddress(env), 5000] });
+    const hash = await wallet(owner).deployContract({ abi: CREDITS_ABI, bytecode: CREDITS_BYTECODE, args: [fx.addresses.tokenB, owner.address, '0x0000000000000000000000000000000000007e57', W.witnessAddress(env), 5000] });
     return (await pub.waitForTransactionReceipt({ hash })).contractAddress;
   }
 });

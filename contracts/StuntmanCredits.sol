@@ -55,15 +55,17 @@ contract StuntmanCredits {
         _;
     }
 
-    constructor(address token_, address treasury_, address operator_, uint16 burnBps_) {
-        if (token_ == address(0) || treasury_ == address(0) || operator_ == address(0)) revert ZeroAddress();
+    /// The owner is named explicitly, so the contract can be deployed through a
+    /// deployer contract (some mobile wallets can't send a plain deployment).
+    constructor(address token_, address owner_, address treasury_, address operator_, uint16 burnBps_) {
+        if (token_ == address(0) || owner_ == address(0) || treasury_ == address(0) || operator_ == address(0)) revert ZeroAddress();
         if (burnBps_ > MAX_BPS) revert BadShare();
         token = token_;
-        owner = msg.sender;
+        owner = owner_;
         treasury = treasury_;
         operator = operator_;
         burnBps = burnBps_;
-        emit OwnerChanged(msg.sender);
+        emit OwnerChanged(owner_);
         emit OperatorChanged(operator_);
         emit TreasuryChanged(treasury_);
         emit BurnShareChanged(burnBps_);

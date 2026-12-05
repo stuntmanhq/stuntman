@@ -43,7 +43,7 @@ describe('credits contract', () => {
       await pub.request({ method: 'anvil_setBalance', params: [a.address, '0x8ac7230489e80000'] });
     }
     token = fx.addresses.tokenB; // 6 decimals
-    const hash = await wallet(owner).deployContract({ abi: CREDITS_ABI, bytecode: CREDITS_BYTECODE, args: [token, treasury, operator.address, 5000] });
+    const hash = await wallet(owner).deployContract({ abi: CREDITS_ABI, bytecode: CREDITS_BYTECODE, args: [token, owner.address, treasury, operator.address, 5000] });
     credits = (await pub.waitForTransactionReceipt({ hash })).contractAddress;
     await send(owner, token, ERC20, 'mint', [agent.address, 100_000_000n]);
   });
@@ -55,6 +55,18 @@ describe('credits contract', () => {
     assert.equal((await read('owner')).toLowerCase(), owner.address.toLowerCase());
     assert.equal((await read('operator')).toLowerCase(), operator.address.toLowerCase());
     assert.equal(await read('burnBps'), 5000);
+  });
+
+  it('can be deployed through the deterministic deployer with a named owner', async () => {
+    const { encodeDeployData, concat, pad } = await import('viem');
+    const code = encodeDeployData({ abi: CREDITS_ABI, bytecode: CREDITS_BYTECODE, args: [token, other.address, treasury, operator.address, 5000] });
+    const data = concat([pad('0x01', { size: 32 }), code]);
+    const deployer = '0x4e59b44847b379578588920cA78FbF26c0B4956C';
+    const ret = await pub.call({ account: agent.address, to: deployer, data });
+    const address = `0x${ret.data.slice(-40)}`;
+    await pub.waitForTransactionReceipt({ hash: await wallet(agent).sendTransaction({ to: deployer, data }) });
+    const owner = await pub.readContract({ address, abi: CREDITS_ABI, functionName: 'owner' });
+    assert.equal(owner.toLowerCase(), other.address.toLowerCase());
   });
 
   it('credits a deposit to the named account', async () => {
