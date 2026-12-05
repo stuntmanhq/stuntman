@@ -1,6 +1,6 @@
 {
   "name": "stuntman",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Practice mode for AI agents. Real apps, real prices, practice money. Every send is played out against the live chain and nothing is broadcast.",
   "type": "module",
   "bin": {
@@ -48,6 +48,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@coinbase/agentkit": "^0.10.4",
     "@foundry-rs/anvil": "^1.7.1",
     "@types/node": "^26.6.11",
     "@virtuals-protocol/game": "^0.1.14",
@@ -57,13 +58,18 @@
   "exports": {
     "./game": "./dist/game.js",
     "./eliza": "./dist/eliza.js",
+    "./agentkit": "./dist/agentkit.js",
     "./package.json": "./package.json"
   },
   "peerDependencies": {
-    "@virtuals-protocol/game": ">=0.1.14"
+    "@virtuals-protocol/game": ">=0.1.14",
+    "@coinbase/agentkit": ">=0.10.0"
   },
   "peerDependenciesMeta": {
     "@virtuals-protocol/game": {
+      "optional": true
+    },
+    "@coinbase/agentkit": {
       "optional": true
     }
   }

@@ -67,7 +67,7 @@ Start
 Connect your agent
   stuntman mcp                       Practice wallet as an MCP server (stdio)
   stuntman rpc [--port 8545]         Practice RPC for agents that send their own transactions
-  stuntman connect [claude|codex|json|raxol|virtuals|eliza|openclaw|priors]  Print the setup line for your agent
+  stuntman connect [claude|codex|json|raxol|virtuals|eliza|agentkit|openclaw|priors]  Print the setup line for your agent
 
 Watch the takes
   stuntman takes [--limit 20]        Recent takes
@@ -150,6 +150,16 @@ function connectLines(target: string): string {
         '',
         `# Get a witness endpoint with "${installed ? 'stuntman' : 'npx stuntman'} witness" (or witness --key-env for the agent's own wallet).`,
       ].join('\n');
+    case 'agentkit':
+      return [
+        '# Coinbase AgentKit: use the Stuntman wallet provider, so AgentKit transactions are practiced.',
+        'npm install stuntman @coinbase/agentkit',
+        "import { stuntmanWalletProvider, stuntmanActionProvider } from 'stuntman/agentkit';",
+        'walletProvider: await stuntmanWalletProvider({ privateKey: process.env.AGENT_KEY, endpoint: process.env.STUNTMAN_ENDPOINT }),',
+        'actionProviders: [await stuntmanActionProvider({ endpoint: process.env.STUNTMAN_ENDPOINT }), ...yourProviders],',
+        '',
+        `# Get a witness endpoint for the agent's own wallet with "${installed ? 'stuntman' : 'npx stuntman'} witness --key-env AGENT_KEY".`,
+      ].join('\n');
     case 'openclaw':
       return [
         '# OpenClaw: add the Stuntman skill, then ask your agent to practice a trade first.',
@@ -183,7 +193,7 @@ function connectLines(target: string): string {
         '',
         `Agents that send their own transactions: run "${rpc}" and use http://127.0.0.1:${DEFAULT_PORT} as the RPC address.`,
         `Raxol agents: run "${rpc}", then "${installed ? 'stuntman' : 'npx stuntman'} connect raxol" for the two settings.`,
-        `Virtuals GAME agents: "${installed ? 'stuntman' : 'npx stuntman'} connect virtuals". ElizaOS: "connect eliza". OpenClaw: "connect openclaw". Priors: "connect priors".`,
+        `Virtuals GAME agents: "${installed ? 'stuntman' : 'npx stuntman'} connect virtuals". ElizaOS: "connect eliza". AgentKit: "connect agentkit". OpenClaw: "connect openclaw". Priors: "connect priors".`,
       ].join('\n');
   }
 }

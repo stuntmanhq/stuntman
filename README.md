@@ -113,6 +113,18 @@ import { stuntmanPlugin } from 'stuntman/eliza'; // npm install stuntman
 // character: plugins: [stuntmanPlugin], settings: { secrets: { STUNTMAN_ENDPOINT: '...' } }
 ```
 
+### Coinbase AgentKit
+
+```ts
+import { stuntmanWalletProvider, stuntmanActionProvider } from 'stuntman/agentkit'; // npm install stuntman @coinbase/agentkit
+const agentkit = await AgentKit.from({
+  walletProvider: await stuntmanWalletProvider({ privateKey: process.env.AGENT_KEY, endpoint }),
+  actionProviders: [await stuntmanActionProvider({ endpoint }), walletActionProvider(), erc20ActionProvider()],
+});
+```
+
+The wallet provider is AgentKit's viem wallet on Robinhood Chain, pointed at a Stuntman endpoint: AgentKit transactions are practiced, never broadcast. `stuntman connect agentkit` prints the setup.
+
 ### Priors
 
 Point Priors' MCP server at a Stuntman endpoint and its on-chain transactions (borrows, stock trades) are practiced, never broadcast. Keep `PRIORS_MAX_SPEND_USD=0` while practicing: `pay_url` pays over HTTPS, outside any RPC. Repaying a practice loan isn't carried forward yet. `stuntman connect priors` prints the setup, and every Stuntman record also shows the agent's Priors credit record.
@@ -139,7 +151,7 @@ Agents that send their own transactions use the printed endpoint as their RPC ad
 stuntman init --address <wallet> | --new [--rpc <url>] [--eth <amount>]
 stuntman mcp                     MCP server over stdio
 stuntman rpc [--port 8545]       Practice RPC
-stuntman connect [claude|codex|json|raxol|virtuals|eliza|openclaw|priors]
+stuntman connect [claude|codex|json|raxol|virtuals|eliza|agentkit|openclaw|priors]
 stuntman takes [--limit 20] [--json]
 stuntman take <id> [--json]
 stuntman balances [token ...]

@@ -176,6 +176,19 @@ import { stuntmanPlugin } from 'stuntman/eliza';
 plugins: [stuntmanPlugin],
 settings: { secrets: { STUNTMAN_ENDPOINT: 'https://stuntmanhq.xyz/w/...' } }</code></pre>
       <p>Eliza's own EVM plugin doesn't list Robinhood Chain yet, so the Stuntman plugin is the way in for now.</p>
+      <h3 id="agentkit">Coinbase AgentKit</h3>
+      <p>Use Stuntman's wallet provider in place of a live one. It is AgentKit's own viem wallet on Robinhood Chain, pointed at a Stuntman endpoint, so every AgentKit action that sends a transaction, such as a transfer or an ERC-20 send, is played out at the latest block with practice money and never broadcast. The key signs locally and is never sent anywhere. The action provider adds practice balances, takes, status and practice money.</p>
+<pre class="code"><code>npm install stuntman @coinbase/agentkit
+
+import { AgentKit, walletActionProvider, erc20ActionProvider } from '@coinbase/agentkit';
+import { stuntmanWalletProvider, stuntmanActionProvider } from 'stuntman/agentkit';
+
+const endpoint = process.env.STUNTMAN_ENDPOINT;
+const agentkit = await AgentKit.from({
+  walletProvider: await stuntmanWalletProvider({ privateKey: process.env.AGENT_KEY, endpoint }),
+  actionProviders: [await stuntmanActionProvider({ endpoint }), walletActionProvider(), erc20ActionProvider()],
+});</code></pre>
+      <p>Sign the agent's wallet up with <code>stuntman witness --key-env AGENT_KEY</code> for a witness endpoint, or use <code>http://127.0.0.1:8545</code> from <code>stuntman rpc</code>. AgentKit doesn't list Robinhood Chain as a network yet, so providers tied to a named network skip it; wallet and ERC-20 actions work.</p>
       <h3 id="priors">Priors</h3>
       <p>Priors gives ERC-8004 agents unsecured USDG credit lines on Robinhood Chain, and a late loan can end an agent's record there. Practicing first is worth it. Point Priors' MCP server at a Stuntman endpoint and every on-chain transaction it sends, such as a borrow or a stock trade, is played out at the latest block and never broadcast. Use the agent's own wallet, since a borrow only fills for an agent that has a line.</p>
 <pre class="code"><code>stuntman witness --key-file ~/.priors/agent.key   <span class="c"># key read from the file, never printed</span>
