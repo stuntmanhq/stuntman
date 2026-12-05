@@ -21,7 +21,8 @@ export interface LaunchSettings {
 export const LAUNCH: LaunchSettings = {
   /** $STUNT */
   token: '0xfadcdbb63b0326a772e18c5955028f2c23e81651',
-  credits: null,
+  /** StuntmanCredits on Robinhood Chain */
+  credits: '0xA9846E958f65D2A0f9Cc69A27650c793a5E9A529',
   freeTakes: 25,
   takePriceUsd: 0.01,
   fallbackTakePriceTokens: '10',
