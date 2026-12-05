@@ -9,6 +9,7 @@ const W = await import('../dist/witness.js');
 const { memoryKV } = await import('../dist/kv.js');
 const { LAUNCH } = await import('../dist/launch.js');
 const { stuntmanWorker } = await import('stuntman/game');
+const { stuntmanPlugin, createStuntmanPlugin, parseSend, parseFund } = await import('stuntman/eliza');
 
 describe('Virtuals GAME worker', () => {
   let anvil, fx, env, server, worker, agentKey;
@@ -35,6 +36,7 @@ describe('Virtuals GAME worker', () => {
     const issued = new Date().toISOString();
     const signature = await privateKeyToAccount(agentKey).signMessage({ message: W.registerMessage(account, issued) });
     const { endpoint } = await W.register(env, { account, issued, signature });
+    env.lastEndpoint = endpoint;
     worker = await stuntmanWorker({ endpoint });
   });
 
@@ -68,5 +70,36 @@ describe('Virtuals GAME worker', () => {
     assert.equal((await run('send_practice_transaction', { to: 'nope' })).status, 'failed');
     const tooMuch = await run('send_practice_transaction', { to: '0x000000000000000000000000000000000000bEEF', value: '5000000000000000000' });
     assert.equal(tooMuch.status, 'failed');
+  });
+
+  it('ElizaOS plugin: reads sends and practice money out of plain text', () => {
+    assert.deepEqual(parseSend('practice sending 0.05 ETH to 0x000000000000000000000000000000000000bEEF'), {
+      to: '0x000000000000000000000000000000000000bEEF',
+      value: '50000000000000000',
+      data: undefined,
+    });
+    assert.equal(parseSend('call 0x000000000000000000000000000000000000bEEF with 0xa9059cbb0000000000000000000000000000000000000000000000000000000000000001').data.slice(0, 10), '0xa9059cbb');
+    assert.deepEqual(parseFund('add 2.5 eth please'), { asset: 'ETH', amount: '2.5' });
+    assert.equal(stuntmanPlugin.name, 'stuntman');
+  });
+
+  it('ElizaOS plugin: actions run against the endpoint', async () => {
+    const record = await W.agentRecord(env, privateKeyToAccount(agentKey).address);
+    const plugin = createStuntmanPlugin({ endpoint: env.lastEndpoint });
+    const runtime = { getSetting: () => undefined };
+    const action = (name) => plugin.actions.find((a) => a.name === name);
+    const said = [];
+    const callback = async (r) => said.push(r.text);
+    const msg = (text) => ({ content: { text } });
+    assert.equal(await action('STUNTMAN_PRACTICE_TRANSACTION').validate(runtime, msg('send to 0x000000000000000000000000000000000000bEEF')), true);
+    assert.equal(await action('STUNTMAN_PRACTICE_TRANSACTION').validate(runtime, msg('hello')), false);
+    const sent = await action('STUNTMAN_PRACTICE_TRANSACTION').handler(runtime, msg('practice sending 0.01 ETH to 0x000000000000000000000000000000000000bEEF'), undefined, undefined, callback);
+    assert.equal(sent.success, true, sent.text);
+    assert.match(said.at(-1), /Nothing was broadcast/);
+    const takes = await action('STUNTMAN_PRACTICE_TAKES').handler(runtime, msg('last 5 takes'), undefined, undefined, callback);
+    assert.match(takes.text, /Take 2/);
+    const provided = await plugin.providers[0].get(runtime, msg(''), {});
+    assert.match(provided.text, /practice mode/);
+    assert.ok(record.counts.simulated >= 1);
   });
 });

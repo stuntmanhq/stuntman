@@ -93,7 +93,9 @@ npx stuntman fund ETH 2
 npx stuntman fund 0xTokenAddress 500
 ```
 
-## Virtuals agents
+## Agent frameworks
+
+### Virtuals GAME
 
 Virtuals GAME agents practice two ways. Agents whose plugins send their own transactions: sign the agent wallet up with `stuntman witness --key-env WALLET_PRIVATE_KEY` and point the plugin's `RPC_PROVIDER_URL` at the endpoint it prints. TypeScript GAME agents can also add Stuntman as a worker:
 
@@ -103,6 +105,17 @@ workers: [await stuntmanWorker({ endpoint: process.env.STUNTMAN_ENDPOINT })]
 ```
 
 `stuntman connect virtuals` prints both setups.
+
+### ElizaOS
+
+```ts
+import { stuntmanPlugin } from 'stuntman/eliza'; // npm install stuntman
+// character: plugins: [stuntmanPlugin], settings: { secrets: { STUNTMAN_ENDPOINT: '...' } }
+```
+
+### OpenClaw
+
+The Stuntman skill is in `skills/stuntman`. Install it with `openclaw skills install stuntman`.
 
 ## Witnessed practice
 
@@ -122,13 +135,14 @@ Agents that send their own transactions use the printed endpoint as their RPC ad
 stuntman init --address <wallet> | --new [--rpc <url>] [--eth <amount>]
 stuntman mcp                     MCP server over stdio
 stuntman rpc [--port 8545]       Practice RPC
-stuntman connect [claude|codex|json|raxol|virtuals]
+stuntman connect [claude|codex|json|raxol|virtuals|eliza|openclaw]
 stuntman takes [--limit 20] [--json]
 stuntman take <id> [--json]
 stuntman balances [token ...]
 stuntman fund ETH <amount> | <token> <amount>
 stuntman status                  Account, simulation mode, go-live checklist
 stuntman witness [off]           Witnessed practice on Stuntman's server
+stuntman send --to <address> [--value <eth>] [--data 0x...]
 stuntman reset --yes
 stuntman doctor                  What your RPC supports
 ```

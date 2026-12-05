@@ -18,7 +18,7 @@ import {
 import { RpcClient } from './rpc.js';
 import { checksum, fmt, isAddr, readTokenInfo, PERMIT2_ADDRESS } from './chain.js';
 import { detectCapabilities, describeCapabilities } from './caps.js';
-import { balances, createEngine, fund } from './engine.js';
+import { balances, createEngine, fund, runTake, TakeRejected } from './engine.js';
 import { readState, readTakes, resetPractice, statePath, takesPath, writeState } from './store.js';
 import { formatTake, readiness } from './report.js';
 import { startProxy } from './proxy.js';
@@ -66,7 +66,7 @@ Start
 Connect your agent
   stuntman mcp                       Practice wallet as an MCP server (stdio)
   stuntman rpc [--port 8545]         Practice RPC for agents that send their own transactions
-  stuntman connect [claude|codex|json|raxol|virtuals]  Print the setup line for your agent
+  stuntman connect [claude|codex|json|raxol|virtuals|eliza|openclaw]  Print the setup line for your agent
 
 Watch the takes
   stuntman takes [--limit 20]        Recent takes
@@ -79,6 +79,11 @@ Witnessed practice
                                      on a public record. The MCP tools switch over to it.
   stuntman witness off               Go back to practicing on this machine only
   stuntman witness --key-env VAR     Sign up an agent's own wallet (key read from env VAR)
+
+Practice a transaction
+  stuntman send --to <address> [--value <eth>] [--data 0x...]
+                                     One practice take from the command line (witnessed when
+                                     witness mode is on). Nothing is broadcast.
 
 Practice money
   stuntman fund ETH <amount>
@@ -119,6 +124,24 @@ function connectLines(target: string): string {
         '# In code, the Xochi config raxol_payments takes:',
         `%{base_url: "http://127.0.0.1:${DEFAULT_PORT}/xochi", auth: {:member, token}}`,
       ].join('\n');
+    case 'eliza':
+      return [
+        '# ElizaOS agents: add the Stuntman plugin and give it an endpoint.',
+        'npm install stuntman',
+        "import { stuntmanPlugin } from 'stuntman/eliza';",
+        '// character: plugins: [stuntmanPlugin],',
+        "// settings: { secrets: { STUNTMAN_ENDPOINT: '<witness endpoint or http://127.0.0.1:8545>' } }",
+        '',
+        `# Get a witness endpoint with "${installed ? 'stuntman' : 'npx stuntman'} witness" (or witness --key-env for the agent's own wallet).`,
+      ].join('\n');
+    case 'openclaw':
+      return [
+        '# OpenClaw: install the Stuntman skill, then ask your agent to practice a trade first.',
+        'openclaw skills install stuntman',
+        '',
+        '# Or connect the MCP server directly:',
+        json,
+      ].join('\n');
     case 'virtuals':
       return [
         '# Virtuals GAME agents, two ways (use a witness endpoint to put takes on a public record):',
@@ -142,7 +165,7 @@ function connectLines(target: string): string {
         '',
         `Agents that send their own transactions: run "${rpc}" and use http://127.0.0.1:${DEFAULT_PORT} as the RPC address.`,
         `Raxol agents: run "${rpc}", then "${installed ? 'stuntman' : 'npx stuntman'} connect raxol" for the two settings.`,
-        `Virtuals GAME agents: "${installed ? 'stuntman' : 'npx stuntman'} connect virtuals".`,
+        `Virtuals GAME agents: "${installed ? 'stuntman' : 'npx stuntman'} connect virtuals". ElizaOS: "connect eliza". OpenClaw: "connect openclaw".`,
       ].join('\n');
   }
 }
@@ -405,6 +428,51 @@ async function cmdWitness(args: string[], flags: Flags): Promise<void> {
   }
 }
 
+async function cmdSend(flags: Flags): Promise<void> {
+  const cfg = requireConfig();
+  const to = typeof flags.to === 'string' ? flags.to : undefined;
+  if (to !== undefined && !/^0x[0-9a-fA-F]{40}$/.test(to)) throw new Error('--to must be an address: 0x followed by 40 characters.');
+  const data = typeof flags.data === 'string' ? flags.data : '0x';
+  if (!/^0x([0-9a-fA-F]{2})*$/.test(data)) throw new Error('--data must be hex, starting with 0x.');
+  if (to === undefined && data === '0x') throw new Error('Give --to <address>, or --data with contract creation code to deploy.');
+  const value = typeof flags.value === 'string' ? parseUnits(flags.value, 18) : 0n;
+  if (cfg.witness) {
+    const tx: Record<string, string> = { from: cfg.account, data, value: `0x${value.toString(16)}` };
+    if (to) tx.to = to;
+    let hash: string;
+    try {
+      hash = await remoteCall<string>(cfg.witness, 'eth_sendTransaction', [tx]);
+    } catch (err) {
+      const latest = (await remoteTakes(cfg.witness, 1).catch(() => []))[0];
+      if (latest?.status === 'rejected' && Date.now() - Date.parse(latest.at) < 15_000) {
+        out(formatTake(latest));
+        process.exitCode = 1;
+        return;
+      }
+      throw err;
+    }
+    const take = (await remoteTakes(cfg.witness, 5)).find((t) => t.txHash.toLowerCase() === hash.toLowerCase());
+    if (take) out(formatTake(take));
+    out('Witnessed by Stuntman. Nothing was broadcast.');
+    if (take && take.status !== 'filled') process.exitCode = 1;
+    return;
+  }
+  const engine = await createEngine(cfg);
+  try {
+    const take = await runTake(engine, { from: cfg.account, to: (to as Hex | undefined) ?? null, data: data as Hex, value, source: 'cli' });
+    out(formatTake(take));
+    out('Nothing was broadcast.');
+    if (take.status !== 'filled') process.exitCode = 1;
+  } catch (err) {
+    if (err instanceof TakeRejected) {
+      out(formatTake(err.take));
+      process.exitCode = 1;
+      return;
+    }
+    throw err;
+  }
+}
+
 async function cmdMcp(): Promise<void> {
   const cfg = requireConfig();
   const engine = await createEngine(cfg);
@@ -446,6 +514,8 @@ async function main(): Promise<void> {
       return out(connectLines(args[0] ?? 'all'));
     case 'witness':
       return cmdWitness(args, flags);
+    case 'send':
+      return cmdSend(flags);
     default:
       throw new Error(`Unknown command "${cmd}". Run "stuntman help".`);
   }

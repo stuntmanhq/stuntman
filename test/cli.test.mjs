@@ -128,6 +128,21 @@ describe('cli', () => {
     const r = await run(home, ['connect', 'json']);
     assert.equal(r.code, 0);
     assert.deepEqual(JSON.parse(r.stdout).mcpServers.stuntman.args, ['-y', 'stuntman', 'mcp']);
+    const v = await run(home, ['connect', 'virtuals']);
+    assert.match(v.stdout, /stuntmanWorker/);
+    const e = await run(home, ['connect', 'eliza']);
+    assert.match(e.stdout, /stuntmanPlugin/);
+    const o = await run(home, ['connect', 'openclaw']);
+    assert.match(o.stdout, /clawhub|openclaw/i);
+  });
+
+  it('sends a practice transaction from the command line', async () => {
+    const ok = await run(home, ['send', '--to', '0x000000000000000000000000000000000000bEEF', '--value', '0.1']);
+    assert.equal(ok.code, 0, ok.stderr + ok.stdout);
+    assert.match(ok.stdout, /Nothing was broadcast/);
+    const tooMuch = await run(home, ['send', '--to', '0x000000000000000000000000000000000000bEEF', '--value', '999']);
+    assert.notEqual(tooMuch.code, 0);
+    assert.match(tooMuch.stdout + tooMuch.stderr, /afford|enough|insufficient/i);
   });
 
   it('needs --yes to reset', async () => {

@@ -1,0 +1,89 @@
+// Practice functions shared by the agent-framework integrations (Virtuals
+// GAME, ElizaOS): each one is a JSON-RPC call to a Stuntman endpoint, either a
+// witness endpoint or a local practice RPC.
+import { parseUnits } from 'viem';
+import { formatTake } from './report.js';
+import { remoteCall, RemoteError } from './remote.js';
+import type { Take } from './store.js';
+
+export const isAddress = (s: unknown): s is string => typeof s === 'string' && /^0x[0-9a-fA-F]{40}$/.test(s);
+
+/** The practice functions as plain async functions, independent of the GAME SDK. */
+export function practiceActions(endpoint: string) {
+  const call = <T>(method: string, params: unknown[] = []) => remoteCall<T>(endpoint, method, params);
+  let account: string | null = null;
+  const who = async () => (account ??= (await call<{ account: string }>('stuntman_status')).account);
+
+  return {
+    async status(): Promise<string> {
+      const s = await call<{ account: string; chainId: number; takes?: number }>('stuntman_status');
+      const takes = await call<Take[]>('stuntman_takes', [200]);
+      const filled = takes.filter((t) => t.status === 'filled').length;
+      const failed = takes.filter((t) => t.status === 'reverted').length;
+      const witnessed = /\/w\/[0-9a-f]{48}$/.test(endpoint);
+      return [
+        `Practicing as ${s.account} on chain ${s.chainId}. Nothing is ever broadcast.`,
+        `Recent takes: ${takes.length} (${filled} filled, ${failed} failed).`,
+        witnessed ? `Witnessed: every take is signed and kept on the public record at ${new URL(endpoint).origin}/a/${s.account}.` : 'Local practice: takes stay on this machine.',
+      ].join('\n');
+    },
+
+    async balances(): Promise<string> {
+      const rows = await call<{ token: string; symbol: string; formatted: string; practice: boolean }[]>('stuntman_balances');
+      return rows.map((r) => `${r.symbol}: ${r.formatted}${r.practice ? '' : ' (real balance)'}${r.token === 'ETH' ? '' : ` [${r.token}]`}`).join('\n');
+    },
+
+    async send(to: string | undefined, data: string | undefined, value: string | undefined): Promise<{ ok: boolean; text: string }> {
+      const from = await who();
+      const tx: Record<string, string> = { from, data: data && /^0x[0-9a-fA-F]*$/.test(data) ? data : '0x' };
+      if (to) {
+        if (!isAddress(to)) return { ok: false, text: 'to must be a contract or wallet address (0x followed by 40 characters), or empty to deploy a contract.' };
+        tx.to = to;
+      }
+      if (value) {
+        if (!/^[0-9]+$/.test(value)) return { ok: false, text: 'value must be a whole number of wei, for example 50000000000000000 for 0.05 ETH.' };
+        tx.value = `0x${BigInt(value).toString(16)}`;
+      }
+      try {
+        const hash = await call<string>('eth_sendTransaction', [tx]);
+        const take = (await call<Take[]>('stuntman_takes', [5])).find((t) => t.txHash.toLowerCase() === hash.toLowerCase());
+        if (!take) return { ok: true, text: `Practice transaction ${hash}. Nothing was broadcast.` };
+        return { ok: take.status === 'filled', text: `${formatTake(take)}\nNothing was broadcast.` };
+      } catch (err) {
+        const latest = (await call<Take[]>('stuntman_takes', [1]).catch(() => []))[0];
+        if (err instanceof RemoteError && latest?.status === 'rejected' && Date.now() - Date.parse(latest.at) < 15_000) {
+          return { ok: false, text: `${formatTake(latest)}\nNothing was broadcast.` };
+        }
+        return { ok: false, text: (err as Error).message };
+      }
+    },
+
+    async takes(limit = 10): Promise<string> {
+      const takes = await call<Take[]>('stuntman_takes', [Math.max(1, Math.min(50, limit))]);
+      return takes.length ? takes.map((t) => formatTake(t)).join('\n\n') : 'No takes yet.';
+    },
+
+    async fund(asset: string | undefined, amount: string | undefined): Promise<{ ok: boolean; text: string }> {
+      if (!asset || !amount) return { ok: false, text: 'Give an asset (ETH or a token address) and an amount, for example ETH and 1.' };
+      const isEth = asset.toUpperCase() === 'ETH';
+      if (!isEth && !isAddress(asset)) return { ok: false, text: 'asset must be ETH or a token address.' };
+      let decimals = 18;
+      if (!isEth) {
+        const raw = await call<string>('eth_call', [{ to: asset, data: '0x313ce567' }, 'latest']);
+        decimals = Number(BigInt(raw));
+      }
+      try {
+        const units = parseUnits(amount, decimals);
+        const r = await call<{ symbol: string; decimals: number; balance: string }>('stuntman_fund', [isEth ? 'ETH' : asset, units.toString()]);
+        return { ok: true, text: `Added ${amount} ${r.symbol} of practice money.` };
+      } catch (err) {
+        const msg = (err as Error).message;
+        return {
+          ok: false,
+          text: /method|not found|unsupported/i.test(msg) ? 'This endpoint does not add practice money. Use "stuntman fund" on the machine running it.' : msg,
+        };
+      }
+    },
+  };
+}
+

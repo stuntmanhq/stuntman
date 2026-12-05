@@ -250,6 +250,14 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.notEqual(missing.code, 0);
   });
 
+  it('sends a practice transaction from the command line through the witness', async () => {
+    const sent = await run(['send', '--to', '0x000000000000000000000000000000000000bEEF', '--value', '0.001']);
+    assert.equal(sent.code, 0, sent.stderr + sent.stdout);
+    assert.match(sent.stdout, /Witnessed by Stuntman/);
+    const bad = await run(['send', '--to', 'nope']);
+    assert.notEqual(bad.code, 0);
+  });
+
   it('lists witnessed takes in the CLI and refuses a local RPC', async () => {
     const t = await run(['takes']);
     assert.equal(t.code, 0, t.stderr);
