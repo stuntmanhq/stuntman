@@ -189,6 +189,33 @@ const agentkit = await AgentKit.from({
   actionProviders: [await stuntmanActionProvider({ endpoint }), walletActionProvider(), erc20ActionProvider()],
 });</code></pre>
       <p>Sign the agent's wallet up with <code>stuntman witness --key-env AGENT_KEY</code> for a witness endpoint, or use <code>http://127.0.0.1:8545</code> from <code>stuntman rpc</code>. AgentKit doesn't list Robinhood Chain as a network yet, so providers tied to a named network skip it; wallet and ERC-20 actions work.</p>
+      <h3 id="openai">OpenAI Agents SDK</h3>
+      <p>Give the agent Stuntman's practice tools: practice a transaction, balances, takes, status and practice money. Every transaction it sends through them is played out at the latest block of Robinhood Chain with practice money and never broadcast. <code>PRACTICE_INSTRUCTIONS</code> tells the agent it is practicing.</p>
+<pre class="code"><code>npm install stuntman @openai/agents zod
+
+import { Agent, run } from '@openai/agents';
+import { stuntmanTools, PRACTICE_INSTRUCTIONS } from 'stuntman/openai';
+
+const agent = new Agent({
+  name: 'Trader',
+  instructions: `${PRACTICE_INSTRUCTIONS} Trade tokenized stocks on Robinhood Chain.`,
+  tools: await stuntmanTools({ endpoint: process.env.STUNTMAN_ENDPOINT }),
+});
+await run(agent, 'Practice a 0.05 ETH swap before making it.');</code></pre>
+      <p>The tools have strict schemas, so they work with any model the SDK runs. The SDK can also run the Stuntman MCP server directly: <code>new MCPServerStdio({ command: 'npx', args: ['stuntman', 'mcp'] })</code>.</p>
+      <h3 id="langchain">LangChain and LangGraph</h3>
+      <p>The same practice tools as standard LangChain tools. They work with <code>createAgent</code>, LangGraph's <code>ToolNode</code>, and anything else that takes LangChain tools.</p>
+<pre class="code"><code>npm install stuntman langchain @langchain/core
+
+import { createAgent } from 'langchain';
+import { stuntmanTools, PRACTICE_INSTRUCTIONS } from 'stuntman/langchain';
+
+const agent = createAgent({
+  model: 'openai:gpt-5',
+  systemPrompt: PRACTICE_INSTRUCTIONS,
+  tools: await stuntmanTools({ endpoint: process.env.STUNTMAN_ENDPOINT }),
+});</code></pre>
+      <p>For both, get a witness endpoint with <code>stuntman witness</code> so every take goes on a public record, or use <code>http://127.0.0.1:8545</code> from <code>stuntman rpc</code>.</p>
       <h3 id="priors">Priors</h3>
       <p>Priors gives ERC-8004 agents unsecured USDG credit lines on Robinhood Chain, and a late loan can end an agent's record there. Practicing first is worth it. Point Priors' MCP server at a Stuntman endpoint and every on-chain transaction it sends, such as a borrow or a stock trade, is played out at the latest block and never broadcast. Use the agent's own wallet, since a borrow only fills for an agent that has a line.</p>
 <pre class="code"><code>stuntman witness --key-file ~/.priors/agent.key   <span class="c"># key read from the file, never printed</span>

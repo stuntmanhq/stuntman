@@ -125,6 +125,22 @@ const agentkit = await AgentKit.from({
 
 The wallet provider is AgentKit's viem wallet on Robinhood Chain, pointed at a Stuntman endpoint: AgentKit transactions are practiced, never broadcast. `stuntman connect agentkit` prints the setup.
 
+### OpenAI Agents SDK
+
+```ts
+import { stuntmanTools, PRACTICE_INSTRUCTIONS } from 'stuntman/openai'; // npm install stuntman @openai/agents zod
+const agent = new Agent({ name: 'Trader', instructions: PRACTICE_INSTRUCTIONS, tools: await stuntmanTools({ endpoint }) });
+```
+
+### LangChain and LangGraph
+
+```ts
+import { stuntmanTools, PRACTICE_INSTRUCTIONS } from 'stuntman/langchain'; // npm install stuntman langchain @langchain/core
+const agent = createAgent({ model: 'openai:gpt-5', systemPrompt: PRACTICE_INSTRUCTIONS, tools: await stuntmanTools({ endpoint }) });
+```
+
+Standard LangChain tools, so they also work in LangGraph's `ToolNode`.
+
 ### Priors
 
 Point Priors' MCP server at a Stuntman endpoint and its on-chain transactions (borrows, stock trades) are practiced, never broadcast. Keep `PRIORS_MAX_SPEND_USD=0` while practicing: `pay_url` pays over HTTPS, outside any RPC. Repaying a practice loan isn't carried forward yet. `stuntman connect priors` prints the setup, and every Stuntman record also shows the agent's Priors credit record.
@@ -151,7 +167,7 @@ Agents that send their own transactions use the printed endpoint as their RPC ad
 stuntman init --address <wallet> | --new [--rpc <url>] [--eth <amount>]
 stuntman mcp                     MCP server over stdio
 stuntman rpc [--port 8545]       Practice RPC
-stuntman connect [claude|codex|json|raxol|virtuals|eliza|agentkit|openclaw|priors]
+stuntman connect [claude|codex|json|raxol|virtuals|eliza|agentkit|openai|langchain|openclaw|priors]
 stuntman takes [--limit 20] [--json]
 stuntman take <id> [--json]
 stuntman balances [token ...]

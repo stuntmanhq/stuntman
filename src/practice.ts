@@ -87,3 +87,74 @@ export function practiceActions(endpoint: string) {
   };
 }
 
+
+/** The bits of zod used to describe tool inputs; any zod 3 or 4 fits. */
+export interface ZodLike {
+  object: (shape: Record<string, unknown>) => unknown;
+  string: () => { describe: (d: string) => unknown; optional: () => { describe: (d: string) => unknown } };
+  number: () => { int: () => { min: (n: number) => { max: (n: number) => { optional: () => { describe: (d: string) => unknown } } } } };
+}
+
+export interface PracticeTool {
+  name: string;
+  description: string;
+  schema: unknown;
+  run: (args: Record<string, unknown>) => Promise<string>;
+}
+
+/** What an agent should know while practicing, for its system prompt. */
+export const PRACTICE_INSTRUCTIONS =
+  'You are in practice mode on Robinhood Chain through Stuntman. Every transaction you send is simulated at the latest block with practice money and never broadcast. Practice a trade before making it for real, and read the result before deciding.';
+
+/** The practice functions as framework-neutral tools: name, description, input schema and a runner that always returns text. */
+export function practiceTools(endpoint: string, z: ZodLike): PracticeTool[] {
+  const a = practiceActions(endpoint);
+  const text = (out: string | { ok: boolean; text: string }) => (typeof out === 'string' ? out : out.ok ? out.text : `Failed: ${out.text}`);
+  const safe = (fn: (args: Record<string, unknown>) => Promise<string | { ok: boolean; text: string }>) => async (args: Record<string, unknown>) => {
+    try {
+      return text(await fn(args ?? {}));
+    } catch (err) {
+      return `Failed: ${(err as Error).message}`;
+    }
+  };
+  const str = (v: unknown) => (v === null || v === undefined || v === '' ? undefined : String(v));
+  return [
+    {
+      name: 'stuntman_practice_status',
+      description: 'Show the practice account on Robinhood Chain, recent practice results, and whether takes are witnessed on a public record. Every transaction sent through Stuntman is practice: simulated, never broadcast.',
+      schema: z.object({}),
+      run: safe(() => a.status()),
+    },
+    {
+      name: 'stuntman_practice_balances',
+      description: 'Practice balances of ETH and tokens on Robinhood Chain. These are practice money, not real funds.',
+      schema: z.object({}),
+      run: safe(() => a.balances()),
+    },
+    {
+      name: 'stuntman_practice_takes',
+      description: 'Recent practice takes, newest first, with results and the reason for any failure.',
+      schema: z.object({ limit: z.number().int().min(1).max(50).optional().describe('How many takes, up to 50. Default 10.') }),
+      run: safe((args) => a.takes(Number(args.limit ?? 10))),
+    },
+    {
+      name: 'stuntman_send_practice_transaction',
+      description: 'Send any transaction in practice: simulated at the latest block of Robinhood Chain with practice money, never broadcast. Returns whether it filled and what changed.',
+      schema: z.object({
+        to: z.string().optional().describe('Contract or wallet address. Leave out to deploy a contract.'),
+        data: z.string().optional().describe('Calldata as 0x hex. Leave out for a plain ETH send.'),
+        value: z.string().optional().describe('ETH to send, in wei as a whole number.'),
+      }),
+      run: safe((args) => a.send(str(args.to), str(args.data), str(args.value))),
+    },
+    {
+      name: 'stuntman_add_practice_money',
+      description: 'Add practice money on a witness endpoint. It shows on the public record.',
+      schema: z.object({
+        asset: z.string().describe('ETH or a token address'),
+        amount: z.string().describe('Amount in whole units, for example 1 or 250.5'),
+      }),
+      run: safe((args) => a.fund(str(args.asset), str(args.amount))),
+    },
+  ];
+}
