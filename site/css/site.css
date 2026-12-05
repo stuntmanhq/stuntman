@@ -990,6 +990,41 @@ pre.code .c {
   align-items: center;
 }
 
+.footer-token {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.footer-token .ticker {
+  font: 600 14px var(--mono);
+  color: var(--yellow);
+}
+
+.footer-token .ca {
+  font: 400 13px var(--mono);
+  color: var(--muted);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  padding: 12px 0;
+}
+
+.footer-token .ca:hover {
+  color: var(--text);
+}
+
+.footer-token .ca-copy {
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  min-width: 72px;
+  min-height: 44px;
+}
+
 .site-footer nav {
   display: flex;
   flex-wrap: wrap;
