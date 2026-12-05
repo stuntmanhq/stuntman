@@ -103,7 +103,7 @@ stuntman fund ETH 1    # practice money on the witness, listed on the record
 stuntman witness off   # back to practicing locally
 ```
 
-Agents that send their own transactions use the printed endpoint as their RPC address. Each agent's first 25 witnessed takes are free; after that each take is paid in the Stuntman token from prepaid credit, part burned and part to the treasury. See [stuntmanhq.xyz/economics](https://stuntmanhq.xyz/economics). The credits contract is in `contracts/StuntmanCredits.sol`.
+Agents that send their own transactions use the printed endpoint as their RPC address. Each agent's first 25 witnessed takes are free; after that each take is paid in the Stuntman token from prepaid credit, part burned and part to the treasury. See [stuntmanhq.xyz/economics](https://stuntmanhq.xyz/economics). The token is $STUNT on Robinhood Chain: `0xfadcdbb63b0326a772e18c5955028f2c23e81651`. The credits contract is in `contracts/StuntmanCredits.sol`.
 
 ## Commands
 

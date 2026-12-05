@@ -19,7 +19,8 @@ export interface LaunchSettings {
 }
 
 export const LAUNCH: LaunchSettings = {
-  token: null,
+  /** $STUNT */
+  token: '0xfadcdbb63b0326a772e18c5955028f2c23e81651',
   credits: null,
   freeTakes: 25,
   takePriceUsd: 0.01,
