@@ -47,7 +47,7 @@
   <div class="wrap page-head">
     <p class="kicker">Launch</p>
     <h1>Deploy the credits contract</h1>
-    <p class="lede">For the Stuntman team. Deploys StuntmanCredits on Robinhood Chain from your wallet. The wallet that deploys it becomes its owner.</p>
+    <p class="lede">For the Stuntman team. Deploys StuntmanCredits on Robinhood Chain from your wallet. The deploying wallet owns it unless you name another owner below; ownership is then handed over in a second transaction.</p>
   </div>
   <div class="wrap witness">
     <section class="panel step">
@@ -58,6 +58,8 @@
         <input id="d-treasury" autocomplete="off" spellcheck="false" placeholder="0x..." required>
         <label for="d-operator">Operator (the witness address)</label>
         <input id="d-operator" autocomplete="off" spellcheck="false" placeholder="0x..." required>
+        <label for="d-owner">Owner after deploy (optional, for example your Trust Wallet address)</label>
+        <input id="d-owner" autocomplete="off" spellcheck="false" placeholder="Leave empty to keep the deploying wallet">
         <label for="d-burn">Share burned, in percent</label>
         <input id="d-burn" inputmode="numeric" value="50" required>
         <div class="actions">
