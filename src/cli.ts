@@ -136,8 +136,10 @@ function connectLines(target: string): string {
       ].join('\n');
     case 'openclaw':
       return [
-        '# OpenClaw: install the Stuntman skill, then ask your agent to practice a trade first.',
-        'openclaw skills install stuntman',
+        '# OpenClaw: add the Stuntman skill, then ask your agent to practice a trade first.',
+        '# Until it is listed on ClawHub, copy it from the repository:',
+        'git clone https://github.com/stuntmanhq/stuntman',
+        'cp -r stuntman/skills/stuntman ~/.openclaw/skills/',
         '',
         '# Or connect the MCP server directly:',
         json,

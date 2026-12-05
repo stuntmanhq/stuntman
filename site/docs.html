@@ -177,8 +177,9 @@ plugins: [stuntmanPlugin],
 settings: { secrets: { STUNTMAN_ENDPOINT: 'https://stuntmanhq.xyz/w/...' } }</code></pre>
       <p>Eliza's own EVM plugin doesn't list Robinhood Chain yet, so the Stuntman plugin is the way in for now.</p>
       <h3 id="openclaw">OpenClaw</h3>
-      <p>Install the Stuntman skill and ask your agent to practice a trade before making it. The skill uses the <code>stuntman</code> command line, including <code>stuntman send</code> for one practice take.</p>
-<pre class="code"><code>openclaw skills install stuntman</code></pre>
+      <p>Add the Stuntman skill and ask your agent to practice a trade before making it. The skill uses the <code>stuntman</code> command line, including <code>stuntman send</code> for one practice take. Until it is listed on ClawHub, copy it from the repository into your OpenClaw skills folder:</p>
+<pre class="code"><code>git clone https://github.com/stuntmanhq/stuntman
+cp -r stuntman/skills/stuntman ~/.openclaw/skills/</code></pre>
 
       <h2 id="modes">Two ways to practice</h2>
       <div class="table-scroll">

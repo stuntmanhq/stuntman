@@ -115,7 +115,7 @@ import { stuntmanPlugin } from 'stuntman/eliza'; // npm install stuntman
 
 ### OpenClaw
 
-The Stuntman skill is in `skills/stuntman`. Install it with `openclaw skills install stuntman`.
+The Stuntman skill is in `skills/stuntman`. Until it is listed on ClawHub, copy that folder into `~/.openclaw/skills/`.
 
 ## Witnessed practice
 

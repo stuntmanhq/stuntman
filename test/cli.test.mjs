@@ -133,7 +133,7 @@ describe('cli', () => {
     const e = await run(home, ['connect', 'eliza']);
     assert.match(e.stdout, /stuntmanPlugin/);
     const o = await run(home, ['connect', 'openclaw']);
-    assert.match(o.stdout, /clawhub|openclaw/i);
+    assert.match(o.stdout, /openclaw\/skills/);
   });
 
   it('sends a practice transaction from the command line', async () => {
