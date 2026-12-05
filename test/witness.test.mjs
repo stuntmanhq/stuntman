@@ -50,7 +50,7 @@ describe('witnessed practice', () => {
       witnessKey,
       rpcUrl: anvil.url,
       chainId: chain.id,
-      launch: { ...LAUNCH, freeTakes: 2, fallbackTakePriceTokens: '2' },
+      launch: { ...LAUNCH, token: null, credits: null, freeTakes: 2, fallbackTakePriceTokens: '2' },
       baseUrl: 'https://stuntman.test',
       priceUsd: async () => null,
     };
@@ -175,7 +175,7 @@ describe('witness mode in the CLI and MCP tools', () => {
   before(async () => {
     anvil = await startAnvil();
     fx = await deployFixtures(anvil.url);
-    env = { kv: memoryKV(), witnessKey: generatePrivateKey(), rpcUrl: anvil.url, chainId: chain.id, launch: { ...LAUNCH }, baseUrl: '', priceUsd: async () => null };
+    env = { kv: memoryKV(), witnessKey: generatePrivateKey(), rpcUrl: anvil.url, chainId: chain.id, launch: { ...LAUNCH, token: null, credits: null }, baseUrl: '', priceUsd: async () => null };
     server = http.createServer((req, res) => {
       const chunks = [];
       req.on('data', (c) => chunks.push(c));
