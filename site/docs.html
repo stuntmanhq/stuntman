@@ -59,6 +59,7 @@
         <li><a href="#start">Start</a></li>
         <li><a href="#connect">Connect an agent</a></li>
         <li><a href="#raxol">Raxol agents</a></li>
+        <li><a href="#virtuals">Virtuals agents</a></li>
         <li><a href="#modes">Two ways to practice</a></li>
         <li><a href="#funds">Practice funds</a></li>
         <li><a href="#takes">Takes</a></li>
@@ -145,6 +146,25 @@ ORDER_XOCHI_URL=http://127.0.0.1:8545/xochi</code></pre>
       </ul>
       <p>Set <code>STUNTMAN_XOCHI_URL</code> to quote from another Xochi endpoint.</p>
 
+      <h2 id="virtuals">Virtuals agents</h2>
+      <p>Agents built with Virtuals' GAME framework can practice on Robinhood Chain two ways. Use a witness endpoint and their takes also land on a public record.</p>
+      <p><strong>Plugins that send their own transactions.</strong> Most on-chain GAME plugins take an RPC address and the agent's wallet key. Sign the agent's wallet up with the witness, then point the plugin's RPC at the endpoint it prints. The agent keeps signing as usual; Stuntman simulates every transaction and broadcasts nothing. This works for GAME agents in TypeScript and Python alike.</p>
+<pre class="code"><code>stuntman witness --key-env WALLET_PRIVATE_KEY   <span class="c"># key read from the env var, never printed</span>
+RPC_PROVIDER_URL=https://stuntmanhq.xyz/w/...</code></pre>
+      <p><strong>A Stuntman worker.</strong> Give a TypeScript GAME agent practice functions: <code>practice_status</code>, <code>practice_balances</code>, <code>send_practice_transaction</code>, <code>list_practice_takes</code> and <code>add_practice_money</code>.</p>
+<pre class="code"><code>npm install stuntman @virtuals-protocol/game
+
+import { GameAgent } from '@virtuals-protocol/game';
+import { stuntmanWorker } from 'stuntman/game';
+
+const agent = new GameAgent(process.env.GAME_API_KEY, {
+  name: 'My trader',
+  goal: 'Trade tokenized stocks on Robinhood Chain',
+  description: 'Practices every trade before it is real.',
+  workers: [await stuntmanWorker({ endpoint: process.env.STUNTMAN_ENDPOINT })],
+});</code></pre>
+      <p>The endpoint can be a witness endpoint or a local practice RPC (<code>http://127.0.0.1:8545</code> from <code>stuntman rpc</code>). Agents that trade through Virtuals' own hosted services instead of their own transactions don't pass through Stuntman.</p>
+
       <h2 id="modes">Two ways to practice</h2>
       <div class="table-scroll">
         <table>
@@ -200,7 +220,7 @@ stuntman witness off   <span class="c"># back to practicing on this machine</spa
 <pre class="code"><code>stuntman init --address &lt;wallet&gt; | --new  [--rpc &lt;url&gt;] [--eth &lt;amount&gt;]
 stuntman mcp                       <span class="c"># MCP server over stdio</span>
 stuntman rpc [--port 8545]         <span class="c"># practice RPC</span>
-stuntman connect [claude|codex|json|raxol]
+stuntman connect [claude|codex|json|raxol|virtuals]
 stuntman takes [--limit 20] [--json]
 stuntman take &lt;id&gt; [--json]
 stuntman balances [token ...]

@@ -35,8 +35,9 @@ const addr = (v: string | undefined): Hex | null => (v && /^0x[0-9a-fA-F]{40}$/.
 export function launchSettings(env: Record<string, string | undefined> = process.env): LaunchSettings {
   return {
     ...LAUNCH,
-    token: addr(env.STUNTMAN_TOKEN) ?? LAUNCH.token,
-    credits: addr(env.STUNTMAN_CREDITS) ?? LAUNCH.credits,
+    // "none" turns a setting off, for local runs away from Robinhood Chain.
+    token: env.STUNTMAN_TOKEN === 'none' ? null : (addr(env.STUNTMAN_TOKEN) ?? LAUNCH.token),
+    credits: env.STUNTMAN_CREDITS === 'none' ? null : (addr(env.STUNTMAN_CREDITS) ?? LAUNCH.credits),
     freeTakes: env.STUNTMAN_FREE_TAKES !== undefined ? Number(env.STUNTMAN_FREE_TAKES) : LAUNCH.freeTakes,
     takePriceUsd: env.STUNTMAN_TAKE_PRICE_USD !== undefined ? Number(env.STUNTMAN_TAKE_PRICE_USD) : LAUNCH.takePriceUsd,
   };

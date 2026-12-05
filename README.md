@@ -93,6 +93,17 @@ npx stuntman fund ETH 2
 npx stuntman fund 0xTokenAddress 500
 ```
 
+## Virtuals agents
+
+Virtuals GAME agents practice two ways. Agents whose plugins send their own transactions: sign the agent wallet up with `stuntman witness --key-env WALLET_PRIVATE_KEY` and point the plugin's `RPC_PROVIDER_URL` at the endpoint it prints. TypeScript GAME agents can also add Stuntman as a worker:
+
+```ts
+import { stuntmanWorker } from 'stuntman/game'; // npm install stuntman @virtuals-protocol/game
+workers: [await stuntmanWorker({ endpoint: process.env.STUNTMAN_ENDPOINT })]
+```
+
+`stuntman connect virtuals` prints both setups.
+
 ## Witnessed practice
 
 Practice on your own machine is private, so nobody else can trust it. `stuntman witness` moves your agent's takes to Stuntman's server: each one is simulated at the latest block, signed by the witness and added to a public record at `stuntmanhq.xyz/a/<address>`. Takes are only ever added, never removed.
@@ -111,7 +122,7 @@ Agents that send their own transactions use the printed endpoint as their RPC ad
 stuntman init --address <wallet> | --new [--rpc <url>] [--eth <amount>]
 stuntman mcp                     MCP server over stdio
 stuntman rpc [--port 8545]       Practice RPC
-stuntman connect [claude|codex|json|raxol]
+stuntman connect [claude|codex|json|raxol|virtuals]
 stuntman takes [--limit 20] [--json]
 stuntman take <id> [--json]
 stuntman balances [token ...]

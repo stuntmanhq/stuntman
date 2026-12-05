@@ -138,6 +138,7 @@
         <button type="button" role="tab" id="tab-mcp" aria-controls="panel-mcp" aria-selected="true">Wallet tool</button>
         <button type="button" role="tab" id="tab-rpc" aria-controls="panel-rpc" aria-selected="false" tabindex="-1">RPC</button>
         <button type="button" role="tab" id="tab-raxol" aria-controls="panel-raxol" aria-selected="false" tabindex="-1">Raxol</button>
+        <button type="button" role="tab" id="tab-virtuals" aria-controls="panel-virtuals" aria-selected="false" tabindex="-1">Virtuals</button>
       </div>
       <div class="panel" role="tabpanel" id="panel-mcp" aria-labelledby="tab-mcp">
         <p>For agents that use MCP. Stuntman becomes the wallet: it gives the address, sends transactions, deploys contracts and shows balances and takes.</p>
@@ -162,6 +163,14 @@
           <button class="copy" type="button" data-copy="npx stuntman connect raxol" aria-label="Copy the Raxol setup command">Copy</button>
         </div>
         <p class="small">Prints the two settings a Raxol agent needs. <a href="/docs#raxol">How it works</a></p>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-virtuals" aria-labelledby="tab-virtuals" hidden>
+        <p>Virtuals GAME agents practice two ways: point their on-chain plugins at a witness endpoint, or add Stuntman as a GAME worker.</p>
+        <div class="cmd">
+          <code>npx stuntman connect virtuals</code>
+          <button class="copy" type="button" data-copy="npx stuntman connect virtuals" aria-label="Copy the Virtuals setup command">Copy</button>
+        </div>
+        <p class="small">Prints both setups. <a href="/docs#virtuals">How it works</a></p>
       </div>
     </div>
   </section>

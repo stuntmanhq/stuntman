@@ -233,6 +233,23 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.equal(record.funds[0].symbol, 'ETH');
   });
 
+  it("signs up an agent's own wallet from an environment variable", async () => {
+    const key = generatePrivateKey();
+    const r = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [CLI, 'witness', '--key-env', 'AGENT_KEY'], { env: { ...process.env, STUNTMAN_HOME: home, STUNTMAN_WITNESS_URL: base, AGENT_KEY: key } });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (d) => (stdout += d));
+      child.stderr.on('data', (d) => (stderr += d));
+      child.on('close', (code) => resolve({ code, stdout, stderr }));
+    });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(privateKeyToAccount(key).address));
+    assert.ok(!r.stdout.includes(key.slice(2)), 'the key must never be printed');
+    const missing = await run(['witness', '--key-env', 'NOT_SET_ANYWHERE']);
+    assert.notEqual(missing.code, 0);
+  });
+
   it('lists witnessed takes in the CLI and refuses a local RPC', async () => {
     const t = await run(['takes']);
     assert.equal(t.code, 0, t.stderr);

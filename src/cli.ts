@@ -66,7 +66,7 @@ Start
 Connect your agent
   stuntman mcp                       Practice wallet as an MCP server (stdio)
   stuntman rpc [--port 8545]         Practice RPC for agents that send their own transactions
-  stuntman connect [claude|codex|json|raxol]  Print the setup line for your agent
+  stuntman connect [claude|codex|json|raxol|virtuals]  Print the setup line for your agent
 
 Watch the takes
   stuntman takes [--limit 20]        Recent takes
@@ -78,6 +78,7 @@ Witnessed practice
   stuntman witness                   Practice on Stuntman's server: every take signed and kept
                                      on a public record. The MCP tools switch over to it.
   stuntman witness off               Go back to practicing on this machine only
+  stuntman witness --key-env VAR     Sign up an agent's own wallet (key read from env VAR)
 
 Practice money
   stuntman fund ETH <amount>
@@ -118,6 +119,20 @@ function connectLines(target: string): string {
         '# In code, the Xochi config raxol_payments takes:',
         `%{base_url: "http://127.0.0.1:${DEFAULT_PORT}/xochi", auth: {:member, token}}`,
       ].join('\n');
+    case 'virtuals':
+      return [
+        '# Virtuals GAME agents, two ways (use a witness endpoint to put takes on a public record):',
+        '',
+        '# 1. Agents whose plugins send their own transactions (RPC_PROVIDER_URL + WALLET_PRIVATE_KEY):',
+        '#    register the agent wallet with the witness, then point the plugin RPC at the endpoint it prints.',
+        `${installed ? 'stuntman' : 'npx stuntman'} witness --key-env WALLET_PRIVATE_KEY`,
+        'RPC_PROVIDER_URL=<the endpoint>',
+        '',
+        '# 2. Give the agent Stuntman practice functions as a GAME worker:',
+        'npm install stuntman @virtuals-protocol/game',
+        "import { stuntmanWorker } from 'stuntman/game';",
+        'workers: [await stuntmanWorker({ endpoint: process.env.STUNTMAN_ENDPOINT })]',
+      ].join('\n');
     default:
       return [
         `Claude Code:  claude mcp add stuntman -- ${shellLine}`,
@@ -127,6 +142,7 @@ function connectLines(target: string): string {
         '',
         `Agents that send their own transactions: run "${rpc}" and use http://127.0.0.1:${DEFAULT_PORT} as the RPC address.`,
         `Raxol agents: run "${rpc}", then "${installed ? 'stuntman' : 'npx stuntman'} connect raxol" for the two settings.`,
+        `Virtuals GAME agents: "${installed ? 'stuntman' : 'npx stuntman'} connect virtuals".`,
       ].join('\n');
   }
 }
@@ -336,7 +352,27 @@ async function cmdRpc(flags: Flags): Promise<void> {
   err('Press Ctrl+C to stop.');
 }
 
-async function cmdWitness(args: string[]): Promise<void> {
+async function cmdWitness(args: string[], flags: Flags): Promise<void> {
+  // An agent's own wallet (for example a Virtuals agent's WALLET_PRIVATE_KEY):
+  // register it without touching this machine's practice settings. The key is
+  // read from an environment variable so it never appears in the command line.
+  if (typeof flags['key-env'] === 'string') {
+    const name = flags['key-env'];
+    const key = process.env[name];
+    if (!key || !/^(0x)?[0-9a-fA-F]{64}$/.test(key.trim())) throw new Error(`Set ${name} to the agent's private key first. It is only used to sign the sign-up message.`);
+    const k = (key.trim().startsWith('0x') ? key.trim() : `0x${key.trim()}`) as `0x${string}`;
+    const { account, endpoint } = await registerWitness({ version: 1, rpcUrl: '', chainId: 0, account: '0x0000000000000000000000000000000000000000', mode: 'practice-key', practiceKey: k, createdAt: '' });
+    out(`Witnessed practice is on for ${account}.`);
+    out('');
+    out('Endpoint (keep it private, it is your agent\'s key to the record). Use it as the agent\'s RPC address:');
+    out(`  ${endpoint}`);
+    out('Public record:');
+    out(`  ${witnessBase()}/a/${account}`);
+    out('');
+    out('The agent signs as usual; Stuntman simulates every transaction it sends there and broadcasts nothing.');
+    out('Practice money for this agent: the endpoint accepts stuntman_fund, or use the GAME worker\'s add_practice_money.');
+    return;
+  }
   const cfg = requireConfig();
   if (args[0] === 'off') {
     delete cfg.witness;
@@ -409,7 +445,7 @@ async function main(): Promise<void> {
     case 'connect':
       return out(connectLines(args[0] ?? 'all'));
     case 'witness':
-      return cmdWitness(args);
+      return cmdWitness(args, flags);
     default:
       throw new Error(`Unknown command "${cmd}". Run "stuntman help".`);
   }
