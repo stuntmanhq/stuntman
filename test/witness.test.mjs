@@ -7,7 +7,7 @@ import http from 'node:http';
 import { createPublicClient, createWalletClient, http as viemHttp, parseEther, parseAbi, recoverMessageAddress } from 'viem';
 import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -53,6 +53,7 @@ describe('witnessed practice', () => {
       launch: { ...LAUNCH, token: null, credits: null, freeTakes: 2, fallbackTakePriceTokens: '2' },
       baseUrl: 'https://stuntman.test',
       priceUsd: async () => null,
+      fetcher: async () => new Response(JSON.stringify({ agents: [] })),
     };
     server = http.createServer((req, res) => {
       const chunks = [];
@@ -82,6 +83,27 @@ describe('witnessed practice', () => {
     agent = createWalletClient({ account: privateKeyToAccount(agentKey), chain, transport: viemHttp(local) });
   });
 
+  it("reads an agent's Priors credit record in Priors' own terms", async () => {
+    assert.deepEqual(W.readPriors({ agents: [{ agentId: 12, matchedAs: ['owner'], record: { loansRepaid: 3, defaulted: false }, name: 'x' }] }), {
+      agents: [{ agentId: 12, page: 'https://priors.trade/agent?id=12', how: 'owner', loansRepaid: 3, defaulted: false }],
+      more: 0,
+    });
+    assert.deepEqual(W.readPriors({ agents: [] }), { none: true });
+    assert.equal(W.readPriors({ nope: 1 }), null);
+    assert.equal(W.readPriors({ agents: [{ agentId: 1, matchedAs: ['stranger'] }] }), null);
+    let calls = 0;
+    const fetcher = async () => {
+      calls++;
+      return new Response(JSON.stringify({ agents: [{ agentId: 7, matchedAs: ['declared wallet'], record: { loansRepaid: 1, defaulted: true } }] }));
+    };
+    const r = await W.priorsRecord(env, '0x00000000000000000000000000000000000000A1', fetcher);
+    assert.equal(r.agents[0].defaulted, true);
+    await W.priorsRecord(env, '0x00000000000000000000000000000000000000A1', fetcher);
+    assert.equal(calls, 1, 'cached');
+    const failed = await W.priorsRecord(env, '0x00000000000000000000000000000000000000B2', async () => new Response('down', { status: 503 }));
+    assert.equal(failed, null);
+  });
+
   it('refuses unknown endpoints', async () => {
     const out = await W.witnessRpc(env, 'f'.repeat(48), { jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] });
     assert.equal(out.error.code, -32001);
@@ -93,6 +115,7 @@ describe('witnessed practice', () => {
     assert.equal(receipt.status, 'success');
     const record = await W.agentRecord(env, privateKeyToAccount(agentKey).address);
     assert.equal(record.counts.filled, 1);
+    assert.deepEqual(record.priors, { none: true });
     const [t] = record.takes;
     assert.equal(t.take.txHash, hash);
     assert.equal(t.charge, '0');
@@ -175,7 +198,7 @@ describe('witness mode in the CLI and MCP tools', () => {
   before(async () => {
     anvil = await startAnvil();
     fx = await deployFixtures(anvil.url);
-    env = { kv: memoryKV(), witnessKey: generatePrivateKey(), rpcUrl: anvil.url, chainId: chain.id, launch: { ...LAUNCH, token: null, credits: null }, baseUrl: '', priceUsd: async () => null };
+    env = { kv: memoryKV(), witnessKey: generatePrivateKey(), rpcUrl: anvil.url, chainId: chain.id, launch: { ...LAUNCH, token: null, credits: null }, baseUrl: '', priceUsd: async () => null, fetcher: async () => new Response('{}') };
     server = http.createServer((req, res) => {
       const chunks = [];
       req.on('data', (c) => chunks.push(c));
@@ -246,6 +269,12 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, new RegExp(privateKeyToAccount(key).address));
     assert.ok(!r.stdout.includes(key.slice(2)), 'the key must never be printed');
+    const keyFile = join(home, 'agent.key');
+    const fileKey = generatePrivateKey();
+    writeFileSync(keyFile, fileKey + '\n', { mode: 0o600 });
+    const fromFile = await run(['witness', '--key-file', keyFile]);
+    assert.equal(fromFile.code, 0, fromFile.stderr);
+    assert.match(fromFile.stdout, new RegExp(privateKeyToAccount(fileKey).address));
     const missing = await run(['witness', '--key-env', 'NOT_SET_ANYWHERE']);
     assert.notEqual(missing.code, 0);
   });

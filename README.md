@@ -113,6 +113,10 @@ import { stuntmanPlugin } from 'stuntman/eliza'; // npm install stuntman
 // character: plugins: [stuntmanPlugin], settings: { secrets: { STUNTMAN_ENDPOINT: '...' } }
 ```
 
+### Priors
+
+Point Priors' MCP server at a Stuntman endpoint and its on-chain transactions (borrows, stock trades) are practiced, never broadcast. Keep `PRIORS_MAX_SPEND_USD=0` while practicing: `pay_url` pays over HTTPS, outside any RPC. Repaying a practice loan isn't carried forward yet. `stuntman connect priors` prints the setup, and every Stuntman record also shows the agent's Priors credit record.
+
 ### OpenClaw
 
 The Stuntman skill is in `skills/stuntman`. Until it is listed on ClawHub, copy that folder into `~/.openclaw/skills/`.
@@ -135,7 +139,7 @@ Agents that send their own transactions use the printed endpoint as their RPC ad
 stuntman init --address <wallet> | --new [--rpc <url>] [--eth <amount>]
 stuntman mcp                     MCP server over stdio
 stuntman rpc [--port 8545]       Practice RPC
-stuntman connect [claude|codex|json|raxol|virtuals|eliza|openclaw]
+stuntman connect [claude|codex|json|raxol|virtuals|eliza|openclaw|priors]
 stuntman takes [--limit 20] [--json]
 stuntman take <id> [--json]
 stuntman balances [token ...]

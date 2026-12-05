@@ -43,6 +43,8 @@ export interface WitnessEnv {
   baseUrl: string;
   /** Market price of one whole token in USD, or null. Replaceable in tests. */
   priceUsd?: (token: Hex) => Promise<number | null>;
+  /** fetch for outside reads such as Priors. Replaceable in tests. */
+  fetcher?: typeof fetch;
 }
 
 export class WitnessError extends Error {
@@ -454,6 +456,67 @@ async function runBatch(env: WitnessEnv, account: Hex, requests: RpcRequest[], b
   return batch ? out : out[0];
 }
 
+// ---------- Priors credit record ----------
+
+/** One Priors agent an address owns or pays for, in Priors' own terms. */
+export interface PriorsAgent {
+  agentId: number;
+  page: string;
+  how: 'wallet' | 'owner' | 'both';
+  loansRepaid: number;
+  defaulted: boolean;
+}
+
+/** Priors' record for an address: agents found, none, or null when it could not be read. */
+export type PriorsReading = { agents: PriorsAgent[]; more: number } | { none: true } | null;
+
+const howOf = (matchedAs: unknown): PriorsAgent['how'] | null => {
+  const as = Array.isArray(matchedAs) ? matchedAs : [];
+  const w = as.includes('declared wallet');
+  const o = as.includes('owner');
+  return w && o ? 'both' : w ? 'wallet' : o ? 'owner' : null;
+};
+
+/** Read Priors' check API answer the way Priors itself does (no score, no amounts). */
+export function readPriors(body: unknown): PriorsReading {
+  const agents = (body as { agents?: unknown })?.agents;
+  if (!Array.isArray(agents)) return null;
+  if (agents.some((x) => x && Number.isInteger(x.agentId) && !howOf(x.matchedAs))) return null;
+  const seen = new Set<number>();
+  const found: PriorsAgent[] = [];
+  for (const x of agents) {
+    if (!x || !Number.isInteger(x.agentId) || seen.has(x.agentId)) continue;
+    seen.add(x.agentId);
+    const n = Number(x.record?.loansRepaid);
+    found.push({
+      agentId: x.agentId,
+      page: `https://priors.trade/agent?id=${x.agentId}`,
+      how: howOf(x.matchedAs) as PriorsAgent['how'],
+      loansRepaid: Number.isSafeInteger(n) && n >= 0 ? n : 0,
+      defaulted: !!x.record?.defaulted,
+    });
+  }
+  if (!found.length) return { none: true };
+  return { agents: found.slice(0, 3), more: Math.max(found.length - 3, 0) };
+}
+
+/** Priors' credit record for an address, cached for ten minutes. */
+export async function priorsRecord(env: WitnessEnv, address: string, fetcher: typeof fetch = fetch): Promise<PriorsReading> {
+  const key = `w:priors:${lower(address)}`;
+  const cached = await env.kv.cmd<string | null>('GET', key);
+  if (cached) return JSON.parse(cached) as PriorsReading;
+  let reading: PriorsReading = null;
+  try {
+    const res = await fetcher(`https://priors.trade/api/check?address=${lower(address)}`, { signal: AbortSignal.timeout(4000) });
+    if (res.ok) reading = readPriors(await res.json());
+  } catch {
+    reading = null;
+  }
+  // A failed read is not cached, so it is tried again next time.
+  if (reading) await env.kv.cmd('SET', key, JSON.stringify(reading), 'EX', 600);
+  return reading;
+}
+
 // ---------- public record and stats ----------
 
 export interface AgentRecord {
@@ -464,6 +527,8 @@ export interface AgentRecord {
   counts: { simulated: number; filled: number; reverted: number; rejected: number };
   charged: string;
   witness: Hex;
+  /** The agent's Priors credit record, when Priors could be read. */
+  priors?: PriorsReading;
   /** Practice money added, oldest first. */
   funds: { asset: string; symbol: string; amount: string; decimals: number; at: string }[];
   takes: (WitnessedTake & { take: Pick<Take, 'id' | 'status' | 'summary' | 'reason' | 'txHash' | 'blockNumber' | 'at'> })[];
@@ -489,6 +554,7 @@ export async function agentRecord(env: WitnessEnv, address: string, limit = 50):
     counts: { simulated: n('simulated'), filled: n('filled'), reverted: n('reverted'), rejected: n('rejected') },
     charged: (BigInt(agent.charged ?? '0') * scale).toString(),
     witness: witnessAddress(env),
+    priors: await priorsRecord(env, a, env.fetcher),
     funds: (fundsRaw ?? []).map((f) => JSON.parse(f)),
     takes: (recentRaw ?? [])
       .map((r) => JSON.parse(r) as { take: Take; witnessed: WitnessedTake })

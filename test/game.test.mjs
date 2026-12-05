@@ -19,7 +19,7 @@ describe('Virtuals GAME worker', () => {
   before(async () => {
     anvil = await startAnvil();
     fx = await deployFixtures(anvil.url);
-    env = { kv: memoryKV(), witnessKey: generatePrivateKey(), rpcUrl: anvil.url, chainId: chain.id, launch: { ...LAUNCH, token: null, credits: null }, baseUrl: '', priceUsd: async () => null };
+    env = { kv: memoryKV(), witnessKey: generatePrivateKey(), rpcUrl: anvil.url, chainId: chain.id, launch: { ...LAUNCH, token: null, credits: null }, baseUrl: '', priceUsd: async () => null, fetcher: async () => new Response('{}') };
     server = http.createServer((req, res) => {
       const chunks = [];
       req.on('data', (c) => chunks.push(c));

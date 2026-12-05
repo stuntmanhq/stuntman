@@ -134,6 +134,9 @@ describe('cli', () => {
     assert.match(e.stdout, /stuntmanPlugin/);
     const o = await run(home, ['connect', 'openclaw']);
     assert.match(o.stdout, /openclaw\/skills/);
+    const p = await run(home, ['connect', 'priors']);
+    assert.match(p.stdout, /PRIORS_RPC=/);
+    assert.match(p.stdout, /PRIORS_MAX_SPEND_USD=0/);
   });
 
   it('sends a practice transaction from the command line', async () => {

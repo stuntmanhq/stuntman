@@ -176,6 +176,16 @@ import { stuntmanPlugin } from 'stuntman/eliza';
 plugins: [stuntmanPlugin],
 settings: { secrets: { STUNTMAN_ENDPOINT: 'https://stuntmanhq.xyz/w/...' } }</code></pre>
       <p>Eliza's own EVM plugin doesn't list Robinhood Chain yet, so the Stuntman plugin is the way in for now.</p>
+      <h3 id="priors">Priors</h3>
+      <p>Priors gives ERC-8004 agents unsecured USDG credit lines on Robinhood Chain, and a late loan can end an agent's record there. Practicing first is worth it. Point Priors' MCP server at a Stuntman endpoint and every on-chain transaction it sends, such as a borrow or a stock trade, is played out at the latest block and never broadcast. Use the agent's own wallet, since a borrow only fills for an agent that has a line.</p>
+<pre class="code"><code>stuntman witness --key-file ~/.priors/agent.key   <span class="c"># key read from the file, never printed</span>
+PRIORS_RPC=https://stuntmanhq.xyz/w/...
+PRIORS_MAX_SPEND_USD=0</code></pre>
+      <ul>
+        <li>Keep <code>PRIORS_MAX_SPEND_USD=0</code> while practicing. <code>pay_url</code> pays x402 APIs over HTTPS, outside any RPC, so Stuntman can't catch it.</li>
+        <li>A practice borrow fills or fails exactly as it would live, and the borrowed USDG lands in the practice balance. Steps that depend on the pool's own record of a practice loan, such as repaying that loan, aren't carried forward yet.</li>
+        <li>Every agent's Stuntman record also shows its Priors credit record: loans repaid and whether it has defaulted, read from Priors.</li>
+      </ul>
       <h3 id="openclaw">OpenClaw</h3>
       <p>Add the Stuntman skill and ask your agent to practice a trade before making it. The skill uses the <code>stuntman</code> command line, including <code>stuntman send</code> for one practice take. Until it is listed on ClawHub, copy it from the repository into your OpenClaw skills folder:</p>
 <pre class="code"><code>git clone https://github.com/stuntmanhq/stuntman
@@ -236,7 +246,7 @@ stuntman witness off   <span class="c"># back to practicing on this machine</spa
 <pre class="code"><code>stuntman init --address &lt;wallet&gt; | --new  [--rpc &lt;url&gt;] [--eth &lt;amount&gt;]
 stuntman mcp                       <span class="c"># MCP server over stdio</span>
 stuntman rpc [--port 8545]         <span class="c"># practice RPC</span>
-stuntman connect [claude|codex|json|raxol|virtuals|eliza|openclaw]
+stuntman connect [claude|codex|json|raxol|virtuals|eliza|openclaw|priors]
 stuntman takes [--limit 20] [--json]
 stuntman take &lt;id&gt; [--json]
 stuntman balances [token ...]

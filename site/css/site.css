@@ -1566,3 +1566,7 @@ pre.code.small {
     width: 100%;
   }
 }
+
+.priors-line {
+  display: block;
+}

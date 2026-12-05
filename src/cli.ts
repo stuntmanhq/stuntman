@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Stuntman command line. `npx stuntman` with no arguments shows where you are.
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { parseUnits, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import {
@@ -66,7 +67,7 @@ Start
 Connect your agent
   stuntman mcp                       Practice wallet as an MCP server (stdio)
   stuntman rpc [--port 8545]         Practice RPC for agents that send their own transactions
-  stuntman connect [claude|codex|json|raxol|virtuals|eliza|openclaw]  Print the setup line for your agent
+  stuntman connect [claude|codex|json|raxol|virtuals|eliza|openclaw|priors]  Print the setup line for your agent
 
 Watch the takes
   stuntman takes [--limit 20]        Recent takes
@@ -79,6 +80,7 @@ Witnessed practice
                                      on a public record. The MCP tools switch over to it.
   stuntman witness off               Go back to practicing on this machine only
   stuntman witness --key-env VAR     Sign up an agent's own wallet (key read from env VAR)
+  stuntman witness --key-file PATH   The same, with the key read from a file
 
 Practice a transaction
   stuntman send --to <address> [--value <eth>] [--data 0x...]
@@ -124,6 +126,20 @@ function connectLines(target: string): string {
         '# In code, the Xochi config raxol_payments takes:',
         `%{base_url: "http://127.0.0.1:${DEFAULT_PORT}/xochi", auth: {:member, token}}`,
       ].join('\n');
+    case 'priors':
+      return [
+        '# Priors agents: rehearse borrows, repays and stock trades before they are real.',
+        '# 1. Sign the agent wallet up for witnessed practice (key read from the file, never printed):',
+        `${installed ? 'stuntman' : 'npx stuntman'} witness --key-file ~/.priors/agent.key`,
+        '',
+        '# 2. Run the Priors MCP server against the endpoint it prints, with payments switched off:',
+        'PRIORS_RPC=<the endpoint>',
+        'PRIORS_MAX_SPEND_USD=0',
+        '',
+        '# PRIORS_MAX_SPEND_USD=0 matters: pay_url pays x402 APIs over HTTPS, outside any RPC,',
+        '# so Stuntman cannot catch it. Every on-chain transaction the server sends is practiced.',
+        `# For local practice instead of witnessed, run "${installed ? 'stuntman' : 'npx stuntman'} rpc" and use http://127.0.0.1:8545.`,
+      ].join('\n');
     case 'eliza':
       return [
         '# ElizaOS agents: add the Stuntman plugin and give it an endpoint.',
@@ -167,7 +183,7 @@ function connectLines(target: string): string {
         '',
         `Agents that send their own transactions: run "${rpc}" and use http://127.0.0.1:${DEFAULT_PORT} as the RPC address.`,
         `Raxol agents: run "${rpc}", then "${installed ? 'stuntman' : 'npx stuntman'} connect raxol" for the two settings.`,
-        `Virtuals GAME agents: "${installed ? 'stuntman' : 'npx stuntman'} connect virtuals". ElizaOS: "connect eliza". OpenClaw: "connect openclaw".`,
+        `Virtuals GAME agents: "${installed ? 'stuntman' : 'npx stuntman'} connect virtuals". ElizaOS: "connect eliza". OpenClaw: "connect openclaw". Priors: "connect priors".`,
       ].join('\n');
   }
 }
@@ -381,10 +397,21 @@ async function cmdWitness(args: string[], flags: Flags): Promise<void> {
   // An agent's own wallet (for example a Virtuals agent's WALLET_PRIVATE_KEY):
   // register it without touching this machine's practice settings. The key is
   // read from an environment variable so it never appears in the command line.
-  if (typeof flags['key-env'] === 'string') {
-    const name = flags['key-env'];
-    const key = process.env[name];
-    if (!key || !/^(0x)?[0-9a-fA-F]{64}$/.test(key.trim())) throw new Error(`Set ${name} to the agent's private key first. It is only used to sign the sign-up message.`);
+  if (typeof flags['key-env'] === 'string' || typeof flags['key-file'] === 'string') {
+    let key: string | undefined;
+    if (typeof flags['key-file'] === 'string') {
+      const path = flags['key-file'].replace(/^~(?=$|[\\/])/, homedir());
+      try {
+        key = readFileSync(path, 'utf8');
+      } catch {
+        throw new Error(`Could not read the key file ${path}.`);
+      }
+      if (!/^(0x)?[0-9a-fA-F]{64}$/.test(key.trim())) throw new Error(`${path} does not hold a private key (64 hex characters).`);
+    } else {
+      const name = flags['key-env'] as string;
+      key = process.env[name];
+      if (!key || !/^(0x)?[0-9a-fA-F]{64}$/.test(key.trim())) throw new Error(`Set ${name} to the agent's private key first. It is only used to sign the sign-up message.`);
+    }
     const k = (key.trim().startsWith('0x') ? key.trim() : `0x${key.trim()}`) as `0x${string}`;
     const { account, endpoint } = await registerWitness({ version: 1, rpcUrl: '', chainId: 0, account: '0x0000000000000000000000000000000000000000', mode: 'practice-key', practiceKey: k, createdAt: '' });
     out(`Witnessed practice is on for ${account}.`);

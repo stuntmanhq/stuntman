@@ -74,6 +74,23 @@ async function load() {
   row('since', rec.first ? when(rec.first) : rec.since ? when(rec.since) : 'No takes yet');
   row('last', rec.last ? when(rec.last) : 'No takes yet');
   row('funds', rec.funds.length ? rec.funds.map((f) => `${formatUnits(f.amount, f.decimals)} ${f.symbol}`).join(', ') : 'None');
+  // Priors' credit record, in Priors' own terms: loans repaid and whether it defaulted, nothing more.
+  const pr = $('[data-r="priors"]');
+  if (!rec.priors) pr.textContent = 'Could not be read right now';
+  else if (rec.priors.none) pr.textContent = 'No record on Priors';
+  else {
+    pr.replaceChildren();
+    for (const ag of rec.priors.agents) {
+      const line = el('span', 'priors-line');
+      const link = el('a', '', `Agent #${ag.agentId}`);
+      link.href = ag.page;
+      link.rel = 'noopener';
+      line.append(link, `: ${ag.loansRepaid} ${ag.loansRepaid === 1 ? 'loan' : 'loans'} repaid, ${ag.defaulted ? 'has defaulted' : 'never defaulted'}`);
+      pr.append(line);
+    }
+    if (rec.priors.more) pr.append(el('span', 'priors-line', `And ${rec.priors.more} more.`));
+    pr.append(el('span', 'priors-line hint', 'A record, not a review.'));
+  }
   const w = $('[data-r="witness"]');
   const a = el('a', '', short(rec.witness));
   a.href = `${EXPLORER}/address/${rec.witness}`;
