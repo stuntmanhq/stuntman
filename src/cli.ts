@@ -25,6 +25,8 @@ import { readState, readTakes, resetPractice, statePath, takesPath, writeState }
 import { formatTake, readiness, sameRefusal } from './report.js';
 import { engineCall, startProxy } from './proxy.js';
 import { practiceActions } from './practice.js';
+import { CI_DEFAULTS, CiError, ciFlags, ciText, readCiConfig, runCi, type CiThresholds } from './ci.js';
+import type { Scorecard } from './scorecard.js';
 import { describeLimits, normalizeLimits, type Limits } from './limits.js';
 import { describeStress, normalizeStress, PRESETS as STRESS_PRESETS } from './stress.js';
 import { runMcp } from './mcp.js';
@@ -79,6 +81,9 @@ Watch the takes
   stuntman balances [token ...]      Practice balances
   stuntman status                    Account, simulation mode and go-live checklist
   stuntman scorecard [--json]        Profit and loss, worst drawdown, bad-take rate, ready or not
+  stuntman scorecard --ci [--max-bad-rate 10%] [--max-drawdown 20%] [--min-takes 25] [--min-pnl 0]
+                                     Gate a CI run: exit 0 ready, 1 not ready, 2 error.
+                                     Reads stuntman.ci.json or "stuntman" in package.json
 
 Bad days
   stuntman stress volatile | flaky | bad-feed | crash
@@ -617,7 +622,30 @@ async function cmdSwap(args: string[], flags: Flags): Promise<void> {
   if (!result.ok) process.exitCode = 1;
 }
 
+/** stuntman scorecard --ci: exit 0 ready, 1 not ready, 2 error. */
+async function cmdScorecardCi(flags: Flags): Promise<void> {
+  try {
+    const known = new Set(['ci', 'json', 'max-bad-rate', 'max-drawdown', 'min-takes', 'min-pnl']);
+    const unknown = Object.keys(flags).filter((k) => !known.has(k));
+    if (unknown.length) throw new CiError(`Unknown flag ${unknown.map((k) => `--${k}`).join(', ')}. Use --max-bad-rate, --max-drawdown, --min-takes, --min-pnl or --json.`);
+    const file = readCiConfig(process.cwd());
+    const thresholds: CiThresholds = { ...CI_DEFAULTS, ...file.values, ...ciFlags(flags) };
+    const cfg = loadConfig();
+    if (!cfg) throw new CiError('No practice record here. Run "npx stuntman init --new" first.');
+    const call = cfg.witness ? <T>(m: string, p: unknown[] = []) => remoteCall<T>(cfg.witness!, m, p) : engineCall(await createEngine(cfg));
+    const result = runCi(await call<Scorecard>('stuntman_scorecard'), thresholds);
+    out(flags.json ? JSON.stringify(result, null, 2) : ciText(result));
+    process.exitCode = result.ready ? 0 : 1;
+  } catch (e) {
+    const message = (e as Error).message;
+    if (flags.json) out(JSON.stringify({ error: message }, null, 2));
+    err(`stuntman: ${message}`);
+    process.exitCode = 2;
+  }
+}
+
 async function cmdScorecard(flags: Flags): Promise<void> {
+  if (flags.ci) return cmdScorecardCi(flags);
   const cfg = requireConfig();
   const call = cfg.witness ? <T>(m: string, p: unknown[] = []) => remoteCall<T>(cfg.witness!, m, p) : engineCall(await createEngine(cfg));
   if (flags.json) return out(JSON.stringify(await call('stuntman_scorecard'), null, 2));

@@ -61,6 +61,7 @@
         <li><a href="#raxol">Raxol agents</a></li>
         <li><a href="#swaps">Swaps and stock tokens</a></li>
         <li><a href="#scorecard">Scorecard</a></li>
+        <li><a href="#ci">Scorecard in CI</a></li>
         <li><a href="#stress">Bad days</a></li>
         <li><a href="#safety-limits">Safety limits</a></li>
         <li><a href="#frameworks">Agent frameworks</a></li>
@@ -163,6 +164,26 @@ stuntman swap 25 USDG NVDA</code></pre>
       <p>Every agent gets a scorecard: profit and loss at today's prices (gas included, practice money counted as capital), worst drawdown, how often it makes bad takes, and a plain ready or not yet.</p>
 <pre class="code"><code>stuntman scorecard</code></pre>
       <p>Ready means at least 10 takes, no failed or refused takes and no unlimited approvals in the last 10, a worst drawdown under 20% of practice money, and, when the agent has <a href="#safety-limits">safety limits</a>, no breaches in the last 10. Witnessed agents get the scorecard on their public record, a live badge for a README or post, and a copy signed by the witness that anyone can check at <code>/api/witness/scorecard?address=0x...</code>. The <a href="/leaderboard">leaderboard</a> ranks them.</p>
+
+      <h2 id="ci">Scorecard in CI</h2>
+      <p>Gate a pipeline on the agent's practice: <code>stuntman scorecard --ci</code> checks the record against thresholds, prints one line per check and exits <code>0</code> when ready, <code>1</code> when not, <code>2</code> on an error (no record, no takes yet, bad flags).</p>
+<pre class="code"><code>stuntman scorecard --ci --max-bad-rate 10% --max-drawdown 20% --min-takes 25 --min-pnl 0
+
+PASS  bad-take rate 4.0% (max 10%)
+PASS  worst drawdown 6.2% (max 20%)
+FAIL  takes 12 (min 25)
+Not ready. 1 of 3 checks failed.</code></pre>
+      <ul>
+        <li><strong>Defaults:</strong> bad-take rate at most 10%, worst drawdown at most 20% of practice money, at least 25 takes. P&amp;L in ETH is checked only when <code>--min-pnl</code> is set.</li>
+        <li><strong>Config:</strong> <code>stuntman.ci.json</code> in the project root, or a <code>"stuntman"</code> key in <code>package.json</code>, with <code>maxBadRate</code>, <code>maxDrawdown</code>, <code>minTakes</code> and <code>minPnl</code>. Flags override the file.</li>
+        <li><strong>JSON:</strong> <code>--json</code> prints <code>{ ready, checks: [{ name, value, limit, pass }], takes, badTakeRate, worstDrawdown, pnl }</code> with the same exit codes.</li>
+        <li>Output has no color or spinner, so logs stay clean.</li>
+      </ul>
+<pre class="code"><code><span class="c"># .github/workflows/practice.yml</span>
+- run: npx stuntman init --new
+- run: npx stuntman rpc &amp;        <span class="c"># the practice RPC the agent sends to</span>
+- run: node agent.js --practice   <span class="c"># with its RPC set to http://127.0.0.1:8545</span>
+- run: npx stuntman scorecard --ci --max-bad-rate 10% --min-takes 25</code></pre>
 
       <h2 id="stress">Bad days</h2>
       <p>An agent that only practices on a calm market has proven little. Stress mode makes the local practice RPC hostile on purpose:</p>
@@ -360,6 +381,7 @@ stuntman status
 stuntman witness [off]             <span class="c"># witnessed practice on Stuntman's server</span>
 stuntman swap 0.05 ETH TSLA        <span class="c"># practice a swap, quoted on Uniswap v3</span>
 stuntman scorecard                 <span class="c"># P&amp;L, drawdown, bad-take rate, ready or not</span>
+stuntman scorecard --ci            <span class="c"># gate a CI run: exit 0 ready, 1 not, 2 error</span>
 stuntman stress volatile           <span class="c"># practice on a bad day</span>
 stuntman limits set ...            <span class="c"># safety limits, exported for live trading</span>
 stuntman send --to &lt;address&gt; [--value &lt;eth&gt;] [--data 0x...]   <span class="c"># one practice take</span>

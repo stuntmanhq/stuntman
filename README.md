@@ -106,6 +106,19 @@ Tokens: `ETH`, `USDG`, a Robinhood stock ticker (`TSLA`, `NVDA`, `AAPL`, `SPY`, 
 
 `stuntman scorecard` gives profit and loss at today's prices, worst drawdown, bad-take rate and a ready or not-yet verdict. Witnessed agents get it on their public record, as a badge (`/badge/<address>.svg`) and signed by the witness (`/api/witness/scorecard?address=`). The [leaderboard](https://stuntmanhq.xyz/leaderboard) ranks them.
 
+## Scorecard in CI
+
+`stuntman scorecard --ci` gates a pipeline: one `PASS`/`FAIL` line per check, then exit `0` (ready), `1` (not ready) or `2` (error: no record, no takes yet, bad flags).
+
+```yaml
+- run: npx stuntman init --new
+- run: npx stuntman rpc &          # the practice RPC the agent sends to
+- run: node agent.js --practice    # with its RPC set to http://127.0.0.1:8545
+- run: npx stuntman scorecard --ci --max-bad-rate 10% --min-takes 25
+```
+
+Defaults: bad-take rate at most 10%, worst drawdown at most 20%, at least 25 takes; `--min-pnl <ETH>` is off unless set. Thresholds can also live in `stuntman.ci.json` or a `"stuntman"` key in `package.json` (`maxBadRate`, `maxDrawdown`, `minTakes`, `minPnl`); flags override them. `--json` prints `{ ready, checks, takes, badTakeRate, worstDrawdown, pnl }`.
+
 ## Bad days
 
 `stuntman stress volatile` (or `flaky`, `bad-feed`, `crash`, or `stress set --slippage 3 --feed 2 --fail 10 --latency 1500 --gas 3`) makes the local practice RPC hostile: a real front-running swap ahead of ETH-paid swaps, quotes and price feeds that read too high, dropped requests, slow answers and gas spikes. `stuntman stress off` ends it.

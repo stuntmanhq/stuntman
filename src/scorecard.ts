@@ -45,6 +45,10 @@ export interface Scorecard {
   /** Share of takes that failed or were refused, 0 to 1. */
   badRate: number;
   pnlUsd: number | null;
+  /** P&L in ETH at today's ETH price, when ETH is priced. */
+  pnlEth: number | null;
+  /** USD per ETH used for the marks, when known. */
+  ethUsd: number | null;
   capitalUsd: number | null;
   maxDrawdownUsd: number | null;
   /** Drawdown as a share of capital, when capital is known. */
@@ -133,6 +137,8 @@ export function scoreTakes(takes: ScoredTake[], prices: Map<string, number>, cap
     refused,
     badRate: takes.length ? (failed + refused) / takes.length : 0,
     pnlUsd: anyPrice ? round(pnl) : null,
+    pnlEth: anyPrice && prices.get('eth') ? Math.round((pnl / prices.get('eth')!) * 1e8) / 1e8 : null,
+    ethUsd: prices.get('eth') ?? null,
     capitalUsd: capitalUsd === null ? null : round(capitalUsd),
     maxDrawdownUsd: anyPrice ? round(maxDd) : null,
     maxDrawdownShare: share === null ? null : Math.round(share * 1000) / 1000,
