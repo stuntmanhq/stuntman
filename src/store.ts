@@ -2,9 +2,10 @@
 // The RPC proxy and the MCP server can run at the same time, so every write goes
 // through a small cross-process lock and an atomic rename.
 
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { hostname } from 'node:os';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, statSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, statSync, appendFileSync, utimesSync } from 'node:fs';
 import { ensureHome } from './config.js';
 
 export type Hex = `0x${string}`;
@@ -197,6 +198,67 @@ export function withMemoryStore<T>(store: MemoryStore, fn: () => Promise<T>): Pr
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
+/** A lock not refreshed for this long is stale: its holder refreshes it every 5s while it works. */
+const LOCK_STALE_MS = 15_000;
+const LOCK_WAIT_MS = 30_000;
+
+interface LockOwner {
+  pid: number;
+  host: string;
+  at: string;
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: the process exists but belongs to someone else.
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Why a lock folder is stale, or null while its holder is still at work. */
+function staleReason(path: string): { ino: number; why: string } | null {
+  let st;
+  try {
+    st = statSync(path);
+  } catch {
+    return null;
+  }
+  try {
+    const owner = JSON.parse(readFileSync(join(path, 'owner.json'), 'utf8')) as LockOwner;
+    if (owner.host === hostname() && owner.pid !== process.pid && !alive(owner.pid)) return { ino: st.ino, why: `process ${owner.pid} is gone` };
+  } catch {
+    /* no owner yet (just created, or an older Stuntman): go by age */
+  }
+  if (Date.now() - st.mtimeMs > LOCK_STALE_MS) return { ino: st.ino, why: 'not refreshed in 15s' };
+  return null;
+}
+
+/** Removes a stale lock, unless another process replaced it in the meantime. */
+function clearStale(path: string, ino: number): void {
+  const aside = `${path}.stale-${process.pid}-${Date.now()}`;
+  try {
+    renameSync(path, aside);
+  } catch {
+    return;
+  }
+  try {
+    if (statSync(aside).ino !== ino) {
+      // We moved a fresh lock another process just took: put it back.
+      try {
+        renameSync(aside, path);
+        return;
+      } catch {
+        /* the path was taken again; the moved lock is gone either way */
+      }
+    }
+  } finally {
+    rmSync(aside, { recursive: true, force: true });
+  }
+}
+
 /** Run fn while holding the cross-process lock. */
 export async function withLock<T>(fn: () => Promise<T>): Promise<T> {
   // The hosted witness locks each agent in its database instead.
@@ -208,24 +270,38 @@ export async function withLock<T>(fn: () => Promise<T>): Promise<T> {
       mkdirSync(path);
       break;
     } catch {
-      // A lock older than 60s belongs to a process that died mid-write.
-      try {
-        if (Date.now() - statSync(path).mtimeMs > 60_000) {
-          rmSync(path, { recursive: true, force: true });
-          continue;
-        }
-      } catch {
+      const stale = staleReason(path);
+      if (stale) {
+        clearStale(path, stale.ino);
         continue;
       }
-      if (Date.now() - started > 30_000) {
-        throw new Error(`Timed out waiting for the practice state lock at ${path}. If no other Stuntman process is running, delete that folder.`);
+      if (Date.now() - started > (Number(process.env.STUNTMAN_LOCK_WAIT_MS) || LOCK_WAIT_MS)) {
+        throw new Error(
+          `Timed out waiting for the practice state lock. Another Stuntman command is still running. If none is, delete only the folder ${path} (not the rest of ${dirname(path)}, which holds your practice key and takes).`,
+        );
       }
       await sleep(25);
     }
   }
   try {
+    writeFileSync(join(path, 'owner.json'), JSON.stringify({ pid: process.pid, host: hostname(), at: new Date().toISOString() } satisfies LockOwner));
+  } catch {
+    /* the lock still works by age */
+  }
+  // Long takes (a stress front-run search, a slow node) keep the lock fresh.
+  const beat = setInterval(() => {
+    try {
+      const now = new Date();
+      utimesSync(path, now, now);
+    } catch {
+      /* gone already */
+    }
+  }, 5_000);
+  beat.unref();
+  try {
     return await fn();
   } finally {
+    clearInterval(beat);
     rmSync(path, { recursive: true, force: true });
   }
 }
