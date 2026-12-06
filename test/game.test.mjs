@@ -49,7 +49,7 @@ describe('Virtuals GAME worker', () => {
     assert.equal(worker.id, 'stuntman_practice');
     assert.deepEqual(
       worker.functions.map((f) => f.name),
-      ['practice_status', 'practice_balances', 'send_practice_transaction', 'list_practice_takes', 'add_practice_money'],
+      ['practice_status', 'practice_balances', 'send_practice_transaction', 'practice_swap', 'practice_scorecard', 'list_practice_takes', 'add_practice_money'],
     );
   });
 

@@ -5,12 +5,14 @@ import { parseUnits } from 'viem';
 import { formatTake } from './report.js';
 import { remoteCall, RemoteError } from './remote.js';
 import type { Take } from './store.js';
+import { planSwap, type Call } from './swap.js';
+import { scorecardText, type Scorecard } from './scorecard.js';
 
 export const isAddress = (s: unknown): s is string => typeof s === 'string' && /^0x[0-9a-fA-F]{40}$/.test(s);
 
 /** The practice functions as plain async functions, independent of the GAME SDK. */
-export function practiceActions(endpoint: string) {
-  const call = <T>(method: string, params: unknown[] = []) => remoteCall<T>(endpoint, method, params);
+export function practiceActions(endpoint: string, via?: Call) {
+  const call = <T>(method: string, params: unknown[] = []) => (via ? via<T>(method, params) : remoteCall<T>(endpoint, method, params));
   let account: string | null = null;
   const who = async () => (account ??= (await call<{ account: string }>('stuntman_status')).account);
 
@@ -58,6 +60,33 @@ export function practiceActions(endpoint: string) {
       }
     },
 
+    /** Quotes on Uniswap v3, then sends an exact approval when needed and the swap, all in practice. */
+    async swap(from: string | undefined, to: string | undefined, amount: string | undefined, slippagePct?: number): Promise<{ ok: boolean; text: string }> {
+      if (!from || !to || !amount) return { ok: false, text: 'Give the token to sell, the token to buy and the amount to sell, for example ETH, TSLA and 0.05.' };
+      const account = await who();
+      const rpc: Call = (method, params) => call(method, params ?? []);
+      let plan;
+      try {
+        plan = await planSwap(rpc, account, { from, to, amount, slippagePct });
+      } catch (err) {
+        return { ok: false, text: (err as Error).message };
+      }
+      const lines = [plan.describe];
+      for (const tx of plan.txs) {
+        const out = await this.send(tx.to, tx.data, tx.value.toString());
+        lines.push('', out.text);
+        if (!out.ok) return { ok: false, text: lines.join('\n') };
+      }
+      return { ok: true, text: lines.join('\n') };
+    },
+
+    async scorecard(): Promise<string> {
+      const s = await call<Scorecard>('stuntman_scorecard');
+      const witnessed = /\/w\/[0-9a-f]{48}$/.test(endpoint);
+      const link = witnessed ? `\nShareable record: ${new URL(endpoint).origin}/a/${await who()}` : '';
+      return `${scorecardText(s)}${link}`;
+    },
+
     async takes(limit = 10): Promise<string> {
       const takes = await call<Take[]>('stuntman_takes', [Math.max(1, Math.min(50, limit))]);
       return takes.length ? takes.map((t) => formatTake(t)).join('\n\n') : 'No takes yet.';
@@ -92,7 +121,10 @@ export function practiceActions(endpoint: string) {
 export interface ZodLike {
   object: (shape: Record<string, unknown>) => unknown;
   string: () => { describe: (d: string) => unknown; optional: () => { describe: (d: string) => unknown } };
-  number: () => { int: () => { min: (n: number) => { max: (n: number) => { optional: () => { describe: (d: string) => unknown } } } } };
+  number: () => {
+    int: () => { min: (n: number) => { max: (n: number) => { optional: () => { describe: (d: string) => unknown } } } };
+    min: (n: number) => { max: (n: number) => { optional: () => { describe: (d: string) => unknown } } };
+  };
 }
 
 export interface PracticeTool {
@@ -132,6 +164,12 @@ export function practiceTools(endpoint: string, z: ZodLike): PracticeTool[] {
       run: safe(() => a.balances()),
     },
     {
+      name: 'stuntman_practice_scorecard',
+      description: "The agent's scorecard: profit and loss at today's prices, worst drawdown, bad-take rate and a ready-to-go-live verdict with the checks behind it.",
+      schema: z.object({}),
+      run: safe(() => a.scorecard()),
+    },
+    {
       name: 'stuntman_practice_takes',
       description: 'Recent practice takes, newest first, with results and the reason for any failure.',
       schema: z.object({ limit: z.number().int().min(1).max(50).optional().describe('How many takes, up to 50. Default 10.') }),
@@ -146,6 +184,18 @@ export function practiceTools(endpoint: string, z: ZodLike): PracticeTool[] {
         value: z.string().optional().describe('ETH to send, in wei as a whole number.'),
       }),
       run: safe((args) => a.send(str(args.to), str(args.data), str(args.value))),
+    },
+    {
+      name: 'stuntman_practice_swap',
+      description:
+        'Practice a token swap on Robinhood Chain: quoted on Uniswap v3, routed through the best pool, approved for the exact amount and played out at the latest block with practice money. Never broadcast. Tokens: ETH, USDG, a Robinhood stock ticker such as TSLA or NVDA, or a token address.',
+      schema: z.object({
+        from: z.string().describe('Token to sell: ETH, USDG, a stock ticker such as TSLA, or an address'),
+        to: z.string().describe('Token to buy: ETH, USDG, a stock ticker such as TSLA, or an address'),
+        amount: z.string().describe('Amount of the token to sell, in whole units, for example 0.05'),
+        slippage: z.number().min(0).max(50).optional().describe('Worst price accepted, percent below the quote. Default 0.5.'),
+      } as Record<string, unknown>),
+      run: safe((args) => a.swap(str(args.from), str(args.to), str(args.amount), args.slippage === undefined || args.slippage === null ? undefined : Number(args.slippage))),
     },
     {
       name: 'stuntman_add_practice_money',

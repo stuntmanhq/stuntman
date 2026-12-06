@@ -84,6 +84,24 @@ export async function stuntmanWorker(options: StuntmanWorkerOptions = {}): Promi
       executable: safe((a) => actions.send(a.to, a.data, a.value)),
     }),
     new game.GameFunction({
+      name: 'practice_swap',
+      description:
+        'Practice a token swap on Robinhood Chain: quoted on Uniswap v3, routed through the best pool, approved for the exact amount and played out at the latest block with practice money. Never broadcast. Tokens: ETH, USDG, a Robinhood stock ticker such as TSLA, or an address.',
+      args: [
+        { name: 'from', description: 'Token to sell: ETH, USDG, a stock ticker or an address' },
+        { name: 'to', description: 'Token to buy: ETH, USDG, a stock ticker or an address' },
+        { name: 'amount', description: 'Amount of the token to sell, in whole units, for example 0.05' },
+        { name: 'slippage', description: 'Worst price accepted, percent below the quote. Default 0.5', optional: true },
+      ],
+      executable: safe((a) => actions.swap(a.from, a.to, a.amount, a.slippage ? Number(a.slippage) : undefined)),
+    }),
+    new game.GameFunction({
+      name: 'practice_scorecard',
+      description: "The agent's scorecard: profit and loss at today's prices, worst drawdown, bad-take rate and whether it is ready to go live.",
+      args: [],
+      executable: safe(() => actions.scorecard()),
+    }),
+    new game.GameFunction({
       name: 'list_practice_takes',
       description: 'Recent practice takes, newest first, with results and reasons for failures.',
       args: [{ name: 'limit', description: 'How many takes, up to 50. Default 10.', optional: true }],

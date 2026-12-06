@@ -30,6 +30,10 @@ export interface StuntmanConfig {
   mode: AccountMode;
   /** Only set in practice-key mode. Never holds real funds. */
   practiceKey?: `0x${string}`;
+  /** Safety limits rehearsed in practice and exported for live trading. */
+  limits?: import('./limits.js').Limits;
+  /** Bad-day settings for the local practice RPC. */
+  stress?: import('./stress.js').Stress;
   /** Private witness endpoint. When set, takes are witnessed on Stuntman's server. */
   witness?: string;
   createdAt: string;

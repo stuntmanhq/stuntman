@@ -60,9 +60,9 @@ describe('OpenAI Agents SDK', () => {
 
   const chainNonce = async () => (await (await fetch(anvil.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getTransactionCount', params: [account, 'latest'] }) })).json()).result;
 
-  it('gives the agent the five practice tools with strict schemas', async () => {
+  it('gives the agent the practice tools with strict schemas', async () => {
     const tools = await stuntmanTools({ endpoint });
-    assert.deepEqual(tools.map((t) => t.name), ['stuntman_practice_status', 'stuntman_practice_balances', 'stuntman_practice_takes', 'stuntman_send_practice_transaction', 'stuntman_add_practice_money']);
+    assert.deepEqual(tools.map((t) => t.name), ['stuntman_practice_status', 'stuntman_practice_balances', 'stuntman_practice_scorecard', 'stuntman_practice_takes', 'stuntman_send_practice_transaction', 'stuntman_practice_swap', 'stuntman_add_practice_money']);
     for (const t of tools) assert.equal(t.parameters.additionalProperties, false);
     assert.match(PRACTICE_INSTRUCTIONS, /never broadcast/);
   });

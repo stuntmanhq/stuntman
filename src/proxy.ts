@@ -9,12 +9,17 @@ import { keccak256, numberToHex, parseTransaction, recoverTransactionAddress, se
 import { RpcError } from './rpc.js';
 import { lower, checksum, fmt } from './chain.js';
 import { buildOverrides, mergeOverrides } from './overlay.js';
-import { readState, readTakes, findTakeByHash, type Take } from './store.js';
+import { inMemory, readState, readTakes, findTakeByHash, type Take } from './store.js';
 import { runTake, balances, TakeRejected, type Engine, type TxRequest } from './engine.js';
 import { describeCapabilities } from './caps.js';
 import { handleXochi } from './xochi.js';
 import { handleAttesta, localAttestaContext } from './attesta.js';
 import { renderLocalTakes } from './record-page.js';
+import { RemoteError } from './remote.js';
+import { asScored, priceTokens, scoreTakes } from './scorecard.js';
+import { normalizeLimits } from './limits.js';
+import { skewPriceRead } from './stress.js';
+import { loadConfig, saveConfig } from './config.js';
 
 type JsonRpcRequest = { jsonrpc?: string; id?: unknown; method?: unknown; params?: unknown };
 type JsonRpcResponse = { jsonrpc: '2.0'; id: unknown; result?: unknown; error?: { code: number; message: string; data?: unknown } };
@@ -281,14 +286,20 @@ export async function handle(engine: Engine, req: JsonRpcRequest, opts: ProxyOpt
         break;
       }
       case 'eth_call': {
+        const skew = inMemory() ? 0 : ((loadConfig()?.stress ?? cfg.stress)?.feedSkewPct ?? 0);
+        const target = (params[0] as { to?: string; data?: string; input?: string } | undefined) ?? {};
+        let result: string | undefined;
         if (isLatest(params[1] ?? 'latest')) {
           const practice = buildOverrides(readState(cfg.chainId, cfg.account));
           if (Object.keys(practice).length) {
             const merged = mergeOverrides(practice, params[2]);
-            return ok(id, await rpc.request('eth_call', [params[0], params[1] ?? 'latest', merged]));
+            result = await rpc.request<string>('eth_call', [params[0], params[1] ?? 'latest', merged]);
           }
         }
-        break;
+        if (result === undefined && !skew) break;
+        result ??= await rpc.request<string>('eth_call', params);
+        // Stress: price quotes and feeds read too high, like a bad oracle.
+        return ok(id, skew ? skewPriceRead(target.to, target.data ?? target.input, result, skew) : result);
       }
       case 'eth_estimateGas': {
         if (isLatest(params[1] ?? 'latest')) {
@@ -317,6 +328,29 @@ export async function handle(engine: Engine, req: JsonRpcRequest, opts: ProxyOpt
           simulation: describeCapabilities(engine.caps),
           takes: state.takeCount,
         });
+      }
+      case 'stuntman_limits':
+        return ok(id, (inMemory() ? cfg.limits : (loadConfig()?.limits ?? cfg.limits)) ?? null);
+      case 'stuntman_set_limits': {
+        if (inMemory()) return fail(id, -32601, 'stuntman_set_limits is handled by the witness.');
+        try {
+          const limits = normalizeLimits(params[0]);
+          const saved = loadConfig() ?? cfg;
+          saved.limits = limits;
+          saveConfig(saved);
+          cfg.limits = limits;
+          return ok(id, limits);
+        } catch (err) {
+          return fail(id, -32602, (err as Error).message);
+        }
+      }
+      case 'stuntman_scorecard': {
+        const takes = readTakes();
+        const state = readState(cfg.chainId, cfg.account);
+        const tokens = [...takes.flatMap((t) => t.changes), ...(state.funds ?? [])];
+        // Prices come straight from the chain, never through stress settings.
+        const prices = await priceTokens(<T>(m: string, p: unknown[] = []) => engine.rpc.request<T>(m, p), tokens);
+        return ok(id, scoreTakes(takes.map(asScored), prices, state.funds ?? []));
       }
       case 'stuntman_takes': {
         const limit = Math.max(1, Math.min(500, Number(params[0] ?? 50)));
@@ -474,6 +508,23 @@ export function startProxy(engine: Engine, opts: ProxyOptions): Promise<http.Ser
         res.end(JSON.stringify(fail(null, -32700, 'parse error')));
         return;
       }
+      // Stress: slow answers and a flaky connection, for everything but Stuntman's own methods.
+      const stress = loadConfig()?.stress ?? engine.cfg.stress;
+      const items = (Array.isArray(body) ? body : [body]) as JsonRpcRequest[];
+      if (stress && items.some((r) => !String(r?.method ?? '').startsWith('stuntman_'))) {
+        if (stress.latencyMs) await new Promise((r) => setTimeout(r, Math.random() * stress.latencyMs!));
+        if (stress.failPct && Math.random() * 100 < stress.failPct) {
+          if (Math.random() < 0.5) {
+            res.writeHead(503, { 'content-type': 'text/plain' });
+            res.end('Service Unavailable (Stuntman stress test: flaky connection)');
+          } else {
+            const err = (r: JsonRpcRequest) => fail(r?.id ?? null, -32603, 'upstream request failed (Stuntman stress test: flaky connection)');
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end(JSON.stringify(Array.isArray(body) ? items.map(err) : err(items[0])));
+          }
+          return;
+        }
+      }
       let out: unknown;
       if (Array.isArray(body)) {
         // Batches run in order, so a send followed by a read sees its own effect.
@@ -494,4 +545,13 @@ export function startProxy(engine: Engine, opts: ProxyOptions): Promise<http.Ser
       resolve(server);
     });
   });
+}
+
+/** The practice RPC as an in-process call, for the CLI and MCP tools. */
+export function engineCall(engine: Engine): <T>(method: string, params?: unknown[]) => Promise<T> {
+  return async <T>(method: string, params: unknown[] = []) => {
+    const out = (await handle(engine, { jsonrpc: '2.0', id: 1, method, params } as never, { port: 0 })) as { result?: T; error?: { code: number; message: string } };
+    if (out?.error) throw new RemoteError(out.error.code, out.error.message);
+    return out.result as T;
+  };
 }

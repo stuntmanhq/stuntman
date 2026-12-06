@@ -299,9 +299,11 @@ describe('mcp server', () => {
       'list_takes',
       'practice_status',
       'reset_practice',
+      'scorecard',
       'send_transaction',
       'sign_message',
       'sign_typed_data',
+      'swap',
       'wallet_address',
     ]);
     assert.match(client.getInstructions() ?? '', /PRACTICE wallet/);

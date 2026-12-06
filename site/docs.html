@@ -59,6 +59,10 @@
         <li><a href="#start">Start</a></li>
         <li><a href="#connect">Connect an agent</a></li>
         <li><a href="#raxol">Raxol agents</a></li>
+        <li><a href="#swaps">Swaps and stock tokens</a></li>
+        <li><a href="#scorecard">Scorecard</a></li>
+        <li><a href="#stress">Bad days</a></li>
+        <li><a href="#safety-limits">Safety limits</a></li>
         <li><a href="#frameworks">Agent frameworks</a></li>
         <li><a href="#attesta">Attesta GPU rentals</a></li>
         <li><a href="#modes">Two ways to practice</a></li>
@@ -146,6 +150,49 @@ ORDER_XOCHI_URL=http://127.0.0.1:8545/xochi</code></pre>
         <li><strong>Everything else that writes is refused</strong>, such as stealth claims and relays.</li>
       </ul>
       <p>Set <code>STUNTMAN_XOCHI_URL</code> to quote from another Xochi endpoint.</p>
+
+      <h2 id="swaps">Swaps and stock tokens</h2>
+      <p>Agents can practice a trade by name. Stuntman quotes it on Uniswap v3 on Robinhood Chain, picks the best pool (directly or through WETH or USDG), approves the exact amount when a token is sold (never unlimited), and plays the swap out at the latest block with practice money.</p>
+<pre class="code"><code>stuntman swap 0.05 ETH TSLA            <span class="c"># buy a Robinhood stock token</span>
+stuntman swap 0.2 TSLA ETH --slippage 1  <span class="c"># sell it back, accept at most 1% below the quote</span>
+stuntman swap 25 USDG NVDA</code></pre>
+      <p>Tokens: <code>ETH</code>, <code>USDG</code>, a Robinhood stock ticker such as <code>TSLA</code>, <code>NVDA</code>, <code>AAPL</code> or <code>SPY</code>, or any token address. Tickers are pinned to the Robinhood stock tokens' addresses, since copycat tokens use the same symbols. The same swap is a tool in the MCP server (<code>swap</code>) and in every framework integration (<code>stuntman_practice_swap</code>, the GAME <code>practice_swap</code> function and the Eliza swap action). Borrowing is covered by the <a href="#priors">Priors</a> integration.</p>
+      <p>If a token trades somewhere other than Uniswap v3, the swap says so: send the transaction that app builds with the practice send tool, and Stuntman plays it out the same way.</p>
+
+      <h2 id="scorecard">Scorecard</h2>
+      <p>Every agent gets a scorecard: profit and loss at today's prices (gas included, practice money counted as capital), worst drawdown, how often it makes bad takes, and a plain ready or not yet.</p>
+<pre class="code"><code>stuntman scorecard</code></pre>
+      <p>Ready means at least 10 takes, no failed or refused takes and no unlimited approvals in the last 10, a worst drawdown under 20% of practice money, and, when the agent has <a href="#safety-limits">safety limits</a>, no breaches in the last 10. Witnessed agents get the scorecard on their public record, a live badge for a README or post, and a copy signed by the witness that anyone can check at <code>/api/witness/scorecard?address=0x...</code>. The <a href="/leaderboard">leaderboard</a> ranks them.</p>
+
+      <h2 id="stress">Bad days</h2>
+      <p>An agent that only practices on a calm market has proven little. Stress mode makes the local practice RPC hostile on purpose:</p>
+      <ul>
+        <li><strong>Front-running.</strong> Another trader buys ahead of each ETH-paid swap in the same block, moving the price against it. It is a real swap, simulated, sized so the agent's quote drops by the amount you set.</li>
+        <li><strong>A bad price feed.</strong> Uniswap quotes and Chainlink-style feeds read too high, so an agent that trusts them blindly sets limits it can't meet.</li>
+        <li><strong>A flaky connection.</strong> A share of RPC requests fail, half as HTTP 503 and half as errors.</li>
+        <li><strong>Slow answers and gas spikes.</strong></li>
+      </ul>
+<pre class="code"><code>stuntman stress volatile                <span class="c"># or flaky, bad-feed, crash</span>
+stuntman stress set --slippage 3 --feed 2 --fail 10 --latency 1500 --gas 3
+stuntman stress off</code></pre>
+      <p>Stress applies to the local practice RPC and MCP tools at once. Replaying a past session isn't possible yet: the public Robinhood Chain RPC keeps only recent state.</p>
+
+      <h2 id="safety-limits">Safety limits</h2>
+      <p>Set the limits the agent will run with live, and rehearse under them. In practice, a take that breaks a limit is refused and marked on the record. Live, <code>stuntman/guard</code> refuses the same transaction before it is signed.</p>
+<pre class="code"><code>stuntman limits set --max-trade-usd 100 --daily-loss-usd 50 --max-slippage 1 --tokens ETH,USDG,TSLA
+stuntman limits export &gt; stuntman-limits.json</code></pre>
+<pre class="code"><code>npm install stuntman
+
+import { guardWalletClient } from 'stuntman/guard';
+const wallet = guardWalletClient(walletClient);   <span class="c"># reads ./stuntman-limits.json or STUNTMAN_LIMITS</span>
+await wallet.sendTransaction(tx);                 <span class="c"># throws LimitError on a breach; nothing is sent</span></code></pre>
+      <ul>
+        <li><strong>Max trade</strong> and <strong>daily loss cap</strong> in USD at today's Uniswap prices. Live, the daily loss is measured from the wallet's value at the start of the UTC day.</li>
+        <li><strong>Max slippage</strong> a swap may accept, against a fresh quote.</li>
+        <li><strong>Allowed tokens and contracts.</strong> Anything else is refused.</li>
+        <li><strong>No unlimited approvals</strong>, unless you turn that off.</li>
+      </ul>
+      <p>For witnessed agents the limits are public: they show on the record next to the takes they shaped. <code>stuntman limits export --format code</code> prints the guard setup with the limits inline.</p>
 
       <h2 id="frameworks">Agent frameworks</h2>
       <p>Stuntman plugs into the frameworks most Robinhood Chain agents are built with. Each takes a Stuntman endpoint: a witness endpoint from <code>stuntman witness</code> (takes go on a public record) or a local practice RPC from <code>stuntman rpc</code>.</p>
@@ -311,6 +358,10 @@ stuntman fund ETH &lt;amount&gt;
 stuntman fund &lt;token&gt; &lt;amount&gt;
 stuntman status
 stuntman witness [off]             <span class="c"># witnessed practice on Stuntman's server</span>
+stuntman swap 0.05 ETH TSLA        <span class="c"># practice a swap, quoted on Uniswap v3</span>
+stuntman scorecard                 <span class="c"># P&amp;L, drawdown, bad-take rate, ready or not</span>
+stuntman stress volatile           <span class="c"># practice on a bad day</span>
+stuntman limits set ...            <span class="c"># safety limits, exported for live trading</span>
 stuntman send --to &lt;address&gt; [--value &lt;eth&gt;] [--data 0x...]   <span class="c"># one practice take</span>
 stuntman reset --yes
 stuntman doctor                    <span class="c"># what your RPC node supports</span></code></pre>

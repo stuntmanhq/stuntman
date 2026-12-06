@@ -47,6 +47,19 @@ export function parseSend(text: string): { to?: string; value?: string; data?: s
   return { to, value, data: longHex };
 }
 
+const TOKEN = '(ETH|USDG|WETH|\\$?[A-Za-z]{1,6}|0x[0-9a-fA-F]{40})';
+
+/** Read a swap out of plain text, for example "swap 0.05 ETH for TSLA" or "buy TSLA with 0.05 ETH". */
+export function parseSwap(text: string): { from?: string; to?: string; amount?: string; slippage?: number } {
+  const slip = text.match(/(\d+(?:\.\d+)?)\s*%\s*slippage|slippage\s*(?:of\s*)?(\d+(?:\.\d+)?)\s*%/i);
+  const slippage = slip ? Number(slip[1] ?? slip[2]) : undefined;
+  let m = text.match(new RegExp(`(?:swap|sell|trade|convert)\\s+(\\d+(?:\\.\\d+)?)\\s*${TOKEN}\\s+(?:for|to|into)\\s+${TOKEN}`, 'i'));
+  if (m) return { amount: m[1], from: m[2], to: m[3], slippage };
+  m = text.match(new RegExp(`buy\\s+${TOKEN}\\s+(?:with|for|using)\\s+(\\d+(?:\\.\\d+)?)\\s*${TOKEN}`, 'i'));
+  if (m) return { to: m[1], amount: m[2], from: m[3], slippage };
+  return {};
+}
+
 /** Read practice money out of plain text, for example "add 1 ETH" or "add 500 0x... tokens". */
 export function parseFund(text: string): { asset?: string; amount?: string } {
   const eth = text.match(/(\d+(?:\.\d+)?)\s*eth\b/i);
@@ -101,6 +114,26 @@ export function createStuntmanPlugin(options: StuntmanPluginOptions = {}) {
           return a.send(to, data, value);
         }, 'STUNTMAN_PRACTICE_TRANSACTION'),
         examples: [example('Practice sending 0.01 ETH to 0x000000000000000000000000000000000000bEEF', 'Running that as a practice take.', 'STUNTMAN_PRACTICE_TRANSACTION')],
+      },
+      {
+        name: 'STUNTMAN_PRACTICE_SWAP',
+        similes: ['PRACTICE_SWAP', 'PAPER_SWAP', 'PRACTICE_BUY', 'PRACTICE_SELL'],
+        description:
+          'Practice a token swap on Robinhood Chain: quoted on Uniswap v3, approved for the exact amount and played out at the latest block with practice money, never broadcast. Understands "swap 0.05 ETH for TSLA" and "buy NVDA with 20 USDG".',
+        validate: async (_r: Runtime, m: Message) => !!parseSwap(m?.content?.text ?? '').amount,
+        handler: run(async (a, text) => {
+          const { from, to, amount, slippage } = parseSwap(text);
+          return a.swap(from, to, amount, slippage);
+        }, 'STUNTMAN_PRACTICE_SWAP'),
+        examples: [example('Practice swapping 0.05 ETH for TSLA', 'Quoting it and running it as a practice take.', 'STUNTMAN_PRACTICE_SWAP')],
+      },
+      {
+        name: 'STUNTMAN_PRACTICE_SCORECARD',
+        similes: ['PRACTICE_SCORECARD', 'PRACTICE_PNL', 'READY_TO_GO_LIVE'],
+        description: "Show the agent's practice scorecard: profit and loss, worst drawdown, bad-take rate and whether it is ready to go live.",
+        validate: always,
+        handler: run((a) => a.scorecard(), 'STUNTMAN_PRACTICE_SCORECARD'),
+        examples: [example('How is my practice going, am I ready to go live?', 'Here is the scorecard.', 'STUNTMAN_PRACTICE_SCORECARD')],
       },
       {
         name: 'STUNTMAN_PRACTICE_BALANCES',

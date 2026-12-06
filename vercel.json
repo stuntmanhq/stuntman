@@ -88,6 +88,10 @@
     {
       "source": "/leaderboard",
       "destination": "/api/leaderboard"
+    },
+    {
+      "source": "/badge/:address",
+      "destination": "/api/badge?address=:address"
     }
   ],
   "crons": [

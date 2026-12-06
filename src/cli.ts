@@ -23,7 +23,10 @@ import { detectCapabilities, describeCapabilities } from './caps.js';
 import { balances, createEngine, fund, runTake, TakeRejected } from './engine.js';
 import { readState, readTakes, resetPractice, statePath, takesPath, writeState } from './store.js';
 import { formatTake, readiness } from './report.js';
-import { startProxy } from './proxy.js';
+import { engineCall, startProxy } from './proxy.js';
+import { practiceActions } from './practice.js';
+import { describeLimits, normalizeLimits, type Limits } from './limits.js';
+import { describeStress, normalizeStress, PRESETS as STRESS_PRESETS } from './stress.js';
 import { runMcp } from './mcp.js';
 import { VERSION } from './version.js';
 import { registerWitness, remoteCall, remoteTakes, witnessBase } from './remote.js';
@@ -75,6 +78,19 @@ Watch the takes
   stuntman take <id>                 One take in full
   stuntman balances [token ...]      Practice balances
   stuntman status                    Account, simulation mode and go-live checklist
+  stuntman scorecard [--json]        Profit and loss, worst drawdown, bad-take rate, ready or not
+
+Bad days
+  stuntman stress volatile | flaky | bad-feed | crash
+                                     Front-running, a bad price feed, dropped requests,
+                                     slow answers and gas spikes, on purpose
+  stuntman stress set --slippage 3 --feed 2 --fail 10 --latency 1500 --gas 3
+  stuntman stress [show | off]
+
+Safety limits (practiced here, enforced live with stuntman/guard)
+  stuntman limits set --max-trade-usd 100 --daily-loss-usd 50 --max-slippage 1 --tokens ETH,USDG,TSLA
+  stuntman limits [show | clear]
+  stuntman limits export [--format json|env|code]
 
 Witnessed practice
   stuntman witness                   Practice on Stuntman's server: every take signed and kept
@@ -87,6 +103,10 @@ Practice a transaction
   stuntman send --to <address> [--value <eth>] [--data 0x...]
                                      One practice take from the command line (witnessed when
                                      witness mode is on). Nothing is broadcast.
+  stuntman swap <amount> <from> <to> [--slippage 0.5]
+                                     Practice a swap on Uniswap v3, for example
+                                     stuntman swap 0.05 ETH TSLA. Tokens: ETH, USDG, a
+                                     Robinhood stock ticker or an address.
 
 Practice money
   stuntman fund ETH <amount>
@@ -585,6 +605,114 @@ async function cmdSend(flags: Flags): Promise<void> {
   }
 }
 
+async function cmdSwap(args: string[], flags: Flags): Promise<void> {
+  const cfg = requireConfig();
+  const [amount, from, to] = args;
+  if (!amount || !from || !to) throw new Error('Usage: stuntman swap <amount> <from> <to>, for example: stuntman swap 0.05 ETH TSLA');
+  const slippage = typeof flags.slippage === 'string' ? Number(flags.slippage) : undefined;
+  const actions = cfg.witness ? practiceActions(cfg.witness) : practiceActions('local', engineCall(await createEngine(cfg)));
+  const result = await actions.swap(from, to, amount, slippage);
+  out(result.text);
+  out(cfg.witness ? 'Witnessed by Stuntman. Nothing was broadcast.' : 'Nothing was broadcast.');
+  if (!result.ok) process.exitCode = 1;
+}
+
+async function cmdScorecard(flags: Flags): Promise<void> {
+  const cfg = requireConfig();
+  const call = cfg.witness ? <T>(m: string, p: unknown[] = []) => remoteCall<T>(cfg.witness!, m, p) : engineCall(await createEngine(cfg));
+  if (flags.json) return out(JSON.stringify(await call('stuntman_scorecard'), null, 2));
+  out(`Scorecard for ${checksum(cfg.account)}${cfg.witness ? ' (witnessed)' : ''}`);
+  out(await (cfg.witness ? practiceActions(cfg.witness) : practiceActions('local', call)).scorecard());
+}
+
+async function cmdLimits(args: string[], flags: Flags): Promise<void> {
+  const cfg = requireConfig();
+  const sub = args[0] ?? 'show';
+  const current = cfg.witness ? ((await remoteCall<Limits | null>(cfg.witness, 'stuntman_limits').catch(() => null)) ?? cfg.limits ?? null) : (cfg.limits ?? null);
+  if (sub === 'show') {
+    if (!current) return out('No safety limits set. Example:\n  stuntman limits set --max-trade-usd 100 --daily-loss-usd 50 --max-slippage 1 --tokens ETH,USDG,TSLA');
+    out(describeLimits(current));
+    out('\nPractice takes that break these are refused and marked on the record. Export them for live trading with "stuntman limits export".');
+    return;
+  }
+  if (sub === 'set' || sub === 'clear') {
+    const pick = (k: string) => (typeof flags[k] === 'string' ? flags[k] : undefined);
+    const next =
+      sub === 'clear'
+        ? null
+        : normalizeLimits({
+            ...(current ?? {}),
+            ...(pick('max-trade-usd') !== undefined ? { maxTradeUsd: pick('max-trade-usd') } : {}),
+            ...(pick('daily-loss-usd') !== undefined ? { dailyLossUsd: pick('daily-loss-usd') } : {}),
+            ...(pick('max-slippage') !== undefined ? { maxSlippagePct: pick('max-slippage') } : {}),
+            ...(pick('tokens') !== undefined ? { allowTokens: pick('tokens') } : {}),
+            ...(pick('contracts') !== undefined ? { allowContracts: pick('contracts') } : {}),
+            ...(flags['allow-unlimited-approvals'] ? { noUnlimitedApprovals: false } : {}),
+          });
+    if (next) cfg.limits = next;
+    else delete cfg.limits;
+    saveConfig(cfg);
+    if (cfg.witness) await remoteCall(cfg.witness, 'stuntman_set_limits', [next ?? {}]);
+    out(next ? `Safety limits set${cfg.witness ? ' (on the witness too, shown on your public record)' : ''}:\n${describeLimits(next)}` : 'Safety limits cleared.');
+    return;
+  }
+  if (sub === 'export') {
+    if (!current) throw new Error('No safety limits to export. Set some with "stuntman limits set".');
+    const json = JSON.stringify(current, null, 2);
+    const format = typeof flags.format === 'string' ? flags.format : 'json';
+    if (format === 'env') return out(`STUNTMAN_LIMITS='${JSON.stringify(current)}'`);
+    if (format === 'code') {
+      return out(
+        [
+          '// Live: the same limits, checked before every transaction is signed.',
+          "import { guardWalletClient } from 'stuntman/guard';",
+          `const limits = ${json};`,
+          'const wallet = guardWalletClient(walletClient, { limits });',
+          '// wallet.sendTransaction and wallet.writeContract now throw LimitError on a breach.',
+        ].join('\n'),
+      );
+    }
+    return out(json);
+  }
+  throw new Error('Usage: stuntman limits [show | set --max-trade-usd N --daily-loss-usd N --max-slippage PCT --tokens A,B --contracts 0x.. | clear | export --format json|env|code]');
+}
+
+async function cmdStress(args: string[], flags: Flags): Promise<void> {
+  const cfg = requireConfig();
+  const sub = (args[0] ?? 'show').toLowerCase();
+  if (sub === 'show') {
+    if (!cfg.stress) {
+      return out(
+        [
+          'No stress test running: practice is on a calm market.',
+          `Presets: ${Object.keys(STRESS_PRESETS).join(', ')}. For example: stuntman stress volatile`,
+          'Or set your own: stuntman stress set --slippage 3 --feed 2 --fail 10 --latency 1500 --gas 3',
+        ].join('\n'),
+      );
+    }
+    return out(`Stress test on:\n${describeStress(cfg.stress)}\n\nTurn it off with "stuntman stress off".`);
+  }
+  if (sub === 'off') {
+    delete cfg.stress;
+    saveConfig(cfg);
+    return out('Stress test off. Practice is back on a calm market.');
+  }
+  let next;
+  if (sub === 'set') {
+    const pick = (k: string) => (typeof flags[k] === 'string' ? flags[k] : undefined);
+    next = normalizeStress({ ...(cfg.stress ?? {}), slippagePct: pick('slippage') ?? cfg.stress?.slippagePct, feedSkewPct: pick('feed') ?? cfg.stress?.feedSkewPct, failPct: pick('fail') ?? cfg.stress?.failPct, latencyMs: pick('latency') ?? cfg.stress?.latencyMs, gasMultiplier: pick('gas') ?? cfg.stress?.gasMultiplier });
+  } else if (STRESS_PRESETS[sub]) {
+    next = { ...STRESS_PRESETS[sub] };
+  } else {
+    throw new Error(`Unknown stress preset "${sub}". Presets: ${Object.keys(STRESS_PRESETS).join(', ')}, or "set", "show", "off".`);
+  }
+  cfg.stress = next;
+  saveConfig(cfg);
+  out(`Stress test on${STRESS_PRESETS[sub] ? ` (${sub})` : ''}:\n${describeStress(next)}`);
+  out('\nIt applies to the local practice RPC and MCP tools at once. Turn it off with "stuntman stress off".');
+  if (cfg.witness) out('Witness mode is on: witnessed takes run on a calm market. Turn witness off to practice bad days locally.');
+}
+
 async function cmdMcp(): Promise<void> {
   const cfg = requireConfig();
   const engine = await createEngine(cfg);
@@ -629,6 +757,14 @@ async function main(): Promise<void> {
       return cmdWitness(args, flags);
     case 'send':
       return cmdSend(flags);
+    case 'swap':
+      return cmdSwap(args, flags);
+    case 'scorecard':
+      return cmdScorecard(flags);
+    case 'limits':
+      return cmdLimits(args, flags);
+    case 'stress':
+      return cmdStress(args, flags);
     default:
       throw new Error(`Unknown command "${cmd}". Run "stuntman help".`);
   }

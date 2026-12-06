@@ -565,3 +565,193 @@ contract TestBullStreams {
         }
     }
 }
+
+/// A token with settable name, for placing at a pinned address (no constructor runs there).
+contract TestPinnedToken {
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+    string public symbol;
+    uint8 public decimals;
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+
+    function setMeta(string calldata s, uint8 d) external {
+        symbol = s;
+        decimals = d;
+    }
+
+    function mint(address to, uint256 amount) external {
+        balanceOf[to] += amount;
+        emit Transfer(address(0), to, amount);
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        emit Approval(msg.sender, spender, amount);
+        return true;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        require(balanceOf[msg.sender] >= amount, "insufficient balance");
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        emit Transfer(msg.sender, to, amount);
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        require(allowance[from][msg.sender] >= amount, "insufficient allowance");
+        allowance[from][msg.sender] -= amount;
+        require(balanceOf[from] >= amount, "insufficient balance");
+        balanceOf[from] -= amount;
+        balanceOf[to] += amount;
+        emit Transfer(from, to, amount);
+        return true;
+    }
+}
+
+interface ITestWETH {
+    function deposit() external payable;
+    function withdraw(uint256) external;
+}
+
+/// Uniswap v3 stand-in with the QuoterV2 and SwapRouter02 entry points Stuntman uses.
+/// Pools are rates with a simple price impact: out = in * rate * depth / (depth + in).
+contract TestUniswap {
+    struct QuoteSingle { address tokenIn; address tokenOut; uint256 amountIn; uint24 fee; uint160 sqrtPriceLimitX96; }
+    struct ExactInputSingleParams { address tokenIn; address tokenOut; uint24 fee; address recipient; uint256 amountIn; uint256 amountOutMinimum; uint160 sqrtPriceLimitX96; }
+    struct ExactInputParams { bytes path; address recipient; uint256 amountIn; uint256 amountOutMinimum; }
+
+    struct Pool { uint256 num; uint256 den; uint256 depth; }
+    mapping(bytes32 => Pool) public pools;
+    address public weth;
+    uint256 public heldWeth;
+
+    /// The quoter reads the router's pools, as Uniswap's quoter reads the real pools.
+    address public source;
+
+    function setWeth(address w) external { weth = w; }
+
+    function setSource(address s) external { source = s; }
+
+    function quoteOut(address a, address b, uint24 fee, uint256 amountIn) external view returns (uint256) {
+        return _out(a, b, fee, amountIn);
+    }
+
+    function setPool(address a, address b, uint24 fee, uint256 num, uint256 den, uint256 depth) external {
+        pools[keccak256(abi.encode(a, b, fee))] = Pool(num, den, depth);
+    }
+
+    function _out(address a, address b, uint24 fee, uint256 amountIn) internal view returns (uint256) {
+        if (source != address(0)) return TestUniswap(payable(source)).quoteOut(a, b, fee, amountIn);
+        Pool memory p = pools[keccak256(abi.encode(a, b, fee))];
+        require(p.den != 0, "no pool");
+        return (amountIn * p.num / p.den) * p.depth / (p.depth + amountIn);
+    }
+
+    /// A trade moves the pool: the next trade in the same direction gets a worse rate.
+    function _move(address a, address b, uint24 fee, uint256 amountIn) internal {
+        Pool storage p = pools[keccak256(abi.encode(a, b, fee))];
+        p.num = p.num * p.depth / (p.depth + amountIn);
+    }
+
+    function _hops(bytes memory path, uint256 amountIn) internal view returns (uint256 out, address first, address last) {
+        require((path.length - 20) % 23 == 0, "bad path");
+        out = amountIn;
+        first = _addr(path, 0);
+        address cur = first;
+        for (uint256 i = 20; i < path.length; i += 23) {
+            uint24 fee = uint24(uint8(path[i])) << 16 | uint24(uint8(path[i + 1])) << 8 | uint24(uint8(path[i + 2]));
+            address nxt = _addr(path, i + 3);
+            out = _out(cur, nxt, fee, out);
+            cur = nxt;
+        }
+        last = cur;
+    }
+
+    function _moveAlong(bytes memory path, uint256 amountIn) internal {
+        address cur = _addr(path, 0);
+        uint256 amt = amountIn;
+        for (uint256 i = 20; i < path.length; i += 23) {
+            uint24 fee = uint24(uint8(path[i])) << 16 | uint24(uint8(path[i + 1])) << 8 | uint24(uint8(path[i + 2]));
+            address nxt = _addr(path, i + 3);
+            uint256 next = _out(cur, nxt, fee, amt);
+            _move(cur, nxt, fee, amt);
+            cur = nxt;
+            amt = next;
+        }
+    }
+
+    function _addr(bytes memory b, uint256 at) internal pure returns (address a) {
+        assembly { a := shr(96, mload(add(add(b, 32), at))) }
+    }
+
+    function quoteExactInputSingle(QuoteSingle calldata q) external view returns (uint256, uint160, uint32, uint256) {
+        return (_out(q.tokenIn, q.tokenOut, q.fee, q.amountIn), 0, 0, 0);
+    }
+
+    function quoteExactInput(bytes calldata path, uint256 amountIn) external view returns (uint256 out, uint160[] memory, uint32[] memory, uint256) {
+        (out,,) = _hops(path, amountIn);
+        return (out, new uint160[](0), new uint32[](0), 0);
+    }
+
+    function _pull(address token, uint256 amount) internal {
+        if (token == weth && msg.value > 0) {
+            require(msg.value == amount, "value");
+            ITestWETH(weth).deposit{value: amount}();
+        } else {
+            require(IERC20Like(token).transferFrom(msg.sender, address(this), amount), "pull");
+        }
+    }
+
+    function _pay(address token, address to, uint256 amount) internal {
+        if (to == address(2)) {
+            require(token == weth, "only WETH is held");
+            heldWeth += amount;
+        } else {
+            require(IERC20Like(token).transfer(to, amount), "pay");
+        }
+    }
+
+    function exactInputSingle(ExactInputSingleParams calldata p) external payable returns (uint256 out) {
+        _pull(p.tokenIn, p.amountIn);
+        out = _out(p.tokenIn, p.tokenOut, p.fee, p.amountIn);
+        require(out >= p.amountOutMinimum, "Too little received");
+        _move(p.tokenIn, p.tokenOut, p.fee, p.amountIn);
+        _pay(p.tokenOut, p.recipient, out);
+    }
+
+    function exactInput(ExactInputParams calldata p) external payable returns (uint256 out) {
+        address first;
+        address last;
+        (out, first, last) = _hops(p.path, p.amountIn);
+        _pull(first, p.amountIn);
+        require(out >= p.amountOutMinimum, "Too little received");
+        _moveAlong(p.path, p.amountIn);
+        _pay(last, p.recipient, out);
+    }
+
+    function unwrapWETH9(uint256 amountMinimum, address recipient) external payable {
+        uint256 amount = heldWeth;
+        require(amount >= amountMinimum, "Insufficient WETH9");
+        heldWeth = 0;
+        ITestWETH(weth).withdraw(amount);
+        (bool ok,) = recipient.call{value: amount}("");
+        require(ok, "eth");
+    }
+
+    function multicall(uint256 deadline, bytes[] calldata data) external payable returns (bytes[] memory results) {
+        require(block.timestamp <= deadline, "Transaction too old");
+        results = new bytes[](data.length);
+        for (uint256 i = 0; i < data.length; i++) {
+            (bool ok, bytes memory ret) = address(this).delegatecall(data[i]);
+            if (!ok) {
+                assembly { revert(add(ret, 32), mload(ret)) }
+            }
+            results[i] = ret;
+        }
+    }
+
+    receive() external payable {}
+}

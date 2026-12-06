@@ -1,6 +1,6 @@
 {
   "name": "stuntman",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "description": "Practice mode for AI agents. Real apps, real prices, practice money. Every send is played out against the live chain and nothing is broadcast.",
   "type": "module",
   "bin": {
@@ -34,7 +34,11 @@
     "agent-wallet",
     "openai-agents",
     "langchain",
-    "coinbase-agentkit"
+    "coinbase-agentkit",
+    "uniswap",
+    "stock-tokens",
+    "scorecard",
+    "risk-limits"
   ],
   "author": "stuntmanhq",
   "license": "MIT",
@@ -68,6 +72,7 @@
     "./agentkit": "./dist/agentkit.js",
     "./openai": "./dist/openai.js",
     "./langchain": "./dist/langchain.js",
+    "./guard": "./dist/guard.js",
     "./package.json": "./package.json"
   },
   "peerDependencies": {

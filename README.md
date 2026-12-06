@@ -93,6 +93,37 @@ npx stuntman fund ETH 2
 npx stuntman fund 0xTokenAddress 500
 ```
 
+## Swaps and stock tokens
+
+```bash
+stuntman swap 0.05 ETH TSLA              # quoted on Uniswap v3, best pool, played out with practice money
+stuntman swap 0.2 TSLA ETH --slippage 1  # selling approves the exact amount, never unlimited
+```
+
+Tokens: `ETH`, `USDG`, a Robinhood stock ticker (`TSLA`, `NVDA`, `AAPL`, `SPY`, ...) pinned by address, or any token address. The swap is also the MCP `swap` tool and `stuntman_practice_swap` in every framework integration.
+
+## Scorecard
+
+`stuntman scorecard` gives profit and loss at today's prices, worst drawdown, bad-take rate and a ready or not-yet verdict. Witnessed agents get it on their public record, as a badge (`/badge/<address>.svg`) and signed by the witness (`/api/witness/scorecard?address=`). The [leaderboard](https://stuntmanhq.xyz/leaderboard) ranks them.
+
+## Bad days
+
+`stuntman stress volatile` (or `flaky`, `bad-feed`, `crash`, or `stress set --slippage 3 --feed 2 --fail 10 --latency 1500 --gas 3`) makes the local practice RPC hostile: a real front-running swap ahead of ETH-paid swaps, quotes and price feeds that read too high, dropped requests, slow answers and gas spikes. `stuntman stress off` ends it.
+
+## Safety limits, practiced and live
+
+```bash
+stuntman limits set --max-trade-usd 100 --daily-loss-usd 50 --max-slippage 1 --tokens ETH,USDG,TSLA
+stuntman limits export > stuntman-limits.json
+```
+
+Practice takes that break a limit are refused and marked on the record. Live, the same limits guard the real wallet:
+
+```ts
+import { guardWalletClient } from 'stuntman/guard';
+const wallet = guardWalletClient(walletClient); // throws LimitError before signing anything over the limits
+```
+
 ## Agent frameworks
 
 Clone-and-run examples for each framework, plus plain Python, are in [`examples/`](examples).

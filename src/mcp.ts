@@ -15,6 +15,8 @@ import { readiness, formatTake } from './report.js';
 
 import { VERSION } from './version.js';
 import { RemoteError, remoteCall, remoteTake, remoteTakes } from './remote.js';
+import { practiceActions } from './practice.js';
+import { engineCall } from './proxy.js';
 import type { Take } from './store.js';
 
 function text(value: string) {
@@ -71,6 +73,37 @@ export function buildMcpServer(engine: Engine): McpServer {
       const rows = await balances(engine, extra);
       const lines = rows.map((r) => `${r.symbol.padEnd(10)} ${fmt(r.balance, r.decimals)}${r.practice ? '' : ' (real balance, untouched in practice)'}${r.token === 'ETH' ? '' : `  ${r.token}`}`);
       return text(`Practice balances for ${checksum(cfg.account)}:\n${lines.join('\n')}`);
+    },
+  );
+
+  server.registerTool(
+    'scorecard',
+    {
+      title: 'Practice scorecard',
+      description: "The agent's scorecard: profit and loss at today's prices, worst drawdown, bad-take rate, and whether it is ready to go live, with the checks behind the verdict.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    async () => text(await (witness ? practiceActions(witness) : practiceActions('local', engineCall(engine))).scorecard()),
+  );
+
+  server.registerTool(
+    'swap',
+    {
+      title: 'Swap tokens (practice)',
+      description:
+        'Practices a token swap on Robinhood Chain: quotes it on Uniswap v3, picks the best pool, approves the exact amount when needed and plays the swap out at the latest block with practice money. Never broadcast. Tokens: ETH, USDG, a Robinhood stock ticker such as TSLA, NVDA or SPY, or a token address.',
+      inputSchema: {
+        from: z.string().describe('Token to sell: ETH, USDG, a stock ticker or an address'),
+        to: z.string().describe('Token to buy: ETH, USDG, a stock ticker or an address'),
+        amount: z.string().describe('Amount of the token to sell, in whole units, for example 0.05'),
+        slippage: z.number().min(0).max(50).optional().describe('Worst price accepted, percent below the quote. Default 0.5'),
+      },
+    },
+    async ({ from, to, amount, slippage }) => {
+      const actions = witness ? practiceActions(witness) : practiceActions('local', engineCall(engine));
+      const out = await actions.swap(from, to, amount, slippage);
+      return out.ok ? text(`${out.text}\n\nNothing was broadcast.`) : errorText(out.text);
     },
   );
 

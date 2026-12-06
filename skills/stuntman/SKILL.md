@@ -1,7 +1,7 @@
 ---
 name: stuntman
 description: "Needs the stuntman CLI (npm package stuntman). Practice trades on Robinhood Chain before they are real: simulated at the latest block with real prices and practice money, never broadcast, optionally witnessed on a public record."
-version: 0.2.5
+version: 0.3.0
 homepage: https://stuntmanhq.xyz
 metadata:
   openclaw:
@@ -37,6 +37,10 @@ stuntman init --new --eth 1
 | Goal | Command |
 | --- | --- |
 | Practice balances | `stuntman balances` |
+| Practice a swap | `stuntman swap 0.05 ETH TSLA` (ETH, USDG, a stock ticker or an address) |
+| Scorecard: P&L, drawdown, ready or not | `stuntman scorecard` |
+| Practice on a bad day | `stuntman stress volatile`, then `stuntman stress off` |
+| Safety limits for live trading | `stuntman limits set --max-trade-usd 100 --daily-loss-usd 50` |
 | Add practice money | `stuntman fund ETH 1` or `stuntman fund <token address> 250` |
 | Practice a transaction | `stuntman send --to <address> --value <eth> --data <0x calldata>` |
 | Recent takes | `stuntman takes --limit 10` |

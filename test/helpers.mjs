@@ -11,6 +11,8 @@ import {
   http,
   parseEther,
   defineChain,
+  encodeAbiParameters,
+  keccak256,
 } from 'viem';
 import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts';
 
@@ -149,4 +151,50 @@ export function practiceHome(rpcUrl) {
     config: { version: 1, rpcUrl, chainId: CHAIN_ID, account: account.address, mode: 'practice-key', practiceKey: key, createdAt: new Date().toISOString() },
     cleanup: () => rmSync(home, { recursive: true, force: true }),
   };
+}
+
+/**
+ * A small Robinhood Chain market at the real addresses: WETH, USDG, the TSLA
+ * stock token, and Uniswap's QuoterV2 and SwapRouter02 stand-ins.
+ * 1 ETH = 3000 USDG (0.05% pool), 1 TSLA = 400 USDG (0.3% pool), no ETH/TSLA pool.
+ */
+export const MARKET = {
+  weth: '0x0bd7d308f8e1639fab988df18a8011f41eacad73',
+  usdg: '0x5fc5360d0400a0fd4f2af552add042d716f1d168',
+  tsla: '0x322f0929c4625ed5bad873c95208d54e1c003b2d',
+  router: '0xcaf681a66d020601342297493863e78c959e5cb2',
+  quoter: '0x33e885ed0ec9bf04ecfb19341582aadcb4c8a9e7',
+};
+export async function setupMarket(url) {
+  const c = compileFixtures();
+  const deployer = privateKeyToAccount(DEPLOYER_KEY);
+  const wallet = createWalletClient({ account: deployer, chain, transport: http(url) });
+  const pub = createPublicClient({ chain, transport: http(url) });
+  const write = async (address, abi, functionName, args) => pub.waitForTransactionReceipt({ hash: await wallet.writeContract({ address, abi, functionName, args }) });
+  const setCode = (a, code) => pub.request({ method: 'anvil_setCode', params: [a, code] });
+  await setCode(MARKET.weth, c.TestWETH.runtime);
+  await setCode(MARKET.usdg, c.TestUSDG.runtime);
+  await setCode(MARKET.tsla, c.TestPinnedToken.runtime);
+  await write(MARKET.tsla, c.TestPinnedToken.abi, 'setMeta', ['TSLA', 18]);
+  const e18 = 10n ** 18n;
+  const e6 = 10n ** 6n;
+  for (const at of [MARKET.router, MARKET.quoter]) {
+    await setCode(at, c.TestUniswap.runtime);
+    const u = c.TestUniswap.abi;
+    await write(at, u, 'setWeth', [MARKET.weth]);
+    await write(at, u, 'setPool', [MARKET.weth, MARKET.usdg, 500, 3000n * e6, e18, 100n * e18]);
+    await write(at, u, 'setPool', [MARKET.usdg, MARKET.weth, 500, e18, 3000n * e6, 300_000n * e6]);
+    await write(at, u, 'setPool', [MARKET.usdg, MARKET.tsla, 3000, e18, 400n * e6, 400_000n * e6]);
+    await write(at, u, 'setPool', [MARKET.tsla, MARKET.usdg, 3000, 400n * e6, e18, 1000n * e18]);
+  }
+  await write(MARKET.quoter, c.TestUniswap.abi, 'setSource', [MARKET.router]);
+  // Router inventory: USDG and TSLA minted, WETH written straight into its balance with ETH behind it.
+  await write(MARKET.usdg, c.TestUSDG.abi, 'mint', [MARKET.router, 10_000_000n * e6]);
+  await write(MARKET.tsla, c.TestPinnedToken.abi, 'mint', [MARKET.router, 100_000n * e18]);
+  const slot = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [MARKET.router, 0n]));
+  await pub.request({ method: 'anvil_setStorageAt', params: [MARKET.weth, slot, `0x${(1000n * e18).toString(16).padStart(64, '0')}`] });
+  await pub.request({ method: 'anvil_setBalance', params: [MARKET.weth, `0x${(1000n * e18).toString(16)}`] });
+  // Moves a pool's price, as other traders would between a quote and a swap.
+  const movePool = (a, b, fee, num, den, depth) => write(MARKET.router, c.TestUniswap.abi, 'setPool', [a, b, fee, num, den, depth]);
+  return { c, pub, movePool };
 }

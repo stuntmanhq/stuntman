@@ -69,7 +69,7 @@ describe('LangChain', () => {
 
   it('makes standard LangChain tools', async () => {
     const tools = await stuntmanTools({ endpoint });
-    assert.equal(tools.length, 5);
+    assert.equal(tools.length, 7);
     assert.match(await tools.find((t) => t.name === 'stuntman_practice_status').invoke({}), /Practicing as/);
   });
 

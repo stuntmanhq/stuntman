@@ -30,6 +30,7 @@
 <link rel="preconnect" href="https://rpc.mainnet.chain.robinhood.com" crossorigin>
 <link rel="stylesheet" href="/css/site.css">
 <script type="module" src="/js/site.js"></script>
+<script type="module" src="/js/blowup.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -109,6 +110,20 @@
           <p class="note">A real Uniswap quote and swap on Robinhood Chain, played out with practice ETH from your browser.</p>
         </div>
       </figure>
+    </div>
+  </section>
+
+  <section class="section" id="blowup" aria-labelledby="blowup-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">No install</p>
+        <h2 id="blowup-title">Watch an agent blow up a practice account.</h2>
+        <p class="lede">A reckless agent dumps into a live Uniswap pool with no slippage limit, trades on a stale quote, hands out an unlimited approval and panic-buys back. Every step is played out at the latest block of Robinhood Chain with practice ETH, from your browser. Nothing is broadcast.</p>
+      </div>
+      <div class="panel blowup">
+        <button class="btn primary" type="button" data-blowup>Watch a reckless agent</button>
+        <div class="blowup-out" data-blowup-out aria-live="polite"></div>
+      </div>
     </div>
   </section>
 

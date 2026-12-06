@@ -1622,3 +1622,80 @@ a.take-id,
   align-items: center;
   min-height: 40px;
 }
+
+/* Scorecard on record pages */
+.scorecard {
+  margin: 24px 0 32px;
+}
+.score-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.score-head h2 {
+  margin: 0;
+}
+.scorecard .spark {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: 64px;
+  margin: 16px 0 8px;
+}
+.scorecard .checks {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.scorecard .checks li {
+  padding: 4px 0;
+}
+.scorecard .checks .pass {
+  color: var(--muted, #a9a6a0);
+}
+.scorecard .checks .fail {
+  color: #e8735a;
+}
+
+/* Reckless agent demo */
+.blowup .blowup-out {
+  margin-top: 20px;
+}
+.blowup-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.blowup-steps li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line, #2a2c2e);
+}
+.blowup-steps .step-result {
+  font-family: var(--mono);
+  font-size: 14px;
+}
+.blowup-steps .bad .step-result {
+  color: #e8735a;
+}
+.blowup-score {
+  margin-top: 16px;
+}
+.blowup-score .spark {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: 72px;
+  margin-bottom: 12px;
+}
+.blowup-score .score-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}

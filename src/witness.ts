@@ -32,6 +32,8 @@ import { launchSettings, type LaunchSettings } from './launch.js';
 import { handle } from './proxy.js';
 import { emptyBook, handleAttesta, type AttestaBook, type AttestaContext, type AttestaResponse } from './attesta.js';
 import { USDG } from './bull.js';
+import { asScored, priceTokens, scoreTakes, type Scorecard } from './scorecard.js';
+import { normalizeLimits, type Limits } from './limits.js';
 import { RpcClient } from './rpc.js';
 import { withMemoryStore, type Hex, type MemoryStore, type PracticeState, type Take } from './store.js';
 
@@ -337,6 +339,21 @@ export async function witnessRpc(env: WitnessEnv, secret: string, body: unknown)
     return batch ? out : out[0];
   }
 
+  // The scorecard reads the whole record, not just the recent window.
+  if (!batch && (requests[0] as RpcRequest)?.method === 'stuntman_scorecard') {
+    return { jsonrpc: '2.0', id: requests[0].id ?? null, result: await witnessScorecard(env, account) };
+  }
+  // Safety limits are public: they show on the record next to the takes they shaped.
+  if (!batch && (requests[0] as RpcRequest)?.method === 'stuntman_set_limits') {
+    const req = requests[0] as RpcRequest;
+    try {
+      const limits = normalizeLimits(Array.isArray(req.params) ? req.params[0] : undefined);
+      await env.kv.cmd('SET', `w:limits:${lower(account)}`, JSON.stringify(limits));
+      return { jsonrpc: '2.0', id: req.id ?? null, result: limits };
+    } catch (err) {
+      return rpcError(req.id, -32602, (err as Error).message);
+    }
+  }
   const writes = requests.some((r) => TAKE_METHODS.has(String(r?.method)));
   const unlock = writes ? await lock(env.kv, `w:lock:${account}`, 60_000) : async () => {};
   try {
@@ -348,11 +365,12 @@ export async function witnessRpc(env: WitnessEnv, secret: string, body: unknown)
 
 async function runBatch(env: WitnessEnv, account: Hex, requests: RpcRequest[], batch: boolean): Promise<unknown> {
   const { kv, launch } = env;
-  const [stateJson, recentRaw, agentRaw] = (await kv.pipeline([
+  const [stateJson, recentRaw, agentRaw, limitsJson] = (await kv.pipeline([
     ['GET', `w:state:${account}`],
     ['LRANGE', `w:takes:${account}`, -RECENT, -1],
     ['HGETALL', `w:agent:${account}`],
-  ])) as [string | null, string[], unknown];
+    ['GET', `w:limits:${lower(account)}`],
+  ])) as [string | null, string[], unknown, string | null];
   const agent = hashToObject(agentRaw);
   const recent = (recentRaw ?? []).map((r) => JSON.parse(r) as { take: Take });
 
@@ -371,7 +389,7 @@ async function runBatch(env: WitnessEnv, account: Hex, requests: RpcRequest[], b
     if (rec) mem.byHash.set(hash, (JSON.parse(rec) as { take: Take }).take);
   }
 
-  const cfg: StuntmanConfig = { version: 1, rpcUrl: env.rpcUrl, chainId: env.chainId, account, mode: 'shadow', createdAt: agent.since ?? new Date().toISOString() };
+  const cfg: StuntmanConfig = { version: 1, rpcUrl: env.rpcUrl, chainId: env.chainId, account, mode: 'shadow', createdAt: agent.since ?? new Date().toISOString(), ...(limitsJson ? { limits: JSON.parse(limitsJson) } : {}) };
   const engine = await createEngine(cfg);
   let simulated = Number(agent.simulated ?? '0');
   const scale = launch.credits ? microScale((await tokenMeta(env))?.decimals ?? 18) : 1n;
@@ -534,17 +552,20 @@ export interface AgentRecord {
   priors?: PriorsReading;
   /** Practice money added, oldest first. */
   funds: { asset: string; symbol: string; amount: string; decimals: number; at: string }[];
+  /** Safety limits the agent practices under, when set. */
+  limits?: Limits | null;
   takes: (WitnessedTake & { take: Pick<Take, 'id' | 'status' | 'summary' | 'reason' | 'txHash' | 'blockNumber' | 'at'> })[];
 }
 
 export async function agentRecord(env: WitnessEnv, address: string, limit = 50): Promise<AgentRecord | null> {
   if (!isAddress(address)) throw new WitnessError(400, 'address must be an address');
   const a = lower(address);
-  const [agentRaw, recentRaw, fundsRaw] = (await env.kv.pipeline([
+  const [agentRaw, recentRaw, fundsRaw, limitsJson] = (await env.kv.pipeline([
     ['HGETALL', `w:agent:${a}`],
     ['LRANGE', `w:takes:${a}`, -Math.min(Math.max(limit, 1), 200), -1],
     ['LRANGE', `w:funds:${a}`, 0, 99],
-  ])) as [unknown, string[], string[]];
+    ['GET', `w:limits:${a}`],
+  ])) as [unknown, string[], string[], string | null];
   const agent = hashToObject(agentRaw);
   if (!agent.account) return null;
   const n = (k: string) => Number(agent[k] ?? '0');
@@ -559,6 +580,7 @@ export async function agentRecord(env: WitnessEnv, address: string, limit = 50):
     witness: witnessAddress(env),
     priors: await priorsRecord(env, a, env.fetcher),
     funds: (fundsRaw ?? []).map((f) => JSON.parse(f)),
+    limits: limitsJson ? (JSON.parse(limitsJson) as Limits) : null,
     takes: (recentRaw ?? [])
       .map((r) => JSON.parse(r) as { take: Take; witnessed: WitnessedTake })
       .reverse()
@@ -795,4 +817,79 @@ export async function leaderboard(env: WitnessEnv, min = 5, limit = 100): Promis
     .filter((r) => r.simulated >= min)
     .sort((x, y) => y.filled - x.filled || x.reverted - y.reverted || (y.last ?? '').localeCompare(x.last ?? ''))
     .slice(0, limit);
+}
+
+// ---------- scorecard ----------
+
+/** An agent's scorecard from its witnessed record: up to its latest 500 takes. */
+export async function witnessScorecard(env: WitnessEnv, address: string): Promise<Scorecard> {
+  const a = lower(address);
+  const [takesRaw, fundsRaw] = (await env.kv.pipeline([
+    ['LRANGE', `w:takes:${a}`, -500, -1],
+    ['LRANGE', `w:funds:${a}`, 0, 199],
+  ])) as [string[], string[]];
+  const takes = (takesRaw ?? []).map((r) => (JSON.parse(r) as { take: Take }).take);
+  const funds = (fundsRaw ?? []).map((f) => JSON.parse(f) as { asset: string; symbol: string; amount: string; decimals: number });
+  const capital = funds.map((f) => ({ token: f.asset === 'ETH' ? 'ETH' : f.asset, symbol: f.symbol, decimals: f.decimals, amount: f.amount }));
+  const rpc = new RpcClient(env.rpcUrl);
+  const call = <T>(method: string, params: unknown[] = []) => rpc.request<T>(method, params);
+  const prices = await priceTokens(call, [...takes.flatMap((t) => t.changes), ...capital]).catch(() => new Map<string, number>());
+  return scoreTakes(takes.map(asScored), prices, capital);
+}
+
+// ---------- track record ----------
+
+export interface SignedScorecard {
+  signed: {
+    v: 1;
+    kind: 'stuntman-scorecard';
+    chainId: number;
+    account: string;
+    at: string;
+    takes: number;
+    filled: number;
+    failed: number;
+    refused: number;
+    pnlUsd: number | null;
+    capitalUsd: number | null;
+    maxDrawdownUsd: number | null;
+    ready: boolean;
+    record: string;
+  };
+  digest: Hex;
+  signature: Hex;
+  witness: Hex;
+  scorecard: Scorecard;
+}
+
+/**
+ * The scorecard, signed by the witness: a track record an agent can show to
+ * users or backers. Anyone can check it: the digest is keccak-256 of the signed
+ * fields as compact JSON, and the signature recovers to the witness address.
+ */
+export async function signedScorecard(env: WitnessEnv, address: string): Promise<SignedScorecard | null> {
+  if (!isAddress(address)) throw new WitnessError(400, 'address must be an address');
+  const exists = await env.kv.cmd<string | null>('HGET', `w:agent:${lower(address)}`, 'account');
+  if (!exists) return null;
+  const scorecard = await witnessScorecard(env, address);
+  const account = getAddress(address);
+  const signed: SignedScorecard['signed'] = {
+    v: 1,
+    kind: 'stuntman-scorecard',
+    chainId: env.chainId,
+    account,
+    at: new Date().toISOString(),
+    takes: scorecard.takes,
+    filled: scorecard.filled,
+    failed: scorecard.failed,
+    refused: scorecard.refused,
+    pnlUsd: scorecard.pnlUsd,
+    capitalUsd: scorecard.capitalUsd,
+    maxDrawdownUsd: scorecard.maxDrawdownUsd,
+    ready: scorecard.ready,
+    record: `${env.baseUrl || 'https://stuntmanhq.xyz'}/a/${account}`,
+  };
+  const digest = keccak256(toBytes(JSON.stringify(signed)));
+  const signer = privateKeyToAccount(env.witnessKey);
+  return { signed, digest, signature: await signer.signMessage({ message: { raw: digest } }), witness: signer.address, scorecard };
 }

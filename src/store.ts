@@ -71,6 +71,8 @@ export interface PracticeState {
   contracts: Record<string, PracticeContract>;
   /** Addresses seen around practice contracts, used to find their storage. */
   known: string[];
+  /** Practice money added, for the scorecard's capital. */
+  funds?: { token: string; symbol: string; decimals: number; amount: string; at: string }[];
 }
 
 export interface PracticeContract {
@@ -130,6 +132,8 @@ export interface Take {
   returnData?: Hex;
   /** Set when the take deployed a contract. */
   contractAddress?: Hex;
+  /** Set when the take was refused for breaking the agent's safety limits. */
+  limitBreach?: string;
   /** Set for intents settled through an intent network such as Xochi. */
   intent?: { network: string; id: string; fromChainId: number; toChainId: number; recipient: string };
 }
@@ -223,6 +227,9 @@ export async function withLock<T>(fn: () => Promise<T>): Promise<T> {
     rmSync(path, { recursive: true, force: true });
   }
 }
+
+/** True inside a witness request, where state lives in memory. */
+export const inMemory = (): boolean => !!memory.getStore();
 
 export function readState(chainId: number, account: Hex): PracticeState {
   const mem = memory.getStore();

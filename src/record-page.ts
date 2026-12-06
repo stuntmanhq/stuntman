@@ -6,6 +6,8 @@
 import { formatUnits, getAddress } from 'viem';
 import type { AgentRecord, WitnessedTake } from './witness.js';
 import type { Take } from './store.js';
+import { fmtUsd, type Scorecard } from './scorecard.js';
+import { describeLimits } from './limits.js';
 
 export const EXPLORER = 'https://robinhoodchain.blockscout.com';
 
@@ -110,6 +112,34 @@ export interface RecordPageInput {
   /** Render one take instead of the whole record. */
   takeId?: number;
   take?: RecordTake | null;
+  scorecard?: Scorecard | null;
+}
+
+function sparkline(curve: number[]): string {
+  if (curve.length < 3) return '';
+  const w = 320;
+  const h = 64;
+  const min = Math.min(...curve);
+  const max = Math.max(...curve);
+  const span = max - min || 1;
+  const pts = curve.map((v, i) => `${((i / (curve.length - 1)) * w).toFixed(1)},${(h - 4 - ((v - min) / span) * (h - 8)).toFixed(1)}`).join(' ');
+  const up = curve[curve.length - 1] >= curve[0];
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="Equity after each take"><polyline fill="none" stroke="${up ? '#5fbf77' : '#e8735a'}" stroke-width="2" points="${pts}"/></svg>`;
+}
+
+function scorecardBlock(s: Scorecard): string {
+  const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
+  return `<section class="panel scorecard" aria-labelledby="score-title">
+      <div class="score-head"><h2 id="score-title">Scorecard</h2><span class="${s.ready ? 'chip' : 'chip bad'}">${s.ready ? 'Ready to go live' : 'Not ready yet'}</span></div>
+      <dl class="rows">
+        <dt>Profit and loss</dt><dd>${s.pnlUsd === null ? 'No priced takes yet' : `${esc(fmtUsd(s.pnlUsd))} at today's prices${s.capitalUsd ? ` on ${esc(fmtUsd(s.capitalUsd))} of practice money` : ''}`}</dd>
+        <dt>Worst drawdown</dt><dd>${s.maxDrawdownUsd === null ? '-' : `${esc(fmtUsd(s.maxDrawdownUsd))}${s.maxDrawdownShare !== null ? ` (${pct(s.maxDrawdownShare)} of practice money)` : ''}`}</dd>
+        <dt>Bad-take rate</dt><dd>${pct(s.badRate)} (${n(s.failed)} failed, ${n(s.refused)} refused of ${n(s.takes)})</dd>
+      </dl>
+      ${sparkline(s.curve)}
+      <ul class="checks">${s.checks.map((c) => `<li class="${c.pass ? 'pass' : 'fail'}">${c.pass ? 'Passed' : 'Not yet'}: ${esc(c.label)}</li>`).join('')}</ul>
+      ${s.unpriced.length ? `<p class="hint">Not priced (no Uniswap route to USDG): ${esc(s.unpriced.join(', '))}.</p>` : ''}
+    </section>`;
 }
 
 export function renderRecordPage(input: RecordPageInput): { status: number; html: string } {
@@ -150,8 +180,10 @@ export function renderRecordPage(input: RecordPageInput): { status: number; html
 
   const c = rec.counts;
   const title = `Witnessed record ${short(account)}: Stuntman`;
+  const sc = input.scorecard;
+  const verdict = sc ? `${sc.ready ? 'Ready to go live' : 'Not ready yet'}. ${sc.pnlUsd !== null ? `P&L ${fmtUsd(sc.pnlUsd)}, worst drawdown ${fmtUsd(sc.maxDrawdownUsd ?? 0)}. ` : ''}` : '';
   const description = c.simulated
-    ? `${n(c.filled)} of ${n(c.simulated)} witnessed takes filled${c.reverted ? `, ${n(c.reverted)} failed` : ''}. Every take simulated at the latest block on Robinhood Chain and signed by the witness.`
+    ? `${verdict}${n(c.filled)} of ${n(c.simulated)} witnessed takes filled${c.reverted ? `, ${n(c.reverted)} failed` : ''}. Every take simulated at the latest block on Robinhood Chain and signed by the witness.`
     : 'A witnessed practice record on Robinhood Chain. No takes yet.';
   const funds = rec.funds.length ? rec.funds.map((f) => `${formatUnits(BigInt(f.amount), f.decimals)} ${f.symbol}`).join(', ') : 'None';
   let priors = 'Could not be read right now';
@@ -182,8 +214,17 @@ export function renderRecordPage(input: RecordPageInput): { status: number; html
       <dt>Last take</dt><dd>${esc(when(rec.last) || 'No takes yet')}</dd>
       <dt>Practice money added</dt><dd>${esc(funds)}</dd>
       <dt>Priors credit record</dt><dd>${priors}</dd>
+      <dt>Safety limits</dt><dd>${rec.limits ? esc(describeLimits(rec.limits)).replace(/\n/g, '<br>') : 'None set'}</dd>
       <dt>Witness</dt><dd><a href="${EXPLORER}/address/${esc(rec.witness)}" rel="noopener">${esc(short(rec.witness))}</a>${old}</dd>
     </dl>
+    ${sc ? scorecardBlock(sc) : ''}
+    ${sc ? `<section class="share" aria-labelledby="share-title">
+      <h2 id="share-title">Show this record</h2>
+      <p>A live badge for a README, profile or post. It links back here.</p>
+      <p><img src="/badge/${esc(account)}.svg" alt="Stuntman record badge" height="20"></p>
+      <pre class="code small">[![Stuntman record](${esc(base)}/badge/${esc(account)}.svg)](${esc(pageUrl)})</pre>
+      <p class="hint">The scorecard is also available signed by the witness, so anyone can check it: <a href="/api/witness/scorecard?address=${esc(account)}">signed scorecard</a>.</p>
+    </section>` : ''}
     <h2 class="takes-title">Takes, newest first</h2>
     ${rec.takes.length ? `<ol class="take-list">\n      ${rec.takes.map((t) => takeItem(account, t)).join('\n      ')}\n    </ol>` : '<p class="hint">No takes yet.</p>'}
     ${rec.takes.length >= 200 ? '<p class="hint">Showing the latest 200 takes.</p>' : ''}
@@ -263,4 +304,18 @@ export function renderLocalTakes(account: string, takes: Take[], takeId?: number
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}: Stuntman</title><style>${LOCAL_STYLE}</style></head>
 <body><main><p class="k">Local practice · ${esc(short(account))}</p><h1>${esc(title)}</h1><p class="l">Takes on this machine, simulated by Stuntman and never broadcast. They are private to you: turn on witness mode for a public record.</p>${body}</main></body></html>`;
   return { status, html };
+}
+
+// ---- badge: a small SVG for READMEs, profiles and posts
+
+/** A record badge like "stuntman | 42 takes · 95% filled · ready". */
+export function renderBadge(input: { takes: number; filled: number; ready: boolean } | null): string {
+  const label = 'stuntman';
+  const text = input ? `${input.takes} take${input.takes === 1 ? '' : 's'} · ${input.takes ? Math.round((input.filled / input.takes) * 100) : 0}% filled · ${input.ready ? 'ready' : 'not ready yet'}` : 'no record';
+  const color = !input ? '#7c7c76' : input.ready ? '#2f9e57' : '#d6763c';
+  // Rough text widths for a 11px sans-serif face.
+  const w = (s: string) => Math.round(s.length * 6.4 + 12);
+  const lw = w(label);
+  const tw = w(text);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${lw + tw}" height="20" role="img" aria-label="${esc(label)}: ${esc(text)}"><title>${esc(label)}: ${esc(text)}</title><rect width="${lw}" height="20" fill="#121314"/><rect x="${lw}" width="${tw}" height="20" fill="${color}"/><g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11"><text x="6" y="14" fill="#F2C230">${esc(label)}</text><text x="${lw + 6}" y="14">${esc(text)}</text></g></svg>`;
 }

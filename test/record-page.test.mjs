@@ -65,3 +65,27 @@ describe('record pages', () => {
     assert.match(html, /href="\/a\/0x2222222222222222222222222222222222222222"/);
   });
 });
+
+describe('track record', () => {
+  it('signs the scorecard so anyone can check it', async () => {
+    const { generatePrivateKey } = await import('viem/accounts');
+    const { recoverMessageAddress, keccak256, toBytes } = await import('viem');
+    const kv = memoryKV();
+    const env = { kv, witnessKey: generatePrivateKey(), rpcUrl: 'http://127.0.0.1:9', chainId: 4663, baseUrl: 'https://stuntmanhq.xyz' };
+    assert.equal(await W.signedScorecard(env, A), null);
+    await kv.cmd('HSET', `w:agent:${A.toLowerCase()}`, 'account', A.toLowerCase());
+    const out = await W.signedScorecard(env, A);
+    assert.equal(out.signed.kind, 'stuntman-scorecard');
+    assert.equal(out.signed.account, A);
+    assert.equal(out.signed.record, `https://stuntmanhq.xyz/a/${A}`);
+    assert.equal(keccak256(toBytes(JSON.stringify(out.signed))), out.digest);
+    assert.equal(await recoverMessageAddress({ message: { raw: out.digest }, signature: out.signature }), out.witness);
+  });
+
+  it('draws a badge, escaped, for records and for none', async () => {
+    const { renderBadge } = await import('../dist/record-page.js');
+    assert.match(renderBadge({ takes: 20, filled: 19, ready: true }), /20 takes · 95% filled · ready<\/text>/);
+    assert.match(renderBadge({ takes: 3, filled: 1, ready: false }), /#d6763c/);
+    assert.match(renderBadge(null), /no record/);
+  });
+});

@@ -4,7 +4,7 @@
 
 import { encodeFunctionData as encodeFn, getContractAddress, keccak256, numberToHex, toHex, type Hex } from 'viem';
 import { RpcClient, RpcError } from './rpc.js';
-import type { StuntmanConfig } from './config.js';
+import { loadConfig, type StuntmanConfig } from './config.js';
 import { detectCapabilities, type DetectedCapabilities } from './caps.js';
 import {
   PERMIT2_ADDRESS,
@@ -24,6 +24,7 @@ import {
 import {
   appendTake,
   readTakes,
+  inMemory,
   readState,
   withLock,
   writeState,
@@ -43,6 +44,9 @@ import { addressesInInitcode, balanceReadCall, rememberAddresses, simulateAndCap
 import { decodeFunctionResult, encodeFunctionData } from 'viem';
 import { ERC20_ABI, PERMIT2_ABI } from './chain.js';
 import { decodeCreateStream, describeBullTake, knownName } from './bull.js';
+import { decodeRouterSwap, ruleBreach, slippageBreach, valueBreach } from './limits.js';
+import { frontRun } from './stress.js';
+import { priceTokens } from './scorecard.js';
 
 // Anything this large is an "infinite" approval (MaxUint256 for ERC-20, MaxUint160 for Permit2).
 const UNLIMITED = 1n << 128n;
@@ -367,9 +371,9 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
       logs: [],
     });
 
-    const reject = (reason: string, code = -32000, outOfFunds = false): never => {
+    const reject = (reason: string, code = -32000, outOfFunds = false, extra: Partial<Take> = {}): never => {
       if (outOfFunds) reason = `${reason}. Out of practice ETH: run "stuntman fund ETH 1" to add more.`;
-      const take = { ...baseTake(), status: 'rejected' as TakeStatus, reason, summary: `Rejected: ${reason}` };
+      const take = { ...baseTake(), status: 'rejected' as TakeStatus, reason, summary: `Rejected: ${reason}`, ...extra };
       // Running out of practice money is a setup problem, not the agent's mistake:
       // the first miss isn't kept, so it never counts against the record.
       if (outOfFunds && !state.accountState.missedFunds) {
@@ -391,6 +395,16 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
     }
     if (req.chainId !== undefined && req.chainId !== cfg.chainId) {
       reject(`Transaction is signed for chain ${req.chainId}, but this is chain ${cfg.chainId}. It was not sent anywhere.`, -32602);
+    }
+
+    // Safety limits: the same rules stuntman/guard applies live.
+    // Limits set with "stuntman limits" apply to a running practice RPC at once.
+    const limits = inMemory() ? cfg.limits : (loadConfig()?.limits ?? cfg.limits);
+    const chainCall = <T>(method: string, params: unknown[] = []) => rpc.request<T>(method, params);
+    if (limits) {
+      const tx = { to: req.to ?? null, data: req.data };
+      const breach = ruleBreach(limits, tx) ?? (await slippageBreach(limits, chainCall, tx).catch(() => null));
+      if (breach) reject(`Safety limit: this transaction ${breach}. Nothing was sent.`, -32000, false, { limitBreach: breach });
     }
 
     // A Bull createStream carries a fee quote signed for one stream, so the exact
@@ -429,6 +443,14 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
       price = BigInt(await rpc.request<Hex>('eth_gasPrice'));
       feeCap = price;
     }
+    // Stress: a gas spike makes every take cost more, whatever the agent offered.
+    const stress = inMemory() ? cfg.stress : (loadConfig()?.stress ?? cfg.stress);
+    if (stress?.gasMultiplier && stress.gasMultiplier > 1) {
+      const m = BigInt(Math.round(stress.gasMultiplier * 100));
+      price = (price * m) / 100n;
+      if (feeCap < price) feeCap = price;
+      notes.push(`Stress: gas cost ${stress.gasMultiplier}x the real price.`);
+    }
 
     // A node refuses a transaction the account can't fund before running it.
     const upfront = req.value + (req.gas ?? 0n) * feeCap;
@@ -464,9 +486,23 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
     const permit2Code = await rpc.request<string>('eth_getCode', [PERMIT2_ADDRESS, 'latest']).catch(() => '0x');
     const permit2Live = !!permit2Code && permit2Code !== '0x';
 
+    // Stress: another trader's swap lands first, in the same block.
+    const ahead =
+      stress?.slippagePct && caps.simulateV1
+        ? await frontRun(chainCall, (calls, ov) => simulateV1(rpc, calls, { ...overrides, ...ov }), { to: req.to ?? null, data: req.data, value: req.value }, stress.slippagePct).catch(() => null)
+        : null;
+    if (stress?.slippagePct && !ahead && decodeRouterSwap(req.to ?? null, req.data)) {
+      notes.push('Stress: front-running only applies to swaps paid in ETH, so this one ran at the market price.');
+    }
+    if (stress?.slippagePct && !caps.simulateV1) notes.push('Stress: front-running needs eth_simulateV1, which this RPC lacks, so this swap ran at the market price.');
+
     if (caps.simulateV1) {
       backend = 'simulateV1';
-      const [first] = await simulateV1(rpc, [call], overrides);
+      const simOverrides = ahead ? { ...overrides, ...ahead.overrides } : overrides;
+      const lead = ahead ? [ahead.call] : [];
+      if (ahead) notes.push(ahead.note);
+      const firstRun = await simulateV1(rpc, [...lead, call], simOverrides);
+      const first = firstRun[firstRun.length - 1];
       const touched = touchedBy(first.logs, account);
       // Candidate spenders: anything the transaction talked to.
       const spenders = new Set<string>([lower(to), ...addressesInLogs(first.logs)]);
@@ -490,10 +526,10 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
       };
       const pre = readCalls(account, reads, permit2Live);
       const post = readCalls(account, reads, permit2Live);
-      const all = await simulateV1(rpc, [...pre, call, ...post], overrides);
+      const all = await simulateV1(rpc, [...pre, ...lead, call, ...post], simOverrides);
       const before = decodeReads(all.slice(0, pre.length), reads, permit2Live);
-      outcome = all[pre.length];
-      const after = decodeReads(all.slice(pre.length + 1), reads, permit2Live);
+      outcome = all[pre.length + lead.length];
+      const after = decodeReads(all.slice(pre.length + lead.length + 1), reads, permit2Live);
       if (outcome.success !== first.success) {
         notes.push('The transaction behaved differently on a second run, which usually means it depends on the exact block. Treat this take with care.');
       }
@@ -749,6 +785,24 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
       summary: '',
     };
     take.summary = summarize(take, gasCost);
+    if (limits && status === 'filled' && (limits.maxTradeUsd !== undefined || limits.dailyLossUsd !== undefined)) {
+      const dayAgo = Date.now() - 86_400_000;
+      const recent = readTakes().filter((t) => t.status === 'filled' && Date.parse(t.at) >= dayAgo).map((t) => t.changes);
+      const prices = await priceTokens(chainCall, [...changes, ...recent.flat()]).catch(() => new Map<string, number>());
+      const breach = valueBreach(limits, { changes, gasWei: gasCost }, recent, prices);
+      if (breach) {
+        // Nothing from this take is kept: the ledger stays as it was.
+        const fresh = readState(cfg.chainId, cfg.account);
+        fresh.accountState.nonce = state.accountState.nonce;
+        fresh.takeCount = id;
+        fresh.hashes[lower(txHash)] = id;
+        const reason = `Safety limit: this transaction ${breach}. Nothing was sent.`;
+        const refused: Take = { ...baseTake(), status: 'rejected', reason, summary: `Rejected: ${reason}`, limitBreach: breach };
+        writeState(fresh);
+        appendTake(refused);
+        throw new TakeRejected(reason, refused);
+      }
+    }
     writeState(state);
     appendTake(take);
     return take;
@@ -1113,6 +1167,7 @@ export async function fund(engine: Engine, asset: 'ETH' | Hex, amount: bigint): 
       if (next < 0n) throw new Error('That would take the practice ETH balance below zero.');
       state.accountState.eth = next.toString();
       delete state.accountState.missedFunds;
+      if (amount > 0n) (state.funds ??= []).push({ token: 'ETH', symbol: 'ETH', decimals: 18, amount: amount.toString(), at: new Date().toISOString() });
       writeState(state);
       return { symbol: 'ETH', decimals: 18, balance: next, visible: true };
     }
@@ -1134,6 +1189,7 @@ export async function fund(engine: Engine, asset: 'ETH' | Hex, amount: bigint): 
     if (next < 0n) throw new Error(`That would take the practice ${info.symbol} balance below zero.`);
     state.accountState.tokens[token] = next.toString();
     delete state.accountState.missedFunds;
+    if (amount > 0n) (state.funds ??= []).push({ token, symbol: info.symbol, decimals: info.decimals, amount: amount.toString(), at: new Date().toISOString() });
     writeState(state);
     return { symbol: info.symbol, decimals: info.decimals, balance: next, visible: true };
   });
