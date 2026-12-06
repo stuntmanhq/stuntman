@@ -51,7 +51,7 @@ describe('rpc client', () => {
   it('gives up with a clear message when the limit does not lift', async () => {
     limitNext = 10;
     const rpc = new RpcClient(url);
-    await assert.rejects(rpc.request('echo', [1]), (e) => e instanceof RpcError && /Too Many Requests|rate limiting/.test(e.message));
+    await assert.rejects(rpc.request('echo', [1]), (e) => e instanceof RpcError && /public node is busy/.test(e.message));
     limitNext = 0;
   });
 

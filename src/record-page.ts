@@ -45,7 +45,7 @@ export interface PageMeta {
 }
 
 /** Fills the page template: meta tags into the head, content into main. */
-export function fillTemplate(template: string, meta: PageMeta, main: string): string {
+export function fillTemplate(template: string, meta: PageMeta & { image?: string }, main: string): string {
   const head = [
     `<title>${esc(meta.title)}</title>`,
     `<meta name="description" content="${esc(meta.description)}">`,
@@ -55,7 +55,7 @@ export function fillTemplate(template: string, meta: PageMeta, main: string): st
     `<meta property="og:title" content="${esc(meta.title)}">`,
     `<meta property="og:description" content="${esc(meta.description)}">`,
     `<meta property="og:url" content="${esc(meta.url)}">`,
-    '<meta property="og:image" content="https://stuntmanhq.xyz/og.png">',
+    `<meta property="og:image" content="${esc(meta.image ?? 'https://stuntmanhq.xyz/og.png')}">`,
     '<meta property="og:image:width" content="1200">',
     '<meta property="og:image:height" content="630">',
     '<meta name="twitter:card" content="summary_large_image">',
@@ -175,7 +175,7 @@ export function renderRecordPage(input: RecordPageInput): { status: number; html
     <p><a class="btn" href="/a/${esc(account)}">See the whole record</a></p>
   </div>
 </main>`;
-    return { status: 200, html: fillTemplate(template, { title, description, url: `${pageUrl}/t/${t.take.id}`, status: 200 }, main) };
+    return { status: 200, html: fillTemplate(template, { title, description, url: `${pageUrl}/t/${t.take.id}`, status: 200, image: `${base}/og/a/${account}.png` }, main) };
   }
 
   const c = rec.counts;
@@ -230,7 +230,7 @@ export function renderRecordPage(input: RecordPageInput): { status: number; html
     ${rec.takes.length >= 200 ? '<p class="hint">Showing the latest 200 takes.</p>' : ''}
   </div>
 </main>`;
-  return { status: 200, html: fillTemplate(template, { title, description, url: pageUrl, status: 200 }, main) };
+  return { status: 200, html: fillTemplate(template, { title, description, url: pageUrl, status: 200, image: `${base}/og/a/${account}.png` }, main) };
 }
 
 export interface LeaderRow {

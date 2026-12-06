@@ -2,7 +2,7 @@
 // GAME, ElizaOS): each one is a JSON-RPC call to a Stuntman endpoint, either a
 // witness endpoint or a local practice RPC.
 import { parseUnits } from 'viem';
-import { formatTake } from './report.js';
+import { formatTake, sameRefusal } from './report.js';
 import { remoteCall, RemoteError } from './remote.js';
 import type { Take } from './store.js';
 import { planSwap, type Call } from './swap.js';
@@ -53,10 +53,12 @@ export function practiceActions(endpoint: string, via?: Call) {
         return { ok: take.status === 'filled', text: `${formatTake(take)}\nNothing was broadcast.` };
       } catch (err) {
         const latest = (await call<Take[]>('stuntman_takes', [1]).catch(() => []))[0];
-        if (err instanceof RemoteError && latest?.status === 'rejected' && Date.now() - Date.parse(latest.at) < 15_000) {
+        if (err instanceof RemoteError && latest?.status === 'rejected' && Date.now() - Date.parse(latest.at) < 15_000 && sameRefusal(latest, err)) {
           return { ok: false, text: `${formatTake(latest)}\nNothing was broadcast.` };
         }
-        return { ok: false, text: (err as Error).message };
+        const msg = (err as Error).message;
+        if (/Out of practice ETH/.test(msg)) return { ok: false, text: `Not saved as a take (a first out-of-funds miss never counts)\n${msg}` };
+        return { ok: false, text: msg };
       }
     },
 
@@ -71,13 +73,15 @@ export function practiceActions(endpoint: string, via?: Call) {
       } catch (err) {
         return { ok: false, text: (err as Error).message };
       }
+      // One "nothing was broadcast" for the whole swap, not one per take.
       const lines = [plan.describe];
+      const body = (t: string) => t.replace(/\n?Nothing was broadcast\.\s*$/, '');
       for (const tx of plan.txs) {
         const out = await this.send(tx.to, tx.data, tx.value.toString());
-        lines.push('', out.text);
-        if (!out.ok) return { ok: false, text: lines.join('\n') };
+        lines.push('', body(out.text));
+        if (!out.ok) return { ok: false, text: [...lines, 'Nothing was broadcast.'].join('\n') };
       }
-      return { ok: true, text: lines.join('\n') };
+      return { ok: true, text: [...lines, 'Nothing was broadcast.'].join('\n') };
     },
 
     async scorecard(): Promise<string> {

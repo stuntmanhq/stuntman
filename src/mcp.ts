@@ -11,7 +11,7 @@ import { checksum, fmt, isAddr, shortAddr } from './chain.js';
 import { readState, readTakes, resetPractice } from './store.js';
 import { balances, fund, runTake, TakeRejected, type Engine } from './engine.js';
 import { describeCapabilities } from './caps.js';
-import { readiness, formatTake } from './report.js';
+import { readiness, formatTake, sameRefusal } from './report.js';
 
 import { VERSION } from './version.js';
 import { RemoteError, remoteCall, remoteTake, remoteTakes } from './remote.js';
@@ -103,7 +103,7 @@ export function buildMcpServer(engine: Engine): McpServer {
     async ({ from, to, amount, slippage }) => {
       const actions = witness ? practiceActions(witness) : practiceActions('local', engineCall(engine));
       const out = await actions.swap(from, to, amount, slippage);
-      return out.ok ? text(`${out.text}\n\nNothing was broadcast.`) : errorText(out.text);
+      return out.ok ? text(out.text) : errorText(out.text);
     },
   );
 
@@ -148,7 +148,7 @@ export function buildMcpServer(engine: Engine): McpServer {
         } catch (err) {
           if (err instanceof RemoteError && err.code !== -32603) {
             const latest = (await remoteTakes(witness, 1).catch(() => []))[0];
-            if (latest?.status === 'rejected' && Date.now() - Date.parse(latest.at) < 15_000) {
+            if (latest?.status === 'rejected' && Date.now() - Date.parse(latest.at) < 15_000 && sameRefusal(latest, err)) {
               return errorText(`${formatTake(latest)}\n\nNothing was broadcast.`);
             }
           }

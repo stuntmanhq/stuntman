@@ -1,7 +1,7 @@
 ---
 name: stuntman
 description: "Needs the stuntman CLI (npm package stuntman). Practice trades on Robinhood Chain before they are real: simulated at the latest block with real prices and practice money, never broadcast, optionally witnessed on a public record."
-version: 0.3.0
+version: 0.3.1
 homepage: https://stuntmanhq.xyz
 metadata:
   openclaw:

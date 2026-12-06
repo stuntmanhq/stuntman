@@ -22,7 +22,7 @@ import { checksum, fmt, isAddr, readTokenInfo, PERMIT2_ADDRESS } from './chain.j
 import { detectCapabilities, describeCapabilities } from './caps.js';
 import { balances, createEngine, fund, runTake, TakeRejected } from './engine.js';
 import { readState, readTakes, resetPractice, statePath, takesPath, writeState } from './store.js';
-import { formatTake, readiness } from './report.js';
+import { formatTake, readiness, sameRefusal } from './report.js';
 import { engineCall, startProxy } from './proxy.js';
 import { practiceActions } from './practice.js';
 import { describeLimits, normalizeLimits, type Limits } from './limits.js';
@@ -575,7 +575,7 @@ async function cmdSend(flags: Flags): Promise<void> {
       hash = await remoteCall<string>(cfg.witness, 'eth_sendTransaction', [tx]);
     } catch (err) {
       const latest = (await remoteTakes(cfg.witness, 1).catch(() => []))[0];
-      if (latest?.status === 'rejected' && Date.now() - Date.parse(latest.at) < 15_000) {
+      if (latest?.status === 'rejected' && Date.now() - Date.parse(latest.at) < 15_000 && sameRefusal(latest, err)) {
         out(formatTake(latest));
         process.exitCode = 1;
         return;
@@ -613,7 +613,7 @@ async function cmdSwap(args: string[], flags: Flags): Promise<void> {
   const actions = cfg.witness ? practiceActions(cfg.witness) : practiceActions('local', engineCall(await createEngine(cfg)));
   const result = await actions.swap(from, to, amount, slippage);
   out(result.text);
-  out(cfg.witness ? 'Witnessed by Stuntman. Nothing was broadcast.' : 'Nothing was broadcast.');
+  if (cfg.witness) out(`Witnessed by Stuntman. Record: ${witnessBase()}/a/${checksum(cfg.account)}`);
   if (!result.ok) process.exitCode = 1;
 }
 

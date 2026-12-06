@@ -24,7 +24,10 @@ type RpcResponse = {
 };
 
 const TIMEOUT_MS = 30_000;
-const MAX_RETRIES = 4;
+const MAX_RETRIES = 6;
+/** Requests in flight to one node at a time: bursts are what trip public rate limits. */
+const MAX_IN_FLIGHT = 4;
+export const BUSY_MESSAGE = "The chain's public node is busy. Try again in a few seconds, or set STUNTMAN_RPC_URL to your own node.";
 const BATCH_LIMIT = 32;
 
 function isRateLimitError(parsed: unknown): boolean {
@@ -36,23 +39,36 @@ function isRateLimitError(parsed: unknown): boolean {
 export class RpcClient {
   readonly url: string;
   private nextId = 1;
+  private inFlight = 0;
+  private waiting: (() => void)[] = [];
 
   constructor(url: string) {
     this.url = url;
   }
 
   private async post(body: unknown): Promise<unknown> {
-    // Public nodes rate limit. Back off and retry a few times before giving up.
+    if (this.inFlight >= MAX_IN_FLIGHT) await new Promise<void>((r) => this.waiting.push(r));
+    this.inFlight++;
+    try {
+      return await this.postWithRetry(body);
+    } finally {
+      this.inFlight--;
+      this.waiting.shift()?.();
+    }
+  }
+
+  private async postWithRetry(body: unknown): Promise<unknown> {
+    // Public nodes rate limit. Back off and retry before giving up.
     for (let attempt = 0; ; attempt++) {
       const { status, parsed, retryAfter } = await this.postOnce(body);
       const limited = status === 429 || status === 502 || status === 503 || status === 504 || isRateLimitError(parsed);
       if (!limited || attempt >= MAX_RETRIES) {
         if (limited && !(parsed && typeof parsed === 'object')) {
-          throw new RpcError(429, `Upstream RPC is rate limiting requests (HTTP ${status}). Try again shortly, or set STUNTMAN_RPC_URL to your own node.`);
+          throw new RpcError(429, BUSY_MESSAGE);
         }
         return parsed;
       }
-      const wait = retryAfter ?? Math.min(4000, 300 * 2 ** attempt) + Math.floor(Math.random() * 100);
+      const wait = retryAfter ?? Math.min(8000, 400 * 2 ** attempt) + Math.floor(Math.random() * 250);
       await new Promise((r) => setTimeout(r, wait));
     }
   }
@@ -97,6 +113,7 @@ export class RpcClient {
       throw new RpcError(-32603, 'Upstream RPC returned an empty response');
     }
     if (parsed.error) {
+      if (isRateLimitError(parsed)) throw new RpcError(429, BUSY_MESSAGE);
       throw new RpcError(parsed.error.code, parsed.error.message, parsed.error.data);
     }
     return parsed.result as T;

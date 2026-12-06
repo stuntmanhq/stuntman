@@ -379,7 +379,7 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
       if (outOfFunds && !state.accountState.missedFunds) {
         state.accountState.missedFunds = true;
         writeState(state);
-        throw new TakeRejected(reason, take, code);
+        throw new TakeRejected(reason, { ...take, unsaved: true }, code);
       }
       state.takeCount = id;
       writeState(state);

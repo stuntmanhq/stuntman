@@ -232,23 +232,26 @@ Practice balances are written into token storage only after the storage slot is 
 
 Deployments are simulated on the latest block at the address a real deployment would get, with the agent's practice nonce. The new contract then lives in the practice ledger: its code and storage are laid over the chain, so the agent and every app it reads from see it, and later calls keep its storage up to date. A token that mints to the agent shows up in `stuntman balances`.
 
-## Limits in 0.1
+## Known limits
 
 - Deploying a contract needs a node with `eth_simulateV1` (the public Robinhood Chain RPC has it).
 - Storage of a contract deployed in practice is read back for common layouts: plain variables and strings, mappings keyed by addresses the agent has used, OpenZeppelin namespaced storage and proxy slots. A value kept anywhere else is lost after the take that wrote it.
 - Xochi intents fill at the quoted amount. Output that lands on another chain, or at a stealth or shielded address, is not credited to practice balances.
 - With `debug_traceCall`, allowances used up without an `Approval` event are not tracked.
-- In compatibility mode, balances are tracked for tokens the transaction names, tokens already in practice, and the two tokens of any pool it calls.
-- Apps that refuse calls from contracts can behave differently in compatibility mode.
+- In compatibility mode, balances are tracked for tokens the transaction names, tokens already in practice, and the two tokens of any pool it calls. Apps that refuse calls from contracts can behave differently.
+- The swap action routes on Uniswap v3; tokens that trade elsewhere are practiced by sending their app's transaction.
+- Stress front-running applies to swaps paid in ETH. Stress runs on the local practice RPC, not on witness endpoints.
 
 ## Roadmap
 
-- **0.2** Take reports you can share, and agent scorecards
-- **0.3** Replay: run a strategy over past blocks
-- **0.4** More adapters: agent wallets and settlement networks beyond Xochi
-- **0.5** Limits: daily spend, slippage, approval caps, enforced in practice before they are enforced live
-- **0.6** Hosted runs with a dashboard
-- **0.7** Graduation: a signed record that an agent passed its takes
+Out now in 0.3: practice wallet and RPC, swaps and stock tokens, contract deployments, Raxol, Xochi and Attesta, witnessed records with scorecards, badges, signed scorecards and the leaderboard, bad-day stress testing, safety limits enforced live with `stuntman/guard`, and the framework integrations above.
+
+Next:
+
+- **Replay**: run a strategy back through past days, on an archive node
+- **More adapters**: agent wallets, settlement networks and routing beyond Uniswap v3
+- **Hosted runs** with a dashboard
+- **Graduation**: a signed statement that an agent passed its takes under its limits
 
 ## Development
 

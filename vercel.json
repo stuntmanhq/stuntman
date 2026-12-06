@@ -92,6 +92,10 @@
     {
       "source": "/badge/:address",
       "destination": "/api/badge?address=:address"
+    },
+    {
+      "source": "/og/a/:address",
+      "destination": "/api/og?address=:address"
     }
   ],
   "crons": [
@@ -99,5 +103,10 @@
       "path": "/api/witness/settle",
       "schedule": "17 12 * * *"
     }
-  ]
+  ],
+  "functions": {
+    "api/og.js": {
+      "includeFiles": "assets/og/**"
+    }
+  }
 }

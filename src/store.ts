@@ -132,6 +132,8 @@ export interface Take {
   returnData?: Hex;
   /** Set when the take deployed a contract. */
   contractAddress?: Hex;
+  /** Set on a refusal that was not saved (the first out-of-funds miss), so it has no take number. */
+  unsaved?: boolean;
   /** Set when the take was refused for breaking the agent's safety limits. */
   limitBreach?: string;
   /** Set for intents settled through an intent network such as Xochi. */

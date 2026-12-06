@@ -41,6 +41,16 @@ describe('practice swaps', () => {
     await assert.rejects(resolveToken(call, 'NOPE'), /doesn't know the token "NOPE"/);
   });
 
+  it('numbers only saved takes: a first out-of-funds miss has no take number', async () => {
+    const huge = (10n ** 24n).toString();
+    const first = await actions.send('0x000000000000000000000000000000000000bEEF', undefined, huge);
+    assert.match(first.text, /^Not saved as a take/);
+    assert.match(first.text, /stuntman fund ETH 1/);
+    const second = await actions.send('0x000000000000000000000000000000000000bEEF', undefined, huge);
+    assert.match(second.text, new RegExp(`^Take ${readTakes().at(-1).id}: bad take`));
+    await fund(engine, 'ETH', 1n);
+  });
+
   it('swaps ETH for USDG through the direct pool', async () => {
     const plan = await planSwap(call, ctx.account.address, { from: 'ETH', to: 'USDG', amount: '0.1' });
     assert.equal(plan.route.hops.length, 1);
@@ -50,6 +60,7 @@ describe('practice swaps', () => {
     assert.equal(out.ok, true, out.text);
     assert.match(out.text, /Quote: 0\.1 ETH for 299\.\d+ USDG on Uniswap v3 \(the 0\.05% pool\)/);
     assert.match(out.text, /Swapped 0\.1 ETH for 299\.\d+ USDG/);
+    assert.equal(out.text.match(/Nothing was broadcast/g).length, 1);
   });
 
   it('buys a stock token through USDG when there is no direct pool', async () => {
@@ -226,6 +237,8 @@ describe('bad days on purpose', () => {
     assert.match(tight.text, /Too little received/);
     const loose = await actions.swap('ETH', 'USDG', '0.1', 6);
     assert.equal(loose.ok, true, loose.text);
+    assert.equal(tight.text.match(/Nothing was broadcast/g).length, 1);
+    assert.equal(loose.text.match(/Nothing was broadcast/g).length, 1);
     assert.match(readTakes().at(-1).notes.join(' '), /another trader bought .* ETH of the same token just ahead of this swap/);
     const got = Number(loose.text.match(/Swapped 0\.1 ETH for ([\d.]+) USDG/)[1]);
     assert.ok(got < 295 && got > 280, `paid about 3% more: ${got}`);

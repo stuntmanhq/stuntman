@@ -123,16 +123,30 @@ const pathOf = (r: Route): Hex =>
     [r.hops[0].tokenIn, ...r.hops.flatMap((h) => [h.fee, h.tokenOut])] as never,
   );
 
+/** A quote that fails because there is no pool is a miss; a busy node is an error the user should see. */
+const passBusy = (err: unknown): null => {
+  const e = err as { code?: number; message?: string };
+  if (e?.code === 429 || /busy|too many requests|rate limit/i.test(e?.message ?? '')) throw err;
+  return null;
+};
+
+/** Runs quote calls a few at a time, so a public node isn't hit with a burst. */
+async function inBatches<T>(jobs: (() => Promise<T>)[], size = 4): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < jobs.length; i += size) out.push(...(await Promise.all(jobs.slice(i, i + size).map((j) => j()))));
+  return out;
+}
+
 /** The best Uniswap v3 route for an exact input: every fee tier, direct and through WETH or USDG. */
 export async function bestRoute(call: Call, tokenIn: string, tokenOut: string, amountIn: bigint): Promise<Route | null> {
   const a = tokenIn.toLowerCase();
   const b = tokenOut.toLowerCase();
-  const tries: Promise<Route | null>[] = [];
+  const tries: (() => Promise<Route | null>)[] = [];
   for (const fee of FEES) {
-    tries.push(
+    tries.push(() =>
       read<readonly [bigint]>(call, UNISWAP.quoter, QUOTER, 'quoteExactInputSingle', [{ tokenIn: a, tokenOut: b, amountIn, fee, sqrtPriceLimitX96: 0n }])
         .then((r) => ({ hops: [{ tokenIn: a, tokenOut: b, fee }], amountOut: r[0] }))
-        .catch(() => null),
+        .catch(passBusy),
     );
   }
   for (const mid of [WETH, USDG]) {
@@ -140,15 +154,15 @@ export async function bestRoute(call: Call, tokenIn: string, tokenOut: string, a
     for (const f1 of [500, 3000, 10000]) {
       for (const f2 of [500, 3000, 10000]) {
         const route: Route = { hops: [{ tokenIn: a, tokenOut: mid, fee: f1 }, { tokenIn: mid, tokenOut: b, fee: f2 }], amountOut: 0n };
-        tries.push(
+        tries.push(() =>
           read<readonly [bigint]>(call, UNISWAP.quoter, QUOTER, 'quoteExactInput', [pathOf(route), amountIn])
             .then((r) => ({ ...route, amountOut: r[0] }))
-            .catch(() => null),
+            .catch(passBusy),
         );
       }
     }
   }
-  const found = (await Promise.all(tries)).filter((r): r is Route => !!r && r.amountOut > 0n);
+  const found = (await inBatches(tries)).filter((r): r is Route => !!r && r.amountOut > 0n);
   found.sort((x, y) => (y.amountOut > x.amountOut ? 1 : y.amountOut < x.amountOut ? -1 : x.hops.length - y.hops.length));
   return found[0] ?? null;
 }

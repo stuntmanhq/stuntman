@@ -11,7 +11,7 @@ function signed(delta: bigint, decimals: number): string {
 
 export function formatTake(take: Take, detailed = false): string {
   const label = take.status === 'filled' ? 'filled' : take.status === 'reverted' ? 'bad take (reverted)' : 'bad take (rejected)';
-  const lines = [`Take ${take.id}: ${label}`, take.summary];
+  const lines = [take.unsaved ? 'Not saved as a take (a first out-of-funds miss never counts)' : `Take ${take.id}: ${label}`, take.summary];
   if (take.changes.length) {
     lines.push('');
     for (const c of take.changes) {
@@ -73,4 +73,11 @@ export function readiness(takes: Take[]): Readiness {
     },
   ];
   return { total: takes.length, filled, bad, ready: checks.every((c) => c.pass), checks };
+}
+
+/** Whether a send's error is the refusal recorded as this take (and not an older one). */
+export function sameRefusal(take: { reason?: string }, err: unknown): boolean {
+  const msg = (err as Error)?.message ?? '';
+  const reason = take.reason ?? '';
+  return !!reason && (msg.includes(reason.slice(0, 60)) || reason.includes(msg.slice(0, 60)));
 }

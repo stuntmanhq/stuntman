@@ -58,7 +58,7 @@ export interface Scorecard {
 
 /** A take as the scorecard reads it. */
 export function asScored(t: { id: number; status: string; changes: ScoredChange[]; request?: { to: string | null; data: string }; approvals?: { amount: string }[]; limitBreach?: string }): ScoredTake {
-  return { id: t.id, status: t.status as ScoredTake['status'], changes: t.changes, request: t.request, approvals: t.approvals, limitBreach: t.limitBreach };
+  return { id: t.id, status: t.status as ScoredTake['status'], changes: t.changes ?? [], request: t.request, approvals: t.approvals, limitBreach: t.limitBreach };
 }
 
 const keyOf = (token: string) => (token === 'ETH' ? 'eth' : token.toLowerCase());

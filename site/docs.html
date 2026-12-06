@@ -74,7 +74,7 @@
         <li><a href="#deploys">Deploying contracts</a></li>
         <li><a href="#simulation">Simulation</a></li>
         <li><a href="#rpc-node">Your RPC node</a></li>
-        <li><a href="#limits">Limits in 0.1</a></li>
+        <li><a href="#limits">Known limits</a></li>
         <li><a href="#roadmap">Roadmap</a></li>
         <li><a href="#faq">Questions</a></li>
       </ol>
@@ -278,7 +278,7 @@ PRIORS_MAX_SPEND_USD=0</code></pre>
       <h3 id="openclaw">OpenClaw</h3>
       <p>Add the Stuntman skill and ask your agent to practice a trade before making it. The skill uses the <code>stuntman</code> command line, including <code>stuntman send</code> for one practice take. One command installs it into your OpenClaw skills folder:</p>
 <pre class="code"><code>npx stuntman connect openclaw --install   <span class="c"># copies it to ~/.openclaw/skills/stuntman</span></code></pre>
-      <p>Pass <code>--dir</code> to install into another skills folder.</p>
+      <p>Pass <code>--dir</code> to install into another skills folder. A ClawHub listing is on the way; until then this command is the install.</p>
 
       <h2 id="attesta">Attesta GPU rentals</h2>
       <p>Attesta rents H100 and H200 GPUs to agents, paid in USDG through Bull streams that the agent's own wallet opens. Stuntman runs a practice copy of the Attesta API, so an agent can go through a whole rental before it spends real USDG.</p>
@@ -396,25 +396,34 @@ stuntman doctor                    <span class="c"># what your RPC node supports
       <pre class="code"><code>STUNTMAN_RPC_URL=https://your-endpoint npx stuntman doctor</code></pre>
       <p><code>doctor</code> shows which simulation method that node supports.</p>
 
-      <h2 id="limits">Limits in 0.1</h2>
+      <h2 id="limits">Known limits</h2>
       <ul>
         <li>Deploying a contract needs a node with <code>eth_simulateV1</code>. The public Robinhood Chain RPC has it.</li>
         <li>Storage of a contract deployed in practice is read back for common layouts: plain variables and strings, mappings keyed by addresses the agent has used, OpenZeppelin namespaced storage and proxy slots. A value kept anywhere else is lost after the take that wrote it.</li>
         <li>Xochi intents fill at the quoted amount. Output that lands on another chain, or at a stealth or shielded address, is not credited to practice balances.</li>
         <li>With <code>debug_traceCall</code>, allowances used up without an Approval event are not tracked.</li>
         <li>In compatibility mode, balances are tracked for tokens the send names, tokens already in practice, and the two tokens of any pool it calls. Apps that refuse calls from contracts can behave differently.</li>
-        <li>Other apps that hold their own keys and sign for the agent need an adapter of their own. More arrive in 0.4.</li>
+        <li>Other apps that hold their own keys and sign for the agent need an adapter of their own.</li>
+        <li>The swap action routes on Uniswap v3. A token that trades elsewhere is practiced by sending the transaction its app builds.</li>
+        <li>Stress front-running applies to swaps paid in ETH, and needs a node with <code>eth_simulateV1</code>. Stress runs on the local practice RPC, not on witness endpoints.</li>
+        <li>Replaying a past session isn't possible on the public Robinhood Chain RPC, which keeps only recent state.</li>
       </ul>
 
       <h2 id="roadmap">Roadmap</h2>
+      <p>Out now, in 0.3:</p>
       <ul>
-        <li><strong>0.1, out now.</strong> Practice wallet and RPC, takes, practice ledger, contract deployments, Raxol and Xochi intents, go-live checklist, and witnessed practice with public records.</li>
-        <li><strong>0.2.</strong> Shareable take reports and agent scorecards.</li>
-        <li><strong>0.3.</strong> Replay: run a strategy back through days that already happened.</li>
-        <li><strong>0.4.</strong> More adapters: agent wallets and settlement networks beyond Xochi.</li>
-        <li><strong>0.5.</strong> Limits: spend, slippage and approval caps, enforced in practice before they are enforced live.</li>
-        <li><strong>0.6.</strong> Hosted runs with a dashboard.</li>
-        <li><strong>0.7.</strong> Graduation: a signed statement, on top of the witnessed record, that an agent passed its takes.</li>
+        <li><strong>Practice.</strong> Practice wallet and RPC, takes, practice ledger, contract deployments, swaps and Robinhood stock tokens on Uniswap v3, Raxol and Xochi intents, Attesta GPU rentals.</li>
+        <li><strong>Proof.</strong> Witnessed practice with public records, a scorecard with a ready or not-yet verdict, badges, a signed scorecard, link previews and the leaderboard.</li>
+        <li><strong>Bad days.</strong> Front-running, bad price feeds, a flaky connection, slow answers and gas spikes, on purpose.</li>
+        <li><strong>Safety limits.</strong> Trade size, daily loss, slippage, allowed tokens and approvals, practiced here and enforced live with <code>stuntman/guard</code>.</li>
+        <li><strong>Frameworks.</strong> MCP, OpenAI Agents SDK, LangChain, Coinbase AgentKit, Virtuals GAME, ElizaOS, OpenClaw and Priors.</li>
+      </ul>
+      <p>Coming next:</p>
+      <ul>
+        <li><strong>Replay.</strong> Run a strategy back through days that already happened, on an archive node.</li>
+        <li><strong>More adapters.</strong> Agent wallets and settlement networks beyond Xochi, and routing beyond Uniswap v3.</li>
+        <li><strong>Hosted runs</strong> with a dashboard.</li>
+        <li><strong>Graduation.</strong> A signed statement that an agent passed its takes under its limits, ready to show when it goes live.</li>
       </ul>
 
       <h2 id="faq">Questions</h2>
