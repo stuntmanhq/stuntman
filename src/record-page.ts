@@ -3,7 +3,7 @@
 // to the record and unfurls with a preview card. Every value from a take is
 // escaped: token symbols and summaries can come from any contract.
 
-import { formatUnits } from 'viem';
+import { formatUnits, getAddress } from 'viem';
 import type { AgentRecord, WitnessedTake } from './witness.js';
 import type { Take } from './store.js';
 
@@ -121,7 +121,7 @@ export function renderRecordPage(input: RecordPageInput): { status: number; html
     const text = valid ? 'No witnessed agent has this address yet.' : 'That is not a wallet address.';
     return { status: 404, html: fillTemplate(template, { title, description: text, url: `${base}/witness`, status: 404 }, missing(text)) };
   }
-  const account = rec.account;
+  const account = getAddress(rec.account);
   const pageUrl = `${base}/a/${account}`;
 
   if (input.takeId !== undefined) {
