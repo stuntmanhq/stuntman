@@ -488,3 +488,80 @@ contract BrokenDeploy {
         revert("cannot deploy");
     }
 }
+
+/// USDG stand-in for the canonical address: 6 decimals, balances at slot 0, allowances at slot 1.
+contract TestUSDG {
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+
+    function symbol() external pure returns (string memory) {
+        return "USDG";
+    }
+
+    function decimals() external pure returns (uint8) {
+        return 6;
+    }
+
+    function mint(address to, uint256 amount) external {
+        balanceOf[to] += amount;
+        emit Transfer(address(0), to, amount);
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        emit Approval(msg.sender, spender, amount);
+        return true;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        require(balanceOf[msg.sender] >= amount, "insufficient balance");
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        emit Transfer(msg.sender, to, amount);
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        require(allowance[from][msg.sender] >= amount, "insufficient allowance");
+        allowance[from][msg.sender] -= amount;
+        require(balanceOf[from] >= amount, "insufficient balance");
+        balanceOf[from] -= amount;
+        balanceOf[to] += amount;
+        emit Transfer(from, to, amount);
+        return true;
+    }
+}
+
+/// Bull Streams stand-in with the live createStream word layout (selector 0x7257808e):
+/// payee, arbiter, token, amount, start, duration, fee quote offset, feeWei, fee expiry, ...
+contract TestBullStreams {
+    event StreamCreated(uint256 indexed id, address indexed payer, address indexed payee, address arbiter, address asset, uint256 amount, uint64 start, uint64 end);
+
+    uint256 public nextId = 1000;
+
+    fallback() external payable {
+        require(msg.sig == bytes4(0x7257808e), "unknown function");
+        address payee = address(uint160(uint256(_word(0))));
+        address arbiter = address(uint160(uint256(_word(1))));
+        address token = address(uint160(uint256(_word(2))));
+        uint256 amount = uint256(_word(3));
+        uint256 duration = uint256(_word(5));
+        uint256 feeWei = uint256(_word(7));
+        uint256 expiry = uint256(_word(8));
+        require(msg.value == feeWei, "fee");
+        require(block.timestamp <= expiry, "fee quote expired");
+        (bool ok, bytes memory ret) = token.call(abi.encodeWithSignature("transferFrom(address,address,uint256)", msg.sender, address(this), amount));
+        require(ok && (ret.length == 0 || abi.decode(ret, (bool))), "transfer failed");
+        uint256 id = nextId++;
+        emit StreamCreated(id, msg.sender, payee, arbiter, token, amount, uint64(block.timestamp), uint64(block.timestamp + duration));
+    }
+
+    function _word(uint256 i) private pure returns (bytes32 w) {
+        assembly {
+            w := calldataload(add(4, mul(i, 32)))
+        }
+    }
+}

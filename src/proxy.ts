@@ -13,6 +13,7 @@ import { readState, readTakes, findTakeByHash, type Take } from './store.js';
 import { runTake, balances, TakeRejected, type Engine, type TxRequest } from './engine.js';
 import { describeCapabilities } from './caps.js';
 import { handleXochi } from './xochi.js';
+import { handleAttesta, localAttestaContext } from './attesta.js';
 
 type JsonRpcRequest = { jsonrpc?: string; id?: unknown; method?: unknown; params?: unknown };
 type JsonRpcResponse = { jsonrpc: '2.0'; id: unknown; result?: unknown; error?: { code: number; message: string; data?: unknown } };
@@ -378,6 +379,33 @@ function serveXochi(engine: Engine, req: http.IncomingMessage, res: http.ServerR
   });
 }
 
+function serveAttesta(engine: Engine, req: http.IncomingMessage, res: http.ServerResponse, opts: ProxyOptions): void {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  req.on('data', (c: Buffer) => {
+    size += c.length;
+    if (size > MAX_BODY) {
+      res.writeHead(413).end();
+      req.destroy();
+      return;
+    }
+    chunks.push(c);
+  });
+  req.on('end', async () => {
+    const body = chunks.length ? Buffer.concat(chunks).toString('utf8') : undefined;
+    const url = new URL(req.url ?? '/', 'http://local');
+    try {
+      const out = await handleAttesta(localAttestaContext(engine), req.method ?? 'GET', url.pathname.replace(/^\/attesta/, ''), url.search, req.headers, req.method === 'GET' ? undefined : body);
+      res.writeHead(out.status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(out.body));
+    } catch (err) {
+      opts.onError?.(`attesta: ${(err as Error).message}`);
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { code: 'internal', message: (err as Error).message } }));
+    }
+  });
+}
+
 export function startProxy(engine: Engine, opts: ProxyOptions): Promise<http.Server> {
   const server = http.createServer((req, res) => {
     // Only local pages may talk to the practice RPC. A random website open in
@@ -394,7 +422,7 @@ export function startProxy(engine: Engine, opts: ProxyOptions): Promise<http.Ser
     if (origin) {
       res.setHeader('access-control-allow-origin', origin);
       res.setHeader('vary', 'origin');
-      res.setHeader('access-control-allow-headers', 'content-type, authorization, x-xochi-delegation, x-xochi-read-token');
+      res.setHeader('access-control-allow-headers', 'content-type, authorization, idempotency-key, x-xochi-delegation, x-xochi-read-token');
       res.setHeader('access-control-allow-methods', 'POST, GET, OPTIONS');
     }
     if (req.method === 'OPTIONS') {
@@ -403,6 +431,10 @@ export function startProxy(engine: Engine, opts: ProxyOptions): Promise<http.Ser
     }
     if ((req.url ?? '').startsWith('/xochi/')) {
       serveXochi(engine, req, res, opts);
+      return;
+    }
+    if ((req.url ?? '').startsWith('/attesta/')) {
+      serveAttesta(engine, req, res, opts);
       return;
     }
     if (req.method === 'GET') {

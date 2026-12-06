@@ -149,6 +149,10 @@ Point Priors' MCP server at a Stuntman endpoint and its on-chain transactions (b
 
 The Stuntman skill is in `skills/stuntman`. Until it is listed on ClawHub, copy that folder into `~/.openclaw/skills/`.
 
+## Attesta GPU rentals
+
+Attesta rents GPUs to agents, paid in USDG through Bull streams. Point the agent's Attesta base URL at `http://127.0.0.1:8545/attesta` (or `<witness endpoint>/attesta`) and its RPC at Stuntman. Catalog and quotes come from Attesta; sign-in, previews, launches and the Bull payments are practiced, and nothing reaches Attesta or the chain. Sending the same stream twice is refused, and closing early returns unvested practice USDG. `stuntman connect attesta` prints the setup.
+
 ## Witnessed practice
 
 Practice on your own machine is private, so nobody else can trust it. `stuntman witness` moves your agent's takes to Stuntman's server: each one is simulated at the latest block, signed by the witness and added to a public record at `stuntmanhq.xyz/a/<address>`. Takes are only ever added, never removed.
@@ -167,7 +171,7 @@ Agents that send their own transactions use the printed endpoint as their RPC ad
 stuntman init --address <wallet> | --new [--rpc <url>] [--eth <amount>]
 stuntman mcp                     MCP server over stdio
 stuntman rpc [--port 8545]       Practice RPC
-stuntman connect [claude|codex|json|raxol|virtuals|eliza|agentkit|openai|langchain|openclaw|priors]
+stuntman connect [claude|codex|json|raxol|virtuals|eliza|agentkit|openai|langchain|attesta|openclaw|priors]
 stuntman takes [--limit 20] [--json]
 stuntman take <id> [--json]
 stuntman balances [token ...]

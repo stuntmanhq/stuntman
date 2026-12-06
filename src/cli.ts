@@ -67,7 +67,7 @@ Start
 Connect your agent
   stuntman mcp                       Practice wallet as an MCP server (stdio)
   stuntman rpc [--port 8545]         Practice RPC for agents that send their own transactions
-  stuntman connect [claude|codex|json|raxol|virtuals|eliza|agentkit|openai|langchain|openclaw|priors]  Print the setup line for your agent
+  stuntman connect [claude|codex|json|raxol|virtuals|eliza|agentkit|openai|langchain|attesta|openclaw|priors]  Print the setup line for your agent
 
 Watch the takes
   stuntman takes [--limit 20]        Recent takes
@@ -125,6 +125,17 @@ function connectLines(target: string): string {
         '',
         '# In code, the Xochi config raxol_payments takes:',
         `%{base_url: "http://127.0.0.1:${DEFAULT_PORT}/xochi", auth: {:member, token}}`,
+      ].join('\n');
+    case 'attesta':
+      return [
+        '# Attesta GPU rentals: launches and Bull stream payments are practiced, never sent to Attesta.',
+        `# Local practice: run "${rpc}", then point the agent at:`,
+        `#   Attesta base URL   http://127.0.0.1:${DEFAULT_PORT}/attesta`,
+        `#   RPC for the Bull steps   http://127.0.0.1:${DEFAULT_PORT}`,
+        `# Witnessed: run "${installed ? 'stuntman' : 'npx stuntman'} witness" and use <endpoint>/attesta as the base URL, <endpoint> as the RPC.`,
+        '',
+        '# Sign in through the practice API (POST /v1/auth/challenge, then /v1/auth/login) for a practice key.',
+        '# Your real Attesta key is never needed. Give the practice account ETH and USDG with "stuntman fund".',
       ].join('\n');
     case 'priors':
       return [
@@ -212,7 +223,7 @@ function connectLines(target: string): string {
         '',
         `Agents that send their own transactions: run "${rpc}" and use http://127.0.0.1:${DEFAULT_PORT} as the RPC address.`,
         `Raxol agents: run "${rpc}", then "${installed ? 'stuntman' : 'npx stuntman'} connect raxol" for the two settings.`,
-        `Virtuals GAME agents: "${installed ? 'stuntman' : 'npx stuntman'} connect virtuals". ElizaOS: "connect eliza". AgentKit: "connect agentkit". OpenAI Agents: "connect openai". LangChain: "connect langchain". OpenClaw: "connect openclaw". Priors: "connect priors".`,
+        `Virtuals GAME agents: "${installed ? 'stuntman' : 'npx stuntman'} connect virtuals". ElizaOS: "connect eliza". AgentKit: "connect agentkit". OpenAI Agents: "connect openai". LangChain: "connect langchain". Attesta: "connect attesta". OpenClaw: "connect openclaw". Priors: "connect priors".`,
       ].join('\n');
   }
 }
@@ -419,6 +430,7 @@ async function cmdRpc(flags: Flags): Promise<void> {
   err(`Practicing as ${checksum(cfg.account)} on chain ${cfg.chainId}, reads from ${cfg.rpcUrl}`);
   err(`Simulation: ${describeCapabilities(engine.caps)}. Nothing sent here is ever broadcast.`);
   err(`Xochi practice gateway on http://${host}:${port}/xochi (quotes from ${xochiUrl()}, executes stay here).`);
+  err(`Attesta practice API on http://${host}:${port}/attesta (GPU catalog and quotes from Attesta, rentals practiced here).`);
   err('Press Ctrl+C to stop.');
 }
 
@@ -452,6 +464,7 @@ async function cmdWitness(args: string[], flags: Flags): Promise<void> {
     out('');
     out('The agent signs as usual; Stuntman simulates every transaction it sends there and broadcasts nothing.');
     out('Practice money for this agent: the endpoint accepts stuntman_fund, or use the GAME worker\'s add_practice_money.');
+    out(`Attesta GPU rentals in practice: use ${endpoint}/attesta as the Attesta base URL.`);
     return;
   }
   const cfg = requireConfig();
@@ -476,6 +489,7 @@ async function cmdWitness(args: string[], flags: Flags): Promise<void> {
   out('The Stuntman MCP tools now send through the witness. Agents that send their own');
   out('transactions: use the endpoint above as the RPC address.');
   out('Practice money on the witness is separate: add some with "stuntman fund ETH 1".');
+  out(`Attesta GPU rentals in practice: use ${endpoint}/attesta as the Attesta base URL.`);
   if (conf?.freeTakes !== undefined) {
     out('');
     out(

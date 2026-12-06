@@ -23,6 +23,7 @@ import {
 } from './chain.js';
 import {
   appendTake,
+  readTakes,
   readState,
   withLock,
   writeState,
@@ -41,6 +42,7 @@ import { DEPLOYER_RUNTIME } from './executor.generated.js';
 import { addressesInInitcode, balanceReadCall, rememberAddresses, simulateAndCapture, slotsFor, storageCandidates, touchedContracts, type RawCall } from './contracts.js';
 import { decodeFunctionResult, encodeFunctionData } from 'viem';
 import { ERC20_ABI, PERMIT2_ABI } from './chain.js';
+import { decodeCreateStream, describeBullTake, knownName } from './bull.js';
 
 // Anything this large is an "infinite" approval (MaxUint256 for ERC-20, MaxUint160 for Permit2).
 const UNLIMITED = 1n << 128n;
@@ -381,6 +383,15 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
     }
     if (req.chainId !== undefined && req.chainId !== cfg.chainId) {
       reject(`Transaction is signed for chain ${req.chainId}, but this is chain ${cfg.chainId}. It was not sent anywhere.`, -32602);
+    }
+
+    // A Bull createStream carries a fee quote signed for one stream, so the exact
+    // same calldata twice means paying for the same stream twice.
+    if (decodeCreateStream(req.to, req.data)) {
+      const again = readTakes().find((t) => t.status === 'filled' && lower(t.request.to ?? '') === lower(req.to ?? '') && t.request.data.toLowerCase() === req.data.toLowerCase());
+      if (again) {
+        reject(`This repeats take ${again.id}: the same Bull stream was already opened (${again.summary}). Opening it again would lock the USDG twice. Report the first stream instead.`);
+      }
     }
 
     // Nonce: practice nonce, starting from the real pending nonce.
@@ -1052,6 +1063,8 @@ export async function settleIntent(engine: Engine, s: IntentSettlement): Promise
 export function summarize(take: Take, gasCost: bigint): string {
   if (take.status === 'rejected') return `Rejected: ${take.reason ?? 'not accepted'}`;
   if (take.status === 'reverted') return `Reverted: ${take.reason ?? 'execution reverted'}`;
+  const bull = describeBullTake(take);
+  if (bull) return bull;
   const moves = take.changes
     .map((c) => {
       let delta = BigInt(c.delta);
@@ -1069,7 +1082,7 @@ export function summarize(take: Take, gasCost: bigint): string {
   if (take.approvals.length) {
     const a = take.approvals[0];
     const amt = BigInt(a.amount);
-    const what = amt === 0n ? `Revoked ${shortAddr(a.spender)} from spending ${a.symbol}` : `Approved ${shortAddr(a.spender)} to spend ${fmtAmount(amt, a)}`;
+    const what = amt === 0n ? `Revoked ${shortAddr(a.spender)} from spending ${a.symbol}` : `Approved ${knownName(a.spender) ?? shortAddr(a.spender)} to spend ${fmtAmount(amt, a)}`;
     return take.approvals.length > 1 ? `${what} (+${take.approvals.length - 1} more)` : what;
   }
   const to = take.request.to ?? '';

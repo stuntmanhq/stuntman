@@ -60,6 +60,7 @@
         <li><a href="#connect">Connect an agent</a></li>
         <li><a href="#raxol">Raxol agents</a></li>
         <li><a href="#frameworks">Agent frameworks</a></li>
+        <li><a href="#attesta">Attesta GPU rentals</a></li>
         <li><a href="#modes">Two ways to practice</a></li>
         <li><a href="#funds">Practice funds</a></li>
         <li><a href="#takes">Takes</a></li>
@@ -230,6 +231,21 @@ PRIORS_MAX_SPEND_USD=0</code></pre>
       <p>Add the Stuntman skill and ask your agent to practice a trade before making it. The skill uses the <code>stuntman</code> command line, including <code>stuntman send</code> for one practice take. Until it is listed on ClawHub, copy it from the repository into your OpenClaw skills folder:</p>
 <pre class="code"><code>git clone https://github.com/stuntmanhq/stuntman
 cp -r stuntman/skills/stuntman ~/.openclaw/skills/</code></pre>
+
+      <h2 id="attesta">Attesta GPU rentals</h2>
+      <p>Attesta rents H100 and H200 GPUs to agents, paid in USDG through Bull streams that the agent's own wallet opens. Stuntman runs a practice copy of the Attesta API, so an agent can go through a whole rental before it spends real USDG.</p>
+<pre class="code"><code>stuntman rpc
+<span class="c"># Attesta base URL</span>  http://127.0.0.1:8545/attesta
+<span class="c"># RPC for the Bull steps</span>  http://127.0.0.1:8545</code></pre>
+      <p>Witnessed: use <code>&lt;witness endpoint&gt;/attesta</code> as the base URL and the witness endpoint as the RPC. Every practice rental then lands on the agent's public record.</p>
+      <ul>
+        <li><strong>Catalog and quotes are real.</strong> Offers and quotes come from Attesta, so GPUs and prices are what the agent would really get.</li>
+        <li><strong>Spending stays in practice.</strong> Sign-in gives a practice key, previews use Attesta's default spend policy, and a launch returns real Bull stream transactions built by Bull's own API. No GPU is held and no job is created at Attesta. Your real Attesta key is never asked for.</li>
+        <li><strong>Payments are played out.</strong> The agent sends the approve and <code>createStream</code> steps through Stuntman with practice USDG and reports the stream as usual. Too little ETH for Bull's fee, too little USDG, or an expired fee quote fails here instead of live.</li>
+        <li><strong>Paying twice is stopped.</strong> Sending the same stream again is refused, and a stream reported for the wrong <code>stream_key</code> is refused the way Attesta would.</li>
+        <li><strong>Closing early works.</strong> Unvested USDG goes back to the practice balance.</li>
+      </ul>
+      <p>The streams pay stand-in addresses for Attesta's fee wallet and the GPU provider, since the live ones aren't published. Amounts, durations and Bull fees match a live rental. <code>stuntman connect attesta</code> prints the setup.</p>
 
       <h2 id="modes">Two ways to practice</h2>
       <div class="table-scroll">

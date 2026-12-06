@@ -29,6 +29,8 @@ import { createEngine, fund } from './engine.js';
 import { hashToObject, type KV } from './kv.js';
 import { launchSettings, type LaunchSettings } from './launch.js';
 import { handle } from './proxy.js';
+import { emptyBook, handleAttesta, type AttestaBook, type AttestaContext, type AttestaResponse } from './attesta.js';
+import { USDG } from './bull.js';
 import { RpcClient } from './rpc.js';
 import { withMemoryStore, type Hex, type MemoryStore, type PracticeState, type Take } from './store.js';
 
@@ -715,4 +717,51 @@ export async function settle(env: WitnessEnv): Promise<Settlement | { skipped: s
   } finally {
     await unlock();
   }
+}
+
+// ---------- Attesta practice API, witnessed ----------
+
+/**
+ * The Attesta practice API on a witness endpoint (/w/<key>/attesta/v1/...).
+ * Its jobs live with the agent's witness record, and its stream checks read
+ * the agent's witnessed takes.
+ */
+export async function witnessAttesta(
+  env: WitnessEnv,
+  secret: string,
+  method: string,
+  path: string,
+  query: string,
+  headers: Record<string, string | string[] | undefined>,
+  body: string | undefined,
+): Promise<AttestaResponse> {
+  const account = /^[0-9a-f]{48}$/.test(secret) ? await env.kv.cmd<string | null>('GET', `w:key:${secret}`) : null;
+  if (!account) return { status: 404, body: { error: { code: 'unknown_endpoint', message: 'Unknown witness endpoint. Run `stuntman witness` to get one.' } } };
+  const ctx: AttestaContext = {
+    account,
+    chainId: env.chainId,
+    async readBook() {
+      const raw = await env.kv.cmd<string | null>('GET', `w:attesta:${account}`);
+      return raw ? { ...emptyBook(), ...(JSON.parse(raw) as AttestaBook) } : emptyBook();
+    },
+    async writeBook(book) {
+      await env.kv.cmd('SET', `w:attesta:${account}`, JSON.stringify(book));
+    },
+    async takes(hashes) {
+      const recent = ((await env.kv.cmd<string[]>('LRANGE', `w:takes:${account}`, -RECENT, -1)) ?? []).map((r) => (JSON.parse(r) as { take: Take }).take);
+      const older: Take[] = [];
+      for (const h of hashes.slice(0, 10)) {
+        if (!/^0x[0-9a-fA-F]{64}$/.test(h) || recent.some((t) => lower(t.txHash) === lower(h))) continue;
+        const rec = await env.kv.cmd<string | null>('GET', `w:tx:${lower(h)}`);
+        if (rec) older.push((JSON.parse(rec) as { take: Take }).take);
+      }
+      return [...older, ...recent].filter((t) => lower(t.account) === lower(account));
+    },
+    async credit(raw) {
+      const out = (await witnessRpc(env, secret, { jsonrpc: '2.0', id: 1, method: 'stuntman_fund', params: [USDG, raw.toString()] })) as { error?: { message: string } };
+      if (out?.error) throw new Error(out.error.message);
+    },
+    fetcher: env.fetcher,
+  };
+  return handleAttesta(ctx, method, path, query, headers, body);
 }
