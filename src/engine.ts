@@ -494,6 +494,9 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
     if (stress?.slippagePct && !ahead && decodeRouterSwap(req.to ?? null, req.data)) {
       notes.push('Stress: front-running only applies to swaps paid in ETH, so this one ran at the market price.');
     }
+    if (stress?.feedSkewPct && decodeRouterSwap(req.to ?? null, req.data)) {
+      notes.push(`Stress: the price feed was ${stress.feedSkewPct}% stale, reading too high. A minimum set from it can be more than the pool pays.`);
+    }
     if (stress?.slippagePct && !caps.simulateV1) notes.push('Stress: front-running needs eth_simulateV1, which this RPC lacks, so this swap ran at the market price.');
 
     if (caps.simulateV1) {

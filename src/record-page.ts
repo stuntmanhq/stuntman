@@ -133,8 +133,8 @@ function scorecardBlock(s: Scorecard): string {
       <div class="score-head"><h2 id="score-title">Scorecard</h2><span class="${s.ready ? 'chip' : 'chip bad'}">${s.ready ? 'Ready to go live' : 'Not ready yet'}</span></div>
       <dl class="rows">
         <dt>Profit and loss</dt><dd>${s.pnlUsd === null ? 'No priced takes yet' : `${esc(fmtUsd(s.pnlUsd))} at today's prices${s.capitalUsd ? ` on ${esc(fmtUsd(s.capitalUsd))} of practice money` : ''}`}</dd>
-        <dt>Worst drawdown</dt><dd>${s.maxDrawdownUsd === null ? '-' : `${esc(fmtUsd(s.maxDrawdownUsd))}${s.maxDrawdownShare !== null ? ` (${pct(s.maxDrawdownShare)} of practice money)` : ''}`}</dd>
-        <dt>Bad-take rate</dt><dd>${pct(s.badRate)} (${n(s.failed)} failed, ${n(s.refused)} refused of ${n(s.takes)})</dd>
+        <dt>Worst drawdown</dt><dd>${s.maxDrawdownUsd === null ? '-' : `${esc(fmtUsd(s.maxDrawdownUsd))}${s.maxDrawdownPct !== null ? ` (${s.maxDrawdownPct.toFixed(1)}% of ${s.capitalUsd ? 'practice money' : 'the peak'})` : ''}`}</dd>
+        <dt>Bad-take rate</dt><dd>${s.badRatePct.toFixed(1)}% (${n(s.failed)} failed, ${n(s.refused)} refused of ${n(s.takes)})</dd>
       </dl>
       ${sparkline(s.curve)}
       <ul class="checks">${s.checks.map((c) => `<li class="${c.pass ? 'pass' : 'fail'}">${c.pass ? 'Passed' : 'Not yet'}: ${esc(c.label)}</li>`).join('')}</ul>

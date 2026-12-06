@@ -132,7 +132,7 @@ describe('scorecard --ci', () => {
     assert.throws(() => ciFlags({ 'min-takes': '2.5' }), /whole number/);
     assert.throws(() => ciFlags({ 'max-drawdown': '120%' }), /at most 100%/);
     assert.deepEqual(readCiConfig(project), { source: null, values: {} });
-    const s = { takes: 40, filled: 37, failed: 2, refused: 1, badRate: 3 / 40, pnlUsd: 5, pnlEth: 0.002, ethUsd: 2500, capitalUsd: 1000, maxDrawdownUsd: 62, maxDrawdownShare: 0.062, curve: [], unpriced: [], ready: true, checks: [] };
+    const s = { takes: 40, filled: 37, failed: 2, refused: 1, badRate: 3 / 40, badRatePct: 7.5, maxDrawdownPct: 6.2, pnlUsd: 5, pnlEth: 0.002, ethUsd: 2500, capitalUsd: 1000, maxDrawdownUsd: 62, maxDrawdownShare: 0.062, curve: [], unpriced: [], ready: true, checks: [] };
     const r = runCi(s, { ...CI_DEFAULTS, minPnl: 0 });
     assert.equal(r.ready, true);
     assert.deepEqual(r.checks.map((c) => [c.name, c.value, c.pass]), [

@@ -117,21 +117,11 @@ export interface CiResult {
   pnl: number | null;
 }
 
-const r2 = (v: number) => Math.round(v * 100) / 100;
-
-/** Worst drawdown in percent: of practice money, else of the peak value. */
-function drawdownPct(s: Scorecard): number | null {
-  if (s.maxDrawdownShare !== null) return r2(s.maxDrawdownShare * 100);
-  if (s.maxDrawdownUsd === null) return null;
-  const peak = Math.max(...s.curve);
-  if (s.maxDrawdownUsd === 0) return 0;
-  return peak > 0 ? r2((s.maxDrawdownUsd / peak) * 100) : null;
-}
-
 export function runCi(s: Scorecard, t: CiThresholds): CiResult {
   if (!s.takes) throw new CiError('No takes yet. Run your agent on set first.');
-  const bad = r2(s.badRate * 100);
-  const dd = drawdownPct(s);
+  // The scorecard rounded these once; use them as they are, so every view agrees.
+  const bad = s.badRatePct;
+  const dd = s.maxDrawdownPct;
   const checks: CiCheck[] = [];
   if (t.maxBadRate !== null) checks.push({ name: 'badTakeRate', value: bad, limit: t.maxBadRate, pass: bad <= t.maxBadRate });
   if (t.maxDrawdown !== null) checks.push({ name: 'worstDrawdown', value: dd, limit: t.maxDrawdown, pass: dd !== null && dd <= t.maxDrawdown });

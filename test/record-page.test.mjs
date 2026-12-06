@@ -93,7 +93,7 @@ describe('track record', () => {
 describe('record preview image', () => {
   it('draws takes, fill rate, bad takes, P&L and the verdict, and renders to PNG', async () => {
     const { recordPreviewSvg } = await import('../dist/og-image.js');
-    const s = { takes: 12, filled: 11, failed: 1, refused: 0, badRate: 1 / 12, pnlUsd: -3.5, capitalUsd: 100, maxDrawdownUsd: 4, maxDrawdownShare: 0.04, curve: [100, 101, 97, 96.5], unpriced: [], ready: false, checks: [] };
+    const s = { takes: 12, filled: 11, failed: 1, refused: 0, badRate: 1 / 12, badRatePct: 8.3, maxDrawdownPct: 4, pnlUsd: -3.5, capitalUsd: 100, maxDrawdownUsd: 4, maxDrawdownShare: 0.04, curve: [100, 101, 97, 96.5], unpriced: [], ready: false, checks: [] };
     const svg = recordPreviewSvg(A, s);
     for (const text of ['0x767F…C58d', 'NOT READY YET', '>12<', '>92%<', '>8.3%<', '>-$3.50<', 'Worst drawdown $4.00']) assert.ok(svg.includes(text), text);
     assert.match(recordPreviewSvg(null, null), /NO RECORD YET/);

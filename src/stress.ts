@@ -10,7 +10,7 @@
 // Every effect is real simulation, not a made-up result: the front-run is a
 // real swap played out in the same block, before the agent's.
 
-import { numberToHex, type Hex } from 'viem';
+import { formatUnits, numberToHex, type Hex } from 'viem';
 import { decodeRouterSwap } from './limits.js';
 import { bestRoute, quoteCalldata, swapCalldata, UNISWAP, WETH, type Call } from './swap.js';
 import type { SimCall } from './simulate.js';
@@ -101,20 +101,36 @@ export async function frontRun(call: Call, sim: Simulate, tx: { to: string | nul
     return 1 - Number((after * 1_000_000n) / agentRoute.amountOut) / 1_000_000;
   };
   const target = pct / 100;
+  // A realistic trader: at most 100 times the agent's size and never above 1,000 ETH.
+  // In a deep pool that may move the price less than asked; the note says by how much.
+  const cap = (() => {
+    const byAgent = swap.amountIn * 100n;
+    const absolute = 1000n * 10n ** 18n;
+    return byAgent < absolute ? byAgent : absolute;
+  })();
   let lo = 0n;
   let hi = swap.amountIn * 4n || 1n;
-  for (let i = 0; i < 12 && (await drop(hi)) < target; i++) hi *= 4n;
-  for (let i = 0; i < 18 && hi - lo > hi / 100n; i++) {
-    const mid = (lo + hi) / 2n;
-    if ((await drop(mid)) < target) lo = mid;
-    else hi = mid;
+  for (let i = 0; i < 12 && hi < cap && (await drop(hi)) < target; i++) hi *= 4n;
+  if (hi > cap) hi = cap;
+  const capped = (await drop(hi)) < target;
+  if (!capped) {
+    for (let i = 0; i < 18 && hi - lo > hi / 100n; i++) {
+      const mid = (lo + hi) / 2n;
+      if ((await drop(mid)) < target) lo = mid;
+      else hi = mid;
+    }
   }
+  const moved = capped ? await drop(hi) : target;
   const whale = await whaleCall(hi);
   if (!whale) return null;
+  const size = Number(formatUnits(hi, 18)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  const pctText = (moved * 100).toFixed(moved < 0.01 ? 2 : 1);
   return {
     call: whale,
     overrides: overrides(hi),
-    note: `Stress: another trader bought ${(Number(hi) / 1e18).toPrecision(4)} ETH of the same token just ahead of this swap, moving the price about ${pct}% against it.`,
+    note: capped
+      ? `Stress: another trader bought ${size} ETH of the same token just ahead of this swap, moving the price ${pctText}% against it. The pool is too deep for a realistic trade to move it the full ${pct}%.`
+      : `Stress: another trader bought ${size} ETH of the same token just ahead of this swap, moving the price about ${pctText}% against it.`,
   };
 }
 

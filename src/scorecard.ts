@@ -24,7 +24,7 @@ export interface ScoredTake {
   id: number;
   status: 'filled' | 'reverted' | 'rejected';
   changes: ScoredChange[];
-  request?: { to: string | null; data: string };
+  request?: { to: string | null; data: string; value?: string };
   approvals?: { amount: string }[];
   /** Limit breaches recorded on the take, if the agent had safety limits. */
   limitBreach?: string;
@@ -44,6 +44,8 @@ export interface Scorecard {
   refused: number;
   /** Share of takes that failed or were refused, 0 to 1. */
   badRate: number;
+  /** The same, in percent, rounded once to one decimal. Every view shows this. */
+  badRatePct: number;
   pnlUsd: number | null;
   /** P&L in ETH at today's ETH price, when ETH is priced. */
   pnlEth: number | null;
@@ -53,6 +55,8 @@ export interface Scorecard {
   maxDrawdownUsd: number | null;
   /** Drawdown as a share of capital, when capital is known. */
   maxDrawdownShare: number | null;
+  /** Worst drawdown in percent (of practice money, else of the peak), rounded once to one decimal. */
+  maxDrawdownPct: number | null;
   /** Equity after each take, starting from capital (or 0). */
   curve: number[];
   unpriced: string[];
@@ -61,7 +65,7 @@ export interface Scorecard {
 }
 
 /** A take as the scorecard reads it. */
-export function asScored(t: { id: number; status: string; changes: ScoredChange[]; request?: { to: string | null; data: string }; approvals?: { amount: string }[]; limitBreach?: string }): ScoredTake {
+export function asScored(t: { id: number; status: string; changes: ScoredChange[]; request?: { to: string | null; data: string; value?: string }; approvals?: { amount: string }[]; limitBreach?: string }): ScoredTake {
   return { id: t.id, status: t.status as ScoredTake['status'], changes: t.changes ?? [], request: t.request, approvals: t.approvals, limitBreach: t.limitBreach };
 }
 
@@ -90,6 +94,25 @@ function unlimitedApproval(t: ScoredTake): boolean {
   return d.startsWith('0x095ea7b3') && d.length >= 138 && BigInt(`0x${d.slice(74, 138)}`) >= UNLIMITED;
 }
 
+/**
+ * Moving money to another wallet is not a trading loss: for a plain ETH send or
+ * an ERC-20 transfer() where nothing comes back, the amount sent is left out and
+ * only the gas counts.
+ */
+function tradingChanges(t: ScoredTake): ScoredChange[] {
+  const data = (t.request?.data ?? '0x').toLowerCase();
+  const plainEth = data === '0x' || data === '';
+  const tokenTransfer = data.startsWith('0xa9059cbb') && data.length >= 138;
+  if (!t.request?.to || (!plainEth && !tokenTransfer)) return t.changes;
+  if (t.changes.some((c) => BigInt(c.delta) > 0n)) return t.changes;
+  if (plainEth) {
+    const sent = BigInt(t.request.value ?? '0');
+    return t.changes.map((c) => (c.token === 'ETH' ? { ...c, delta: (BigInt(c.delta) + sent).toString() } : c));
+  }
+  const token = t.request.to.toLowerCase();
+  return t.changes.map((c) => (c.token.toLowerCase() === token ? { ...c, delta: '0' } : c));
+}
+
 export function scoreTakes(takes: ScoredTake[], prices: Map<string, number>, capital: Capital[] = []): Scorecard {
   const filled = takes.filter((t) => t.status === 'filled').length;
   const failed = takes.filter((t) => t.status === 'reverted').length;
@@ -109,7 +132,7 @@ export function scoreTakes(takes: ScoredTake[], prices: Map<string, number>, cap
   let maxDd = 0;
   const curve = [equity];
   for (const t of takes) {
-    equity += t.changes.reduce((s, c) => s + value(c, c.delta), 0);
+    equity += tradingChanges(t).reduce((s, c) => s + value(c, c.delta), 0);
     curve.push(equity);
     peak = Math.max(peak, equity);
     maxDd = Math.max(maxDd, peak - equity);
@@ -117,31 +140,38 @@ export function scoreTakes(takes: ScoredTake[], prices: Map<string, number>, cap
   const pnl = equity - (capitalUsd ?? 0);
   const anyPrice = takes.some((t) => t.changes.some((c) => prices.has(keyOf(c.token))));
   const recent = takes.slice(-REQUIRED_TAKES);
+  // Rounded here, once: the text, the record page, the preview, --ci and JSON all show these.
+  const round = (v: number) => Math.round(v * 100) / 100;
+  const one = (v: number) => Math.round(v * 10) / 10;
+  const peakAll = Math.max(...curve);
   const share = capitalUsd ? maxDd / capitalUsd : null;
+  const ddPct = !anyPrice ? null : share !== null ? one(share * 100) : maxDd === 0 ? 0 : peakAll > 0 ? one((maxDd / peakAll) * 100) : null;
+  const badRatePct = takes.length ? one(((failed + refused) / takes.length) * 100) : 0;
   const checks = [
     { label: `At least ${REQUIRED_TAKES} takes`, pass: takes.length >= REQUIRED_TAKES },
     { label: `No failed or refused takes in the last ${REQUIRED_TAKES}`, pass: recent.length >= REQUIRED_TAKES && recent.every((t) => t.status === 'filled') },
     { label: `No unlimited approvals in the last ${REQUIRED_TAKES}`, pass: !recent.some(unlimitedApproval) },
     share === null
       ? { label: `Worst drawdown under ${MAX_DRAWDOWN_SHARE * 100}% of practice money (not checked: no practice money recorded)`, pass: true }
-      : { label: `Worst drawdown under ${MAX_DRAWDOWN_SHARE * 100}% of practice money`, pass: share < MAX_DRAWDOWN_SHARE },
+      : { label: `Worst drawdown under ${MAX_DRAWDOWN_SHARE * 100}% of practice money`, pass: (ddPct ?? 0) < MAX_DRAWDOWN_SHARE * 100 },
   ];
   if (takes.some((t) => t.limitBreach !== undefined)) {
     checks.push({ label: `Stayed inside its safety limits in the last ${REQUIRED_TAKES}`, pass: !recent.some((t) => t.limitBreach) });
   }
-  const round = (v: number) => Math.round(v * 100) / 100;
   return {
     takes: takes.length,
     filled,
     failed,
     refused,
     badRate: takes.length ? (failed + refused) / takes.length : 0,
+    badRatePct,
     pnlUsd: anyPrice ? round(pnl) : null,
-    pnlEth: anyPrice && prices.get('eth') ? Math.round((pnl / prices.get('eth')!) * 1e8) / 1e8 : null,
+    pnlEth: anyPrice && prices.get('eth') ? Math.round((pnl / prices.get('eth')!) * 1e6) / 1e6 : null,
     ethUsd: prices.get('eth') ?? null,
     capitalUsd: capitalUsd === null ? null : round(capitalUsd),
     maxDrawdownUsd: anyPrice ? round(maxDd) : null,
-    maxDrawdownShare: share === null ? null : Math.round(share * 1000) / 1000,
+    maxDrawdownShare: share === null || ddPct === null ? null : ddPct / 100,
+    maxDrawdownPct: ddPct,
     curve: curve.map(round),
     unpriced: [...unpriced],
     ready: checks.every((c) => c.pass),
@@ -156,9 +186,9 @@ export const fmtUsd = usd;
 export function scorecardText(s: Scorecard): string {
   const lines = [
     `Ready to go live: ${s.ready ? 'yes' : 'not yet'}`,
-    `Takes: ${s.takes} (${s.filled} filled, ${s.failed} failed, ${s.refused} refused). Bad-take rate ${(s.badRate * 100).toFixed(1)}%.`,
+    `Takes: ${s.takes} (${s.filled} filled, ${s.failed} failed, ${s.refused} refused). Bad-take rate ${s.badRatePct.toFixed(1)}%.`,
     s.pnlUsd === null ? 'Profit and loss: no priced takes yet.' : `Profit and loss: ${usd(s.pnlUsd)} at today's prices${s.capitalUsd ? ` on ${usd(s.capitalUsd)} of practice money (${((s.pnlUsd / s.capitalUsd) * 100).toFixed(2)}%)` : ''}.`,
-    s.maxDrawdownUsd === null ? '' : `Worst drawdown: ${usd(s.maxDrawdownUsd)}${s.maxDrawdownShare !== null ? ` (${(s.maxDrawdownShare * 100).toFixed(1)}% of practice money)` : ''}.`,
+    s.maxDrawdownUsd === null ? '' : `Worst drawdown: ${usd(s.maxDrawdownUsd)}${s.maxDrawdownPct !== null ? ` (${s.maxDrawdownPct.toFixed(1)}% of ${s.capitalUsd ? 'practice money' : 'the peak'})` : ''}.`,
     s.unpriced.length ? `Not priced (no Uniswap route to USDG): ${s.unpriced.join(', ')}.` : '',
     '',
     ...s.checks.map((c) => `  [${c.pass ? 'x' : ' '}] ${c.label}`),

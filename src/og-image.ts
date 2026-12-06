@@ -14,7 +14,7 @@ export function recordPreviewSvg(account: string | null, s: Scorecard | null): s
   const verdict = !s ? 'NO RECORD YET' : ready ? 'READY TO GO LIVE' : 'NOT READY YET';
   const vColor = !s ? '#7c7c76' : ready ? '#5fbf77' : '#e8735a';
   const fill = s && s.takes ? `${Math.round((s.filled / s.takes) * 100)}%` : '-';
-  const bad = s ? `${(s.badRate * 100).toFixed(1)}%` : '-';
+  const bad = s ? `${s.badRatePct.toFixed(1)}%` : '-';
   const pnl = s?.pnlUsd === null || s?.pnlUsd === undefined ? '-' : usd(s.pnlUsd);
   const dd = s?.maxDrawdownUsd === null || s?.maxDrawdownUsd === undefined ? '-' : `$${s.maxDrawdownUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const stat = (x: number, label: string, value: string, color = '#EDEBE6') =>

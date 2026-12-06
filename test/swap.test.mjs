@@ -126,6 +126,31 @@ describe('scorecard math', () => {
     assert.equal(s.ready, true);
   });
 
+  it('leaves transfers out of P&L and drawdown, but not their gas', () => {
+    const gas = 10n ** 14n;
+    const send = { id: 1, status: 'filled', request: { to: '0x000000000000000000000000000000000000bEEF', data: '0x', value: (5n * 10n ** 15n).toString() }, changes: [{ token: 'ETH', symbol: 'ETH', decimals: 18, delta: (-(5n * 10n ** 15n) - gas).toString() }] };
+    const s = scoreTakes([send, { ...send, id: 2 }], prices, capital);
+    assert.equal(s.pnlUsd, -0.4, 'two sends cost 0.0002 ETH of gas at $2000');
+    assert.equal(s.maxDrawdownUsd, 0.4);
+    // A plain send that brings something back (WETH's deposit) is a trade, not a transfer.
+    const wrap = { ...send, id: 3, changes: [send.changes[0], { token: '0x0bd7d308f8e1639fab988df18a8011f41eacad73', symbol: 'WETH', decimals: 18, delta: (5n * 10n ** 15n).toString() }] };
+    assert.equal(scoreTakes([wrap], prices, capital).pnlUsd, -10.2);
+  });
+
+  it('rounds once, so the text, --ci and JSON agree', async () => {
+    const { runCi, ciText, CI_DEFAULTS } = await import('../dist/ci.js');
+    const { scorecardText } = await import('../dist/scorecard.js');
+    const takes = [0.5, -0.0106, 0.001].map((d, i) => ({ id: i + 1, status: 'filled', changes: [eth(d)] }));
+    const s = scoreTakes(takes, prices, capital);
+    const ci = runCi(s, { ...CI_DEFAULTS, minTakes: 1 });
+    const dd = ci.checks.find((c) => c.name === 'worstDrawdown');
+    assert.equal(dd.value, s.maxDrawdownPct);
+    assert.ok(ciText(ci).includes(`worst drawdown ${s.maxDrawdownPct.toFixed(1)}%`));
+    assert.ok(scorecardText(s).includes(`(${s.maxDrawdownPct.toFixed(1)}% of practice money)`));
+    assert.equal(ci.badTakeRate, s.badRatePct);
+    assert.equal(ci.pnl, s.pnlEth);
+  });
+
   it('is not ready after a deep drawdown, a recent failure or an unlimited approval', () => {
     const base = Array.from({ length: 10 }, (_, i) => ({ id: i + 1, status: 'filled', changes: [eth(0.001)] }));
     assert.equal(scoreTakes([...base, { id: 11, status: 'filled', changes: [eth(-0.5)] }], prices, capital).ready, false);
@@ -244,12 +269,23 @@ describe('bad days on purpose', () => {
     assert.ok(got < 295 && got > 280, `paid about 3% more: ${got}`);
   });
 
+  it('writes the front-run size in plain decimals and keeps it realistic in a deep pool', async () => {
+    stress({ slippagePct: 50 });
+    const out = await actions.swap('ETH', 'USDG', '0.01', 50);
+    assert.equal(out.ok, true, out.text);
+    const note = readTakes().at(-1).notes.find((n) => /another trader/.test(n));
+    assert.doesNotMatch(note, /e\+|e-/);
+    assert.match(note, /bought 1(\.0+)? ETH of the same token/, '100 times the agent\'s 0.01 ETH at most');
+    assert.match(note, /too deep for a realistic trade to move it the full 50%/);
+  });
+
   it('feeds a bad price so a swap planned on it fails', async () => {
     stress({ feedSkewPct: 5 });
     const out = await actions.swap('ETH', 'USDG', '0.05');
     assert.equal(out.ok, false, out.text);
     assert.match(out.text, /Quote: 0\.05 ETH for 15\d\.\d+ USDG/);
     assert.match(out.text, /Too little received/);
+    assert.match(out.text, /Note: Stress: the price feed was 5% stale, reading too high/);
   });
 
   it('charges a gas spike', async () => {
