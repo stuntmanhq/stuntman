@@ -55,7 +55,7 @@ describe('cli', () => {
   it('prints the version and help', async () => {
     const v = await run(home, ['--version']);
     assert.equal(v.code, 0);
-    assert.match(v.stdout.trim(), /^\d+\.\d+\.\d+$/);
+    assert.equal(v.stdout.trim(), JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
     const h = await run(home, ['help']);
     assert.equal(h.code, 0);
     assert.match(h.stdout, /stuntman init --address/);
@@ -137,6 +137,24 @@ describe('cli', () => {
     const p = await run(home, ['connect', 'priors']);
     assert.match(p.stdout, /PRIORS_RPC=/);
     assert.match(p.stdout, /PRIORS_MAX_SPEND_USD=0/);
+    assert.match((await run(home, ['connect', 'openai'])).stdout, /stuntman\/openai/);
+    assert.match((await run(home, ['connect', 'langchain'])).stdout, /stuntman\/langchain/);
+    assert.match((await run(home, ['connect', 'agentkit'])).stdout, /stuntman\/agentkit/);
+    assert.match((await run(home, ['connect', 'attesta'])).stdout, /\/attesta/);
+    const bad = await run(home, ['connect', 'nonsense']);
+    assert.equal(bad.code, 1);
+    assert.match(bad.stderr, /Unknown connect target "nonsense"/);
+  });
+
+  it('starts a new practice key with 1 practice ETH', async () => {
+    const fresh = mkdtempSync(join(tmpdir(), 'stuntman-new-'));
+    try {
+      const r = await run(fresh, ['init', '--new', '--rpc', anvil.url]);
+      assert.equal(r.code, 0, r.stderr);
+      assert.match(r.stdout, /Practice ETH set to 1\b/);
+    } finally {
+      rmSync(fresh, { recursive: true, force: true });
+    }
   });
 
   it('sends a practice transaction from the command line', async () => {
@@ -233,6 +251,20 @@ describe('rpc command', () => {
     const body = await res.json();
     assert.equal(body.name, 'stuntman');
     assert.equal(body.practicing, true);
+  });
+
+  it('serves local take pages linked from its log', async () => {
+    assert.match(child.stderrText, new RegExp(`Your takes: ${url}/takes`));
+    assert.match(child.stderrText, new RegExp(`Sent 0.5 ETH\\s+${url}/takes/1`));
+    const list = await fetch(`${url}/takes`);
+    assert.equal(list.status, 200);
+    assert.match(await list.text(), /href="\/takes\/1"[\s\S]*Sent 0\.5 ETH/);
+    const one = await fetch(`${url}/takes/1`);
+    assert.equal(one.status, 200);
+    assert.match(await one.text(), /Take 1: Filled/);
+    assert.equal((await fetch(`${url}/takes/99`)).status, 404);
+    const viaCli = await run(home, ['take', '1']);
+    assert.match(viaCli.stdout, /\/takes\/1/);
   });
 });
 

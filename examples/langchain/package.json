@@ -1,0 +1,16 @@
+{
+  "name": "stuntman-example-langchain",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node agent.js",
+    "check": "node check.js"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.5.2",
+    "@langchain/openai": "^1.0.0",
+    "langchain": "^1.6.10",
+    "stuntman": "^0.2.5",
+    "zod": "^4.0.0"
+  }
+}

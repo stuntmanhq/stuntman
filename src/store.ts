@@ -39,6 +39,8 @@ export interface AccountState {
   allowances: Record<string, Record<string, string>>;
   /** Virtual Permit2 allowances: token -> spender -> allowance. */
   permit2: Record<string, Record<string, Permit2Allowance>>;
+  /** Set after a send failed for lack of practice ETH; that first miss isn't kept as a take. */
+  missedFunds?: boolean;
 }
 
 /**

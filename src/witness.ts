@@ -11,6 +11,7 @@
 
 import {
   concat,
+  getAddress,
   createWalletClient,
   decodeFunctionResult,
   defineChain,
@@ -764,4 +765,34 @@ export async function witnessAttesta(
     fetcher: env.fetcher,
   };
   return handleAttesta(ctx, method, path, query, headers, body);
+}
+
+// ---------- public pages ----------
+
+/** One take on an agent's record, by its take number. */
+export async function agentTake(env: WitnessEnv, address: string, id: number): Promise<AgentRecord['takes'][number] | null> {
+  if (!isAddress(address) || !Number.isInteger(id) || id < 1) return null;
+  const a = lower(address);
+  const toView = (raw: string) => {
+    const { take, witnessed } = JSON.parse(raw) as { take: Take; witnessed: WitnessedTake };
+    return { ...witnessed, take: { id: take.id, status: take.status, summary: take.summary, reason: take.reason, txHash: take.txHash, blockNumber: take.blockNumber, at: take.at } };
+  };
+  // Takes are appended in order, so take n is usually entry n-1; scan nearby if not.
+  const near = ((await env.kv.cmd<string[]>('LRANGE', `w:takes:${a}`, Math.max(0, id - 25), id + 25)) ?? []).map(toView);
+  return near.find((t) => t.take.id === id) ?? null;
+}
+
+/** Witnessed agents with at least `min` takes, ranked by filled takes. */
+export async function leaderboard(env: WitnessEnv, min = 5, limit = 100): Promise<{ account: string; simulated: number; filled: number; reverted: number; last: string | null }[]> {
+  const members = ((await env.kv.cmd<string[]>('SMEMBERS', 'w:agents')) ?? []).slice(0, 2000);
+  if (!members.length) return [];
+  const hashes = (await env.kv.pipeline(members.map((m) => ['HGETALL', `w:agent:${m}`]))) as unknown[];
+  return hashes
+    .map((h, i) => {
+      const o = hashToObject(h);
+      return { account: getAddress(members[i] as Hex), simulated: Number(o.simulated ?? 0), filled: Number(o.filled ?? 0), reverted: Number(o.reverted ?? 0), last: o.last ?? null };
+    })
+    .filter((r) => r.simulated >= min)
+    .sort((x, y) => y.filled - x.filled || x.reverted - y.reverted || (y.last ?? '').localeCompare(x.last ?? ''))
+    .slice(0, limit);
 }

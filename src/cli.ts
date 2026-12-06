@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Stuntman command line. `npx stuntman` with no arguments shows where you are.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { parseUnits, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
@@ -98,7 +99,12 @@ Other
 
 Settings live in ${stuntmanHome()}. Set STUNTMAN_RPC_URL to use another node.`;
 
+const CONNECT_TARGETS = ['claude', 'codex', 'json', 'raxol', 'virtuals', 'eliza', 'agentkit', 'openai', 'langchain', 'attesta', 'openclaw', 'priors'];
+
 function connectLines(target: string): string {
+  if (target !== 'all' && !CONNECT_TARGETS.includes(target)) {
+    throw new Error(`Unknown connect target "${target}". Choose one of: ${CONNECT_TARGETS.join(', ')}.`);
+  }
   // Installed with the one-line installer: point agents at that exact Node.js
   // and script, so MCP apps that don't read your shell PATH still find it.
   const node = process.env.STUNTMAN_NODE;
@@ -193,9 +199,7 @@ function connectLines(target: string): string {
     case 'openclaw':
       return [
         '# OpenClaw: add the Stuntman skill, then ask your agent to practice a trade first.',
-        '# Until it is listed on ClawHub, copy it from the repository:',
-        'git clone https://github.com/stuntmanhq/stuntman',
-        'cp -r stuntman/skills/stuntman ~/.openclaw/skills/',
+        `${installed ? 'stuntman' : 'npx stuntman'} connect openclaw --install   # copies the skill into ~/.openclaw/skills/stuntman`,
         '',
         '# Or connect the MCP server directly:',
         json,
@@ -226,6 +230,18 @@ function connectLines(target: string): string {
         `Virtuals GAME agents: "${installed ? 'stuntman' : 'npx stuntman'} connect virtuals". ElizaOS: "connect eliza". AgentKit: "connect agentkit". OpenAI Agents: "connect openai". LangChain: "connect langchain". Attesta: "connect attesta". OpenClaw: "connect openclaw". Priors: "connect priors".`,
       ].join('\n');
   }
+}
+
+/** Copies the Stuntman skill that ships in this package into OpenClaw's skills folder. */
+function installOpenClawSkill(flags: Flags): void {
+  const source = new URL('../skills/stuntman/SKILL.md', import.meta.url);
+  if (!existsSync(source)) throw new Error('The Stuntman skill is missing from this install. Reinstall stuntman.');
+  const root = typeof flags.dir === 'string' ? flags.dir : join(homedir(), '.openclaw', 'skills');
+  const dir = join(root, 'stuntman');
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(source, join(dir, 'SKILL.md'));
+  out(`Installed the Stuntman skill in ${dir}.`);
+  out('Restart OpenClaw or start a new session, then ask your agent to practice a trade before making it.');
 }
 
 async function cmdInit(flags: Flags): Promise<void> {
@@ -260,9 +276,11 @@ async function cmdInit(flags: Flags): Promise<void> {
     resetPractice(chainId, account);
   }
 
-  if (typeof flags.eth === 'string') {
+  // A new practice key starts with 1 practice ETH, so the first send works.
+  const startEth = typeof flags.eth === 'string' ? flags.eth : mode === 'practice-key' ? '1' : undefined;
+  if (startEth !== undefined && Number(startEth) > 0) {
     const engine = await createEngine(cfg);
-    const res = await fund(engine, 'ETH', parseUnits(flags.eth, 18));
+    const res = await fund(engine, 'ETH', parseUnits(startEth, 18));
     out(`Practice ETH set to ${fmt(res.balance, 18)}.`);
   }
 
@@ -334,6 +352,9 @@ async function cmdTake(args: string[], flags: Flags): Promise<void> {
   const take = (await allTakes(cfg)).find((t) => t.id === id);
   if (!take) throw new Error(`No take ${args[0] ?? ''}. Run "stuntman takes" to see them.`);
   out(flags.json ? JSON.stringify(take, null, 2) : formatTake(take, true));
+  if (!flags.json) {
+    out(cfg.witness ? `Take link: ${witnessBase()}/a/${checksum(cfg.account)}/t/${take.id}` : `Take page (while "stuntman rpc" runs): http://127.0.0.1:${DEFAULT_PORT}/takes/${take.id}`);
+  }
 }
 
 async function cmdBalances(args: string[]): Promise<void> {
@@ -423,13 +444,14 @@ async function cmdRpc(flags: Flags): Promise<void> {
   await startProxy(engine, {
     port,
     host,
-    onTake: (t) => err(`Take ${t.id}  ${t.status === 'filled' ? 'filled' : 'bad   '}  ${t.summary}`),
+    onTake: (t) => err(`Take ${t.id}  ${t.status === 'filled' ? 'filled' : 'bad   '}  ${t.summary}  http://${host}:${port}/takes/${t.id}`),
     onError: (m) => err(`Error: ${m}`),
   });
   err(`Stuntman practice RPC on http://${host}:${port}`);
   err(`Practicing as ${checksum(cfg.account)} on chain ${cfg.chainId}, reads from ${cfg.rpcUrl}`);
   err(`Simulation: ${describeCapabilities(engine.caps)}. Nothing sent here is ever broadcast.`);
   err(`Xochi practice gateway on http://${host}:${port}/xochi (quotes from ${xochiUrl()}, executes stay here).`);
+  err(`Your takes: http://${host}:${port}/takes`);
   err(`Attesta practice API on http://${host}:${port}/attesta (GPU catalog and quotes from Attesta, rentals practiced here).`);
   err('Press Ctrl+C to stop.');
 }
@@ -474,10 +496,18 @@ async function cmdWitness(args: string[], flags: Flags): Promise<void> {
     out('Witness mode is off. Takes are simulated on this machine again. Your witnessed record stays online.');
     return;
   }
+  // The witness keeps its own ledger and record: say so before switching over.
+  const wasLocal = !cfg.witness;
+  const localTakes = wasLocal ? readTakes().length : 0;
+  const localEth = wasLocal ? readState(cfg.chainId, cfg.account).accountState.eth : undefined;
   const { account, endpoint } = await registerWitness(cfg);
   cfg.witness = endpoint;
   saveConfig(cfg);
   const base = witnessBase();
+  if (wasLocal && (localTakes || (localEth && localEth !== '0'))) {
+    out(`Note: the witness starts this agent from zero. Your ${localTakes} local take${localTakes === 1 ? '' : 's'}${localEth && localEth !== '0' ? ` and ${fmt(BigInt(localEth), 18)} practice ETH` : ''} stay on this machine and come back with "stuntman witness off".`);
+    out('');
+  }
   const conf = (await fetch(`${base}/api/witness/config`).then((r) => r.json()).catch(() => null)) as { freeTakes?: number; takePriceUsd?: number; symbol?: string | null; billing?: boolean } | null;
   out(`Witnessed practice is on for ${account}.`);
   out('');
@@ -488,8 +518,17 @@ async function cmdWitness(args: string[], flags: Flags): Promise<void> {
   out('');
   out('The Stuntman MCP tools now send through the witness. Agents that send their own');
   out('transactions: use the endpoint above as the RPC address.');
-  out('Practice money on the witness is separate: add some with "stuntman fund ETH 1".');
   out(`Attesta GPU rentals in practice: use ${endpoint}/attesta as the Attesta base URL.`);
+  const witnessEth = await remoteCall<{ token: string; raw?: string; formatted: string }[]>(endpoint, 'stuntman_balances')
+    .then((rows) => rows.find((r) => r.token === 'ETH')?.formatted)
+    .catch(() => undefined);
+  out('');
+  if (!witnessEth || Number(witnessEth) === 0) {
+    out('The witness has no practice money for this agent yet. Add some before the first take:');
+    out('  stuntman fund ETH 1');
+  } else {
+    out(`Practice ETH on the witness: ${witnessEth}. Add more with "stuntman fund ETH 1".`);
+  }
   if (conf?.freeTakes !== undefined) {
     out('');
     out(
@@ -526,6 +565,7 @@ async function cmdSend(flags: Flags): Promise<void> {
     const take = (await remoteTakes(cfg.witness, 5)).find((t) => t.txHash.toLowerCase() === hash.toLowerCase());
     if (take) out(formatTake(take));
     out('Witnessed by Stuntman. Nothing was broadcast.');
+    if (take) out(`Take link: ${witnessBase()}/a/${checksum(cfg.account)}/t/${take.id}`);
     if (take && take.status !== 'filled') process.exitCode = 1;
     return;
   }
@@ -583,7 +623,8 @@ async function main(): Promise<void> {
     case 'mcp':
       return cmdMcp();
     case 'connect':
-      return out(connectLines(args[0] ?? 'all'));
+      if ((args[0] ?? '').toLowerCase() === 'openclaw' && flags.install) return installOpenClawSkill(flags);
+      return out(connectLines((args[0] ?? 'all').toLowerCase()));
     case 'witness':
       return cmdWitness(args, flags);
     case 'send':

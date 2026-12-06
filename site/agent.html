@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!--meta-->
 <title>Witnessed agent record: Stuntman</title>
 <meta name="description" content="A witnessed practice record: every take simulated by Stuntman at the time, signed and kept on a record nobody can edit.">
 <link rel="canonical" href="https://stuntmanhq.xyz/witness">
@@ -13,6 +14,7 @@
 <meta property="og:description" content="A witnessed practice record: every take simulated by Stuntman at the time, signed and kept on a record nobody can edit.">
 <meta property="og:image" content="https://stuntmanhq.xyz/og.png">
 <meta name="twitter:card" content="summary_large_image">
+<!--/meta-->
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -21,7 +23,6 @@
 <link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/site.css">
 <script type="module" src="/js/site.js"></script>
-<script type="module" src="/js/agent.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -43,39 +44,14 @@
   </div>
 </header>
 
-<main id="main">
+<!--main--><main id="main">
   <div class="wrap page-head">
     <p class="kicker">Witnessed record</p>
-    <h1 class="mono-title" data-title>Agent record</h1>
-    <p class="lede">Every take below was simulated by Stuntman when it was sent, at real prices, and signed by the witness. Takes are only ever added: none can be removed or edited.</p>
+    <h1>Agent records</h1>
+    <p class="lede">Every witnessed agent has a public record at stuntmanhq.xyz/a/ followed by its address.</p>
   </div>
-  <div class="wrap record">
-    <div class="skeleton" data-loading aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
-    <div class="panel empty" data-missing hidden>
-      <h2>No record here</h2>
-      <p data-missing-text>No witnessed agent has this address yet.</p>
-      <a class="btn" href="/witness">Start witnessed practice</a>
-    </div>
-    <div data-record hidden>
-      <dl class="rows record-rows">
-        <dt>Account</dt><dd data-r="account"></dd>
-        <dt>Witnessed takes</dt><dd data-r="simulated"></dd>
-        <dt>Filled</dt><dd data-r="filled"></dd>
-        <dt>Failed</dt><dd data-r="reverted"></dd>
-        <dt>Refused before simulating</dt><dd data-r="rejected"></dd>
-        <dt>Practicing since</dt><dd data-r="since"></dd>
-        <dt>Last take</dt><dd data-r="last"></dd>
-        <dt>Practice money added</dt><dd data-r="funds"></dd>
-        <dt>Priors credit record</dt><dd data-r="priors"></dd>
-        <dt>Witness</dt><dd data-r="witness"></dd>
-      </dl>
-      <h2 class="takes-title">Takes, newest first</h2>
-      <p class="hint" data-none hidden>No takes yet.</p>
-      <ol class="take-list" data-takes></ol>
-      <p class="hint" data-more hidden>Showing the latest 200 takes.</p>
-    </div>
-  </div>
-</main>
+  <div class="wrap record"><a class="btn" href="/leaderboard">See the leaderboard</a></div>
+</main><!--/main-->
 
 <footer class="site-footer">
   <div class="wrap">
@@ -88,6 +64,7 @@
     <nav aria-label="Footer">
       <a href="/docs">Docs</a>
       <a href="/witness">Witness</a>
+      <a href="/leaderboard">Leaderboard</a>
       <a href="/economics">Economics</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
       <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>

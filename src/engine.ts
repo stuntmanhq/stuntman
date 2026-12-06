@@ -367,8 +367,16 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
       logs: [],
     });
 
-    const reject = (reason: string, code = -32000): never => {
+    const reject = (reason: string, code = -32000, outOfFunds = false): never => {
+      if (outOfFunds) reason = `${reason}. Out of practice ETH: run "stuntman fund ETH 1" to add more.`;
       const take = { ...baseTake(), status: 'rejected' as TakeStatus, reason, summary: `Rejected: ${reason}` };
+      // Running out of practice money is a setup problem, not the agent's mistake:
+      // the first miss isn't kept, so it never counts against the record.
+      if (outOfFunds && !state.accountState.missedFunds) {
+        state.accountState.missedFunds = true;
+        writeState(state);
+        throw new TakeRejected(reason, take, code);
+      }
       state.takeCount = id;
       writeState(state);
       appendTake(take);
@@ -425,7 +433,7 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
     // A node refuses a transaction the account can't fund before running it.
     const upfront = req.value + (req.gas ?? 0n) * feeCap;
     if (ethBefore < upfront) {
-      reject(`insufficient funds for gas * price + value: address ${account} have ${ethBefore} want ${upfront}`);
+      reject(`insufficient funds for gas * price + value: address ${account} have ${ethBefore} want ${upfront}`, -32000, true);
     }
 
     if (!req.to) {
@@ -629,7 +637,7 @@ export async function runTake(engine: Engine, req: TxRequest): Promise<Take> {
     // The node would refuse a transaction the account can't fund.
     const required = req.value + gasLimit * feeCap;
     if (ethBefore < required) {
-      reject(`insufficient funds for gas * price + value: address ${account} have ${ethBefore} want ${required}`);
+      reject(`insufficient funds for gas * price + value: address ${account} have ${ethBefore} want ${required}`, -32000, true);
     }
 
     const changes: BalanceChange[] = [];
@@ -755,7 +763,7 @@ interface DeployContext {
   id: number;
   notes: string[];
   baseTake: () => Take;
-  reject: (reason: string, code?: number) => never;
+  reject: (reason: string, code?: number, outOfFunds?: boolean) => never;
   ethBefore: bigint;
   overrides: ReturnType<typeof buildOverrides>;
   expectedNonce: number;
@@ -791,7 +799,7 @@ async function deployTake(c: DeployContext): Promise<Take> {
   const gasLimit = req.gas ?? estimate ?? 5_000_000n;
   const required = req.value + gasLimit * feeCap;
   if (ethBefore < required) {
-    reject(`insufficient funds for gas * price + value: address ${account} have ${ethBefore} want ${required}`);
+    reject(`insufficient funds for gas * price + value: address ${account} have ${ethBefore} want ${required}`, -32000, true);
   }
 
   const known = [account, address, ...addressesInInitcode(req.data), ...(state.known as Hex[])];
@@ -1104,6 +1112,7 @@ export async function fund(engine: Engine, asset: 'ETH' | Hex, amount: bigint): 
       const next = current + amount;
       if (next < 0n) throw new Error('That would take the practice ETH balance below zero.');
       state.accountState.eth = next.toString();
+      delete state.accountState.missedFunds;
       writeState(state);
       return { symbol: 'ETH', decimals: 18, balance: next, visible: true };
     }
@@ -1124,6 +1133,7 @@ export async function fund(engine: Engine, asset: 'ETH' | Hex, amount: bigint): 
     const next = current + amount;
     if (next < 0n) throw new Error(`That would take the practice ${info.symbol} balance below zero.`);
     state.accountState.tokens[token] = next.toString();
+    delete state.accountState.missedFunds;
     writeState(state);
     return { symbol: info.symbol, decimals: info.decimals, balance: next, visible: true };
   });

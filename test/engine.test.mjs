@@ -157,10 +157,15 @@ for (const [backend, force] of Object.entries(BACKENDS)) {
     });
 
     it('rejects a send the account cannot afford, like a real node', async () => {
+      const before = lastTake();
+      // The first miss says how to add practice money and isn't kept as a take.
       await assert.rejects(
         agent.sendTransaction({ to: A.pool, value: parseEther('100'), gas: 21_000n }),
-        /insufficient funds for gas \* price \+ value/i,
+        /insufficient funds for gas \* price \+ value.*stuntman fund ETH 1/is,
       );
+      assert.equal(lastTake()?.id, before?.id);
+      // A second miss without funding in between is kept.
+      await assert.rejects(agent.sendTransaction({ to: A.pool, value: parseEther('100'), gas: 21_000n }), /insufficient funds/i);
       assert.equal(lastTake().status, 'rejected');
     });
 

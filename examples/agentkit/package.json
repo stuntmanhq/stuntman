@@ -1,0 +1,13 @@
+{
+  "name": "stuntman-example-agentkit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node agent.js",
+    "check": "node agent.js"
+  },
+  "dependencies": {
+    "@coinbase/agentkit": "^0.10.4",
+    "stuntman": "^0.2.5"
+  }
+}

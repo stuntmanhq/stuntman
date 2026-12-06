@@ -14,6 +14,7 @@ import { runTake, balances, TakeRejected, type Engine, type TxRequest } from './
 import { describeCapabilities } from './caps.js';
 import { handleXochi } from './xochi.js';
 import { handleAttesta, localAttestaContext } from './attesta.js';
+import { renderLocalTakes } from './record-page.js';
 
 type JsonRpcRequest = { jsonrpc?: string; id?: unknown; method?: unknown; params?: unknown };
 type JsonRpcResponse = { jsonrpc: '2.0'; id: unknown; result?: unknown; error?: { code: number; message: string; data?: unknown } };
@@ -435,6 +436,13 @@ export function startProxy(engine: Engine, opts: ProxyOptions): Promise<http.Ser
     }
     if ((req.url ?? '').startsWith('/attesta/')) {
       serveAttesta(engine, req, res, opts);
+      return;
+    }
+    const takePage = (req.url ?? '').match(/^\/takes(?:\/(\d+))?\/?(?:\?.*)?$/);
+    if (req.method === 'GET' && takePage) {
+      const page = renderLocalTakes(checksum(engine.cfg.account), readTakes(), takePage[1] ? Number(takePage[1]) : undefined);
+      res.writeHead(page.status, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" });
+      res.end(page.html);
       return;
     }
     if (req.method === 'GET') {

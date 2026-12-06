@@ -120,6 +120,9 @@ describe('witnessed practice', () => {
     assert.equal(t.take.txHash, hash);
     assert.equal(t.charge, '0');
     assert.equal(W.takeDigest(t.signed), t.digest);
+    const one = await W.agentTake(env, privateKeyToAccount(agentKey).address, t.take.id);
+    assert.equal(one.digest, t.digest);
+    assert.equal(await W.agentTake(env, privateKeyToAccount(agentKey).address, 999), null);
     const signer = await recoverMessageAddress({ message: { raw: t.digest }, signature: t.signature });
     assert.equal(signer, W.witnessAddress(env));
     // Nothing reached the real chain.
@@ -236,6 +239,8 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.equal(w.code, 0, w.stderr);
     assert.match(w.stdout, /Witnessed practice is on/);
     assert.match(w.stdout, /\/w\/[0-9a-f]{48}/);
+    assert.match(w.stdout, /the witness starts this agent from zero\. Your 0 local takes and 1 practice ETH stay on this machine/);
+    assert.match(w.stdout, /no practice money for this agent yet[\s\S]*stuntman fund ETH 1/);
     assert.match(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).witness, /\/w\/[0-9a-f]{48}$/);
     const f = await run(['fund', 'ETH', '1']);
     assert.equal(f.code, 0, f.stderr);

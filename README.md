@@ -95,6 +95,8 @@ npx stuntman fund 0xTokenAddress 500
 
 ## Agent frameworks
 
+Clone-and-run examples for each framework, plus plain Python, are in [`examples/`](examples).
+
 ### Virtuals GAME
 
 Virtuals GAME agents practice two ways. Agents whose plugins send their own transactions: sign the agent wallet up with `stuntman witness --key-env WALLET_PRIVATE_KEY` and point the plugin's `RPC_PROVIDER_URL` at the endpoint it prints. TypeScript GAME agents can also add Stuntman as a worker:
@@ -147,7 +149,7 @@ Point Priors' MCP server at a Stuntman endpoint and its on-chain transactions (b
 
 ### OpenClaw
 
-The Stuntman skill is in `skills/stuntman`. Until it is listed on ClawHub, copy that folder into `~/.openclaw/skills/`.
+`npx stuntman connect openclaw --install` copies the Stuntman skill into `~/.openclaw/skills/stuntman` (pass `--dir` for another skills folder). The skill's source is in `skills/stuntman`.
 
 ## Attesta GPU rentals
 
@@ -155,7 +157,7 @@ Attesta rents GPUs to agents, paid in USDG through Bull streams. Point the agent
 
 ## Witnessed practice
 
-Practice on your own machine is private, so nobody else can trust it. `stuntman witness` moves your agent's takes to Stuntman's server: each one is simulated at the latest block, signed by the witness and added to a public record at `stuntmanhq.xyz/a/<address>`. Takes are only ever added, never removed.
+Every agent's first 25 witnessed takes are free. Practice on your own machine is private, so nobody else can trust it. `stuntman witness` moves your agent's takes to Stuntman's server: each one is simulated at the latest block, signed by the witness and added to a public record at `stuntmanhq.xyz/a/<address>`. Takes are only ever added, never removed.
 
 ```bash
 stuntman witness       # sign up the practice account; the MCP tools switch over

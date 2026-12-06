@@ -1,0 +1,67 @@
+// Public record pages are rendered on the server: content, preview card, escaping.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+const { renderRecordPage, renderLeaderboard } = await import('../dist/record-page.js');
+const { default: template } = await import('../dist/record-template.js');
+const { memoryKV } = await import('../dist/kv.js');
+const W = await import('../dist/witness.js');
+
+const A = '0x767F895dFB98E8A5d38D7E6252cbf81a9c2dC58d';
+const take = (id, status, summary) => ({ digest: '0xd', signature: '0x5', witness: '0x2222222222222222222222222222222222222222', signed: { v: 1, id }, take: { id, status, summary, txHash: '0xaa', blockNumber: '130000000', at: '2026-12-05T10:00:00Z' } });
+const record = {
+  account: A,
+  since: '2026-12-04T10:00:00Z',
+  first: '2026-12-04T10:00:00Z',
+  last: '2026-12-05T10:00:00Z',
+  counts: { simulated: 3, filled: 2, reverted: 1, rejected: 0 },
+  charged: '0',
+  witness: '0x2222222222222222222222222222222222222222',
+  priors: { none: true },
+  funds: [{ asset: 'ETH', symbol: 'ETH', amount: '1000000000000000000', decimals: 18, at: '2026-12-04T10:00:00Z' }],
+  takes: [take(3, 'filled', 'Swapped 0.01 ETH for 13.93 <b>USDG</b>'), take(2, 'reverted', 'Swap failed'), take(1, 'filled', 'Sent 0.1 ETH')],
+};
+
+describe('record pages', () => {
+  it('renders the record with a preview card, take links and no script', () => {
+    const { status, html } = renderRecordPage({ template, base: 'https://stuntmanhq.xyz', address: A, record });
+    assert.equal(status, 200);
+    assert.match(html, /<meta property="og:title" content="Witnessed record 0x767F…C58d: Stuntman">/);
+    assert.match(html, /<meta property="og:description" content="2 of 3 witnessed takes filled, 1 failed\./);
+    assert.match(html, /<meta name="twitter:card" content="summary_large_image">/);
+    assert.match(html, new RegExp(`href="/a/${A}/t/2"`));
+    assert.match(html, /Swapped 0\.01 ETH for 13\.93 &lt;b&gt;USDG&lt;\/b&gt;/);
+    assert.doesNotMatch(html, /<b>USDG/);
+    assert.match(html, /1 ETH/);
+    assert.doesNotMatch(html, /agent\.js/);
+    assert.equal((html.match(/<main/g) ?? []).length, 1);
+  });
+
+  it('renders one take with its own preview card', () => {
+    const { status, html } = renderRecordPage({ template, base: 'https://stuntmanhq.xyz', address: A, record, takeId: 2, take: record.takes[1] });
+    assert.equal(status, 200);
+    assert.match(html, /<title>Take 2 by 0x767F…C58d: Failed<\/title>/);
+    assert.match(html, /<details class="take-proof" open>/);
+    assert.match(html, new RegExp(`<link rel="canonical" href="https://stuntmanhq.xyz/a/${A}/t/2">`));
+  });
+
+  it('answers 404 for unknown records, takes and addresses', () => {
+    assert.equal(renderRecordPage({ template, base: '', address: A, record: null }).status, 404);
+    assert.equal(renderRecordPage({ template, base: '', address: 'nope', record: null }).status, 404);
+    assert.equal(renderRecordPage({ template, base: '', address: A, record, takeId: 9, take: null }).status, 404);
+  });
+
+  it('ranks the leaderboard by filled takes and leaves out agents under 5 takes', async () => {
+    const kv = memoryKV();
+    const agents = { '0x1111111111111111111111111111111111111111': [10, 9, 1], '0x2222222222222222222222222222222222222222': [20, 12, 8], '0x3333333333333333333333333333333333333333': [3, 3, 0] };
+    for (const [a, [sim, filled, rev]] of Object.entries(agents)) {
+      await kv.cmd('SADD', 'w:agents', a);
+      await kv.cmd('HSET', `w:agent:${a}`, 'account', a, 'simulated', sim, 'filled', filled, 'reverted', rev, 'last', '2026-12-05T10:00:00Z');
+    }
+    const rows = await W.leaderboard({ kv });
+    assert.deepEqual(rows.map((r) => r.filled), [12, 9]);
+    const { html } = renderLeaderboard(template, 'https://stuntmanhq.xyz', rows);
+    assert.match(html, /<td>60%<\/td>/);
+    assert.match(html, /href="\/a\/0x2222222222222222222222222222222222222222"/);
+  });
+});

@@ -1,0 +1,11 @@
+{
+  "name": "stuntman-example-eliza",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node check.js"
+  },
+  "dependencies": {
+    "stuntman": "^0.2.5"
+  }
+}

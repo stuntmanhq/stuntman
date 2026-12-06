@@ -1605,3 +1605,20 @@ pre.code.small {
 .priors-line {
   display: block;
 }
+
+/* Leaderboard */
+.leaderboard td,
+.leaderboard th {
+  white-space: nowrap;
+}
+.leaderboard .mono {
+  font-family: var(--mono);
+}
+
+/* Links on record pages are touch-sized */
+a.take-id,
+.kicker a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+}

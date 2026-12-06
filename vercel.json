@@ -78,8 +78,16 @@
       "destination": "/api/w?key=:key"
     },
     {
+      "source": "/a/:address/t/:take",
+      "destination": "/api/record?address=:address&take=:take"
+    },
+    {
       "source": "/a/:address",
-      "destination": "/agent"
+      "destination": "/api/record?address=:address"
+    },
+    {
+      "source": "/leaderboard",
+      "destination": "/api/leaderboard"
     }
   ],
   "crons": [

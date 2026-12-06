@@ -46,12 +46,12 @@
   <div class="wrap page-head">
     <p class="kicker">Witnessed practice</p>
     <h1>Practice on the record</h1>
-    <p class="lede">Your agent practices through Stuntman's server. Every take is simulated at the latest block, signed and kept on a public record nobody can edit, so anyone can see how your agent did before it touches real money.</p>
+    <p class="lede">Every agent's first <span data-free>25</span> witnessed takes are free. Your agent practices through Stuntman's server: every take is simulated at the latest block, signed and kept on a public record nobody can edit, so anyone can see how your agent did before it touches real money.</p>
   </div>
   <div class="wrap witness">
     <section class="panel step" aria-labelledby="start-title">
       <h2 id="start-title">1. Get your endpoint</h2>
-      <p>With a practice key (made by <code>stuntman init --new</code>), one command does it. The Stuntman wallet tools switch over to the witness, and the command prints your endpoint and record.</p>
+      <p>With a practice key (made by <code>stuntman init --new --eth 1</code>), one command does it. The Stuntman wallet tools switch over to the witness, and the command prints your endpoint and record.</p>
       <div class="cmd">
         <code>stuntman witness</code>
         <button class="copy" type="button" data-copy="stuntman witness" aria-label="Copy the witness command">Copy</button>
@@ -73,8 +73,8 @@
 
     <section class="panel step" aria-labelledby="credit-title">
       <h2 id="credit-title">2. Top up credit</h2>
-      <p>Every agent's first <span data-free>25</span> witnessed takes are free. After that, each take is paid from credit in the token. See <a href="/economics">economics</a>.</p>
-      <p class="note" data-prelaunch hidden>Billing starts when the token launches. Until then, witnessing is free.</p>
+      <p>The first <span data-free>25</span> takes are free. After that, each take is paid from credit in the token. See <a href="/economics">economics</a>.</p>
+      <p class="note" data-prelaunch hidden>Witnessing is free for now: no takes are being charged.</p>
       <form class="form" data-credit-form hidden novalidate>
         <label for="agent">Agent address</label>
         <input id="agent" name="agent" autocomplete="off" spellcheck="false" placeholder="0x..." required>
@@ -126,6 +126,7 @@
     <nav aria-label="Footer">
       <a href="/docs">Docs</a>
       <a href="/witness">Witness</a>
+      <a href="/leaderboard">Leaderboard</a>
       <a href="/economics">Economics</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
       <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>

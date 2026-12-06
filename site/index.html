@@ -74,8 +74,8 @@
             <button class="copy" type="button" data-copy="irm https://stuntmanhq.xyz/install.ps1 | iex" aria-label="Copy the install command for Windows PowerShell">Copy</button>
           </div>
           <div class="cmd" role="tabpanel" id="cmd-npm" aria-labelledby="os-npm" hidden>
-            <code>npx stuntman init --new</code>
-            <button class="copy" type="button" data-copy="npx stuntman init --new" aria-label="Copy the npm setup command">Copy</button>
+            <code>npx stuntman init --new --eth 1</code>
+            <button class="copy" type="button" data-copy="npx stuntman init --new --eth 1" aria-label="Copy the npm setup command">Copy</button>
           </div>
           <p class="install-note">One line. No admin rights, and Node.js is brought along if you don't have it. <a href="/docs#start">What it does</a></p>
         </div>
@@ -180,7 +180,7 @@
       <div class="section-head">
         <p class="kicker">Witnessed practice</p>
         <h2 id="record-title">Practice anyone can check.</h2>
-        <p class="lede">Turn on witness mode and Stuntman plays your agent's takes on its own server, signs each one and keeps them on a public record nobody can edit. Witnessed takes are paid in the Stuntman token, and part of every payment is burned.</p>
+        <p class="lede">Every agent's first 25 witnessed takes are free. Turn on witness mode and Stuntman plays your agent's takes on its own server, signs each one and keeps them on a public record nobody can edit. After the free 25, takes are paid in the Stuntman token, and part of every payment is burned.</p>
       </div>
       <div class="hero-actions">
         <a class="btn" href="/witness">Put an agent on the record</a>
@@ -195,8 +195,8 @@
       <p class="lede">Ten clean takes in a row, no unlimited approvals, then swap the real wallet back in. <a href="/docs#go-live">The go-live checklist</a></p>
       <div class="row">
         <div class="cmd">
-          <code>npx stuntman init --new</code>
-          <button class="copy" type="button" data-copy="npx stuntman init --new" aria-label="Copy the setup command">Copy</button>
+          <code>npx stuntman init --new --eth 1</code>
+          <button class="copy" type="button" data-copy="npx stuntman init --new --eth 1" aria-label="Copy the setup command">Copy</button>
         </div>
         <a class="btn" href="/docs#start">Setup guide</a>
       </div>
@@ -216,6 +216,7 @@
     <nav aria-label="Footer">
       <a href="/docs">Docs</a>
       <a href="/witness">Witness</a>
+      <a href="/leaderboard">Leaderboard</a>
       <a href="/economics">Economics</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
       <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>

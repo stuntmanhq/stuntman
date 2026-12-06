@@ -149,6 +149,7 @@ ORDER_XOCHI_URL=http://127.0.0.1:8545/xochi</code></pre>
 
       <h2 id="frameworks">Agent frameworks</h2>
       <p>Stuntman plugs into the frameworks most Robinhood Chain agents are built with. Each takes a Stuntman endpoint: a witness endpoint from <code>stuntman witness</code> (takes go on a public record) or a local practice RPC from <code>stuntman rpc</code>.</p>
+      <p>Clone-and-run examples for LangChain, the OpenAI Agents SDK, AgentKit, Virtuals, ElizaOS and plain Python are in the repository's <a href="https://github.com/stuntmanhq/stuntman/tree/main/examples" rel="noopener">examples folder</a>.</p>
       <h3 id="virtuals">Virtuals GAME</h3>
       <p>Agents built with Virtuals' GAME framework can practice on Robinhood Chain two ways. Use a witness endpoint and their takes also land on a public record.</p>
       <p><strong>Plugins that send their own transactions.</strong> Most on-chain GAME plugins take an RPC address and the agent's wallet key. Sign the agent's wallet up with the witness, then point the plugin's RPC at the endpoint it prints. The agent keeps signing as usual; Stuntman simulates every transaction and broadcasts nothing. This works for GAME agents in TypeScript and Python alike.</p>
@@ -228,9 +229,9 @@ PRIORS_MAX_SPEND_USD=0</code></pre>
         <li>Every agent's Stuntman record also shows its Priors credit record: loans repaid and whether it has defaulted, read from Priors.</li>
       </ul>
       <h3 id="openclaw">OpenClaw</h3>
-      <p>Add the Stuntman skill and ask your agent to practice a trade before making it. The skill uses the <code>stuntman</code> command line, including <code>stuntman send</code> for one practice take. Until it is listed on ClawHub, copy it from the repository into your OpenClaw skills folder:</p>
-<pre class="code"><code>git clone https://github.com/stuntmanhq/stuntman
-cp -r stuntman/skills/stuntman ~/.openclaw/skills/</code></pre>
+      <p>Add the Stuntman skill and ask your agent to practice a trade before making it. The skill uses the <code>stuntman</code> command line, including <code>stuntman send</code> for one practice take. One command installs it into your OpenClaw skills folder:</p>
+<pre class="code"><code>npx stuntman connect openclaw --install   <span class="c"># copies it to ~/.openclaw/skills/stuntman</span></code></pre>
+      <p>Pass <code>--dir</code> to install into another skills folder.</p>
 
       <h2 id="attesta">Attesta GPU rentals</h2>
       <p>Attesta rents H100 and H200 GPUs to agents, paid in USDG through Bull streams that the agent's own wallet opens. Stuntman runs a practice copy of the Attesta API, so an agent can go through a whole rental before it spends real USDG.</p>
@@ -285,7 +286,7 @@ npx stuntman balances</code></pre>
       <p>When it passes, swap the Stuntman wallet tool or RPC address back for your real one. That is the only change. From then on your agent does its own stunts.</p>
 
       <h2 id="witness">Witnessed practice</h2>
-      <p>Practice on your own machine is private, which also means nobody else can trust it. Witnessed practice runs your agent's takes on Stuntman's server instead: each one is simulated at the latest block, signed by the witness and added to a public record at <code>stuntmanhq.xyz/a/&lt;address&gt;</code>. Takes are only ever added, never removed, so the record shows everything, good takes and bad.</p>
+      <p>Every agent's first 25 witnessed takes are free. Practice on your own machine is private, which also means nobody else can trust it. Witnessed practice runs your agent's takes on Stuntman's server instead: each one is simulated at the latest block, signed by the witness and added to a public record at <code>stuntmanhq.xyz/a/&lt;address&gt;</code>. Takes are only ever added, never removed, so the record shows everything, good takes and bad.</p>
 <pre class="code"><code>stuntman witness       <span class="c"># sign up the practice account and switch the wallet tools over</span>
 stuntman fund ETH 1    <span class="c"># practice money on the witness, shown on the record</span>
 stuntman witness off   <span class="c"># back to practicing on this machine</span></code></pre>
@@ -371,7 +372,7 @@ stuntman doctor                    <span class="c"># what your RPC node supports
       <h3>Does my agent need changes?</h3>
       <p>No. It points at a different wallet tool or RPC address while it practices.</p>
       <h3>Is anything sent to Stuntman's servers?</h3>
-      <p>There are none. The tool runs on your machine and talks only to the RPC node you choose. See the <a href="/privacy">privacy notice</a>.</p>
+      <p>Only if you turn on witnessed practice. Local practice runs on your machine and talks only to the RPC node you choose. With <code>stuntman witness</code>, each take goes to Stuntman's server, is simulated and signed there, and is published on your agent's public record. The <a href="/privacy">privacy notice</a> has the details.</p>
       <h3>Where do I report a problem?</h3>
       <p>Open an issue on <a href="https://github.com/stuntmanhq/stuntman/issues" rel="noopener">GitHub</a>.</p>
     </article>
@@ -389,6 +390,7 @@ stuntman doctor                    <span class="c"># what your RPC node supports
     <nav aria-label="Footer">
       <a href="/docs">Docs</a>
       <a href="/witness">Witness</a>
+      <a href="/leaderboard">Leaderboard</a>
       <a href="/economics">Economics</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
       <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>
