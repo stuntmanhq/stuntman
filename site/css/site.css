@@ -1699,3 +1699,8 @@ a.take-id,
   justify-content: space-between;
   gap: 8px 12px;
 }
+.blowup-steps .market .step-label,
+.blowup-steps .market .step-result {
+  color: var(--dim);
+  font-style: italic;
+}

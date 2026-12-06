@@ -20,6 +20,51 @@ const balanceOf = (who) => `0x70a08231${addr(who)}`;
 const approve = (spender, amount) => `0x095ea7b3${addr(spender)}${word(amount)}`;
 const first = (data) => BigInt(`0x${strip(data || '').slice(0, 64) || '0'}`);
 
+// Keccak-256, to find another trader's USDG balance slot (keccak(holder, 1) in USDG's storage).
+const RC = [
+  0x0000000000000001n, 0x0000000000008082n, 0x800000000000808an, 0x8000000080008000n, 0x000000000000808bn, 0x0000000080000001n,
+  0x8000000080008081n, 0x8000000000008009n, 0x000000000000008an, 0x0000000000000088n, 0x0000000080008009n, 0x000000008000000an,
+  0x000000008000808bn, 0x800000000000008bn, 0x8000000000008089n, 0x8000000000008003n, 0x8000000000008002n, 0x8000000000000080n,
+  0x000000000000800an, 0x800000008000000an, 0x8000000080008081n, 0x8000000000008080n, 0x0000000080000001n, 0x8000000080008008n,
+];
+const ROT = [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14];
+const M = (1n << 64n) - 1n;
+const rotl = (x, n) => (n === 0 ? x : ((x << BigInt(n)) | (x >> BigInt(64 - n))) & M);
+function f(s) {
+  for (let r = 0; r < 24; r++) {
+    const c = [0, 1, 2, 3, 4].map((x) => s[x] ^ s[x + 5] ^ s[x + 10] ^ s[x + 15] ^ s[x + 20]);
+    for (let x = 0; x < 5; x++) {
+      const d = c[(x + 4) % 5] ^ rotl(c[(x + 1) % 5], 1);
+      for (let y = 0; y < 25; y += 5) s[x + y] ^= d;
+    }
+    const b = new Array(25);
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) b[y + 5 * ((2 * x + 3 * y) % 5)] = rotl(s[x + 5 * y], ROT[x + 5 * y]);
+    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) s[x + 5 * y] = b[x + 5 * y] ^ (~b[((x + 1) % 5) + 5 * y] & M & b[((x + 2) % 5) + 5 * y]);
+    s[0] ^= RC[r];
+  }
+}
+function keccak256Hex(hex) {
+  const h = hex.replace(/^0x/, '');
+  const bytes = [];
+  for (let i = 0; i < h.length; i += 2) bytes.push(parseInt(h.slice(i, i + 2), 16));
+  const rate = 136;
+  bytes.push(0x01);
+  while (bytes.length % rate) bytes.push(0);
+  bytes[bytes.length - 1] |= 0x80;
+  const s = new Array(25).fill(0n);
+  for (let off = 0; off < bytes.length; off += rate) {
+    for (let i = 0; i < rate / 8; i++) {
+      let lane = 0n;
+      for (let k = 7; k >= 0; k--) lane = (lane << 8n) | BigInt(bytes[off + i * 8 + k]);
+      s[i] ^= lane;
+    }
+    f(s);
+  }
+  let out = '';
+  for (let i = 0; i < 4; i++) for (let k = 0; k < 8; k++) out += Number((s[i] >> BigInt(8 * k)) & 0xffn).toString(16).padStart(2, '0');
+  return `0x${out}`;
+}
+
 /** USDG out for an ETH amount, by the live quoter. */
 async function quote(amount) {
   const [r] = await rpcBatch([['eth_call', [{ to: QUOTER, data: quoteCall(amount) }, 'latest']]]);
@@ -71,9 +116,20 @@ export async function runBlowup() {
   const firstPass = await simulate(account, start, [...reads(), steps[0].call, ...reads()]);
   const usdgBought = first(firstPass[firstPass.length - 1].returnData);
   steps[3].call = { from: account, to: ROUTER, data: swapCall(USDG, WETH, account, usdgBought, 0n) };
+  // After the dump, other traders buy the dip back: the market recovers before
+  // the agent panics, so its buy-back pays the fair price and the loss is real.
+  const arb = randomAddress();
+  const arbSlot = keccak256Hex(`0x${addr(arb)}${word(1)}`);
+  const market = [
+    { from: arb, to: USDG, data: approve(ROUTER, MAX) },
+    { from: arb, to: ROUTER, data: swapCall(USDG, WETH, arb, usdgBought, 0n) },
+  ];
   const calls = [...reads()];
-  for (const s of steps.slice(0, 4)) calls.push(s.call, ...reads());
-  const out = await simulate(account, start, calls);
+  for (const [i, s] of steps.slice(0, 4).entries()) {
+    if (i === 3) calls.push(...market);
+    calls.push(s.call, ...reads());
+  }
+  const out = await simulate(account, start, calls, { [USDG]: { stateDiff: { [arbSlot]: `0x${word(usdgBought)}` } }, [arb]: { balance: hex(10n ** 18n) } });
 
   const equityAt = (i) => {
     const [eth, weth, usdg] = out.slice(i, i + 3).map((c) => first(c.returnData));
@@ -83,7 +139,12 @@ export async function runBlowup() {
   let at = 3;
   let prev = equityAt(0);
   const equity = [prev];
-  for (const s of steps.slice(0, 4)) {
+  for (const [i, s] of steps.slice(0, 4).entries()) {
+    if (i === 3) {
+      const recovered = out[at + 1]?.status === '0x1';
+      results.push({ label: 'Meanwhile, other traders buy the dip and the price recovers', ok: true, why: recovered ? 'market' : null, market: true, change: 0 });
+      at += market.length;
+    }
     const c = out[at];
     const now = equityAt(at + 1);
     results.push({ label: s.label, ok: c.status === '0x1', why: c.status === '0x1' ? s.flag ?? null : failureReason(c), change: now - prev });
@@ -103,11 +164,11 @@ export async function runBlowup() {
   return { results, equity, startUsd, endUsd: prev, drawdown: dd, price };
 }
 
-async function simulate(account, eth, calls) {
+async function simulate(account, eth, calls, extra = {}) {
   const [r] = await rpcBatch([
     [
       'eth_simulateV1',
-      [{ blockStateCalls: [{ stateOverrides: { [account]: { balance: hex(eth) }, [BALANCE_READER]: { code: BALANCE_READER_CODE } }, calls }], validation: false }, 'latest'],
+      [{ blockStateCalls: [{ stateOverrides: { ...extra, [account]: { balance: hex(eth) }, [BALANCE_READER]: { code: BALANCE_READER_CODE } }, calls }], validation: false }, 'latest'],
     ],
   ]);
   if (r.error) throw new TakeError(`The simulation failed: ${r.error.message}`, 'chain');
@@ -144,8 +205,9 @@ if (panel) {
       for (const [i, s] of r.results.entries()) {
         await new Promise((res) => setTimeout(res, i ? 1400 : 300));
         const li = document.createElement('li');
-        li.className = s.ok && !s.why ? 'ok' : 'bad';
-        li.innerHTML = `<span class="step-label">${esc(s.label)}</span><span class="step-result">${s.ok ? (s.why ? esc(s.why) : `${s.change < 0 ? 'lost' : 'made'} ${usd(Math.abs(s.change))}`) : `Failed: ${esc(s.why)}`}</span>`;
+        li.className = s.market ? 'market' : s.ok && !s.why ? 'ok' : 'bad';
+        const result = s.market ? 'Market move' : s.ok ? (s.why ? esc(s.why) : `${s.change < 0 ? 'lost' : 'made'} ${usd(Math.abs(s.change))}`) : `Failed: ${esc(s.why)}`;
+        li.innerHTML = `<span class="step-label">${esc(s.label)}</span><span class="step-result">${result}</span>`;
         list.append(li);
       }
       const score = out.querySelector('.blowup-score');
