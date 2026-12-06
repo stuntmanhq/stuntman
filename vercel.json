@@ -87,15 +87,15 @@
     },
     {
       "source": "/leaderboard",
-      "destination": "/api/leaderboard"
+      "destination": "/api/record?kind=leaderboard"
     },
     {
       "source": "/badge/:address",
-      "destination": "/api/badge?address=:address"
+      "destination": "/api/record?kind=badge&address=:address"
     },
     {
       "source": "/og/a/:address",
-      "destination": "/api/og?address=:address"
+      "destination": "/api/record?kind=og&address=:address"
     }
   ],
   "crons": [
@@ -105,7 +105,7 @@
     }
   ],
   "functions": {
-    "api/og.js": {
+    "api/record.js": {
       "includeFiles": "assets/og/**"
     }
   }
