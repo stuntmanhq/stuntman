@@ -69,6 +69,7 @@
         <li><a href="#frameworks">Agent frameworks</a></li>
         <li><a href="#robinhood">Robinhood Agentic Trading</a></li>
         <li><a href="#attesta">Attesta GPU rentals</a></li>
+        <li><a href="#memoria">Memoria</a></li>
         <li><a href="#apps">More apps</a></li>
         <li><a href="#modes">Two ways to practice</a></li>
         <li><a href="#funds">Practice funds</a></li>
@@ -370,6 +371,21 @@ claude mcp add --transport http robinhood-practice http://127.0.0.1:8545/robinho
       </ul>
       <p>The streams pay stand-in addresses for Attesta's fee wallet and the GPU provider, since the live ones aren't published. Amounts, durations and Bull fees match a live rental. <code>stuntman connect attesta</code> prints the setup.</p>
 
+      <h2 id="memoria">Memoria (optional)</h2>
+      <p><a href="https://memoriaagent.site" rel="noopener">Memoria</a> is signed, shared memory for agents. Stuntman works the same without it; when you turn it on, it remembers your agent's mistakes.</p>
+<pre class="code"><code><span class="c"># with MEMORIA_API_KEY set (from memoriaagent.site)</span>
+npx stuntman memoria on            <span class="c"># each bad take saves a lesson, in the background</span>
+npx stuntman memoria recall "what went wrong with TSLA swaps?"
+npx stuntman memoria sync          <span class="c"># save lessons from takes already made, witnessed ones included</span>
+npx stuntman memoria off</code></pre>
+      <ul>
+        <li>A lesson is a Memoria memory: what the take tried, why it went wrong, and its source (the take's public record link when witnessed). Topic <code>stuntman/swaps</code>, <code>stuntman/payments</code> or <code>stuntman/transactions</code>, project <code>stuntman</code>, stale after 30 days.</li>
+        <li>The same mistake is saved once a day. Each save uses 1 Memoria action. Practice never waits on Memoria; if it can't be reached, the take is unaffected.</li>
+        <li>The API key is read from <code>MEMORIA_API_KEY</code> and is not written to Stuntman's config unless you pass <code>--key</code>.</li>
+        <li><strong>Practice paying for credits:</strong> the practice RPC serves <code>/memoria/mcp</code> with Memoria's payment tools (<code>wallet_challenge</code>, <code>link_wallet</code>, <code>claim_payment</code>, <code>get_balance</code>) and the same checks as its billing. Fund practice $MEMORIA with <code>npx stuntman fund 0xc84b411cae3b86eec20e9699256be7c43b17bd35 20000</code> and pay the treasury from the practice RPC. No tokens are spent.</li>
+      </ul>
+      <p><code>npx stuntman connect memoria</code> prints all of it.</p>
+
       <h2 id="apps">More apps</h2>
       <p>Each app Stuntman practices against is an adapter: reads and quotes go to the real API, anything that spends money or changes state is practiced, and the agent's keys never reach the app. The <a href="/partners">Apps page</a> lists them, each with its <code>connect</code> line and, where there is one, a demo that runs in the browser and can be embedded with an iframe.</p>
       <p>To add one, in a clone of the repository:</p>
@@ -458,7 +474,7 @@ const r = await isStuntmanReady(address, { minTakes: 25 });
 <pre class="code"><code>stuntman init --address &lt;wallet&gt; | --new  [--rpc &lt;url&gt;] [--eth &lt;amount&gt;]
 stuntman mcp                       <span class="c"># MCP server over stdio</span>
 stuntman rpc [--port 8545]         <span class="c"># practice RPC</span>
-stuntman connect [claude|codex|cursor|vscode|windsurf|cline|gemini|json|raxol|virtuals|eliza|agentkit|openai|langchain|openclaw|priors|xochi|attesta|robinhood]
+stuntman connect [claude|codex|cursor|vscode|windsurf|cline|gemini|json|raxol|virtuals|eliza|agentkit|openai|langchain|openclaw|priors|xochi|attesta|robinhood|memoria]
 stuntman takes [--limit 20] [--json]
 stuntman take &lt;id&gt; [--json]
 stuntman balances [token ...]

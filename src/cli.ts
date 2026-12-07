@@ -3,6 +3,7 @@
 
 import { CONNECT_TARGETS, CONNECT_TARGET_NAMES } from './connect-targets.js';
 import { USDG as USDG_ADDRESS } from './swap.js';
+import { MemoriaClient, isBadTake, memoriaSettings, recallLessons, saveLesson } from './memoria.js';
 import { partnerById } from './partners/index.js';
 import { partnerAdapterSource, partnerTestSource, registryLine } from './partner-template.js';
 import { GAUNTLET_FILE, runGauntlet, saveGauntlet, scenarioLine, gauntletVerdict } from './gauntlet.js';
@@ -100,6 +101,8 @@ Watch the takes
                                      bad-feed, crash), each checked like scorecard --ci
   stuntman graduate [--min-takes 25] [--gauntlet .stuntman/gauntlet.json]
                                      A signed 30-day graduation for a passing record (witness mode)
+  stuntman memoria on|off|status|recall "<question>"|sync
+                                     Optional: save lessons from bad takes to Memoria (memoriaagent.site)
   stuntman badge [--style ready|record|graduated] [--format md|html|url]
                                      The README badge for your public record (witness mode)
 
@@ -516,10 +519,21 @@ async function cmdRpc(flags: Flags): Promise<void> {
   const host = typeof flags.host === 'string' ? flags.host : '127.0.0.1';
   // Make sure a state file exists so other processes see the same account.
   if (!existsSync(statePath())) writeState(readState(cfg.chainId, cfg.account));
+  // Memoria, when the agent turned it on: bad takes save a lesson in the background.
+  const mem = memoriaSettings(cfg);
+  const lessons = mem?.lessons ? mem : null;
   await startProxy(engine, {
     port,
     host,
-    onTake: (t) => err(`Take ${t.id}  ${t.status === 'filled' ? 'filled' : 'bad   '}  ${t.summary}  http://${host}:${port}/takes/${t.id}`),
+    onTake: (t) => {
+      err(`Take ${t.id}  ${t.status === 'filled' ? 'filled' : 'bad   '}  ${t.summary}  http://${host}:${port}/takes/${t.id}`);
+      if (lessons && isBadTake(t)) {
+        void saveLesson(lessons, t, null).then((r) => {
+          if (r.saved) err(`Memoria: saved the lesson from take ${t.id}.`);
+          else if (/Memoria|reach/.test(r.note)) err(`Memoria: the lesson from take ${t.id} was not saved (${r.note}). Practice carries on.`);
+        });
+      }
+    },
     onError: (m) => err(`Error: ${m}`),
   });
   err(`Stuntman practice RPC on http://${host}:${port}`);
@@ -528,6 +542,8 @@ async function cmdRpc(flags: Flags): Promise<void> {
   err(`Xochi practice gateway on http://${host}:${port}/xochi (quotes from ${xochiUrl()}, executes stay here).`);
   err(`Your takes: http://${host}:${port}/takes`);
   err(`Attesta practice API on http://${host}:${port}/attesta (GPU catalog and quotes from Attesta, rentals practiced here).`);
+  err(`Robinhood Agentic Trading practice MCP on http://${host}:${port}/robinhood/mcp. Memoria payments practice on http://${host}:${port}/memoria/mcp.`);
+  if (lessons) err('Memoria lessons are on: each bad take saves a lesson to your Memoria account in the background.');
   err('Press Ctrl+C to stop.');
 }
 
@@ -814,6 +830,75 @@ function cmdPartner(args: string[], flags: Flags): void {
   out('Next: practice the writes in the adapter, then "npm run build && npm test".');
 }
 
+/** stuntman memoria on|off|status|recall|sync: Memoria lessons, entirely optional. */
+async function cmdMemoria(args: string[], flags: Flags): Promise<void> {
+  const [sub = 'status', ...rest] = args;
+  const cfg = requireConfig();
+  const key = typeof flags.key === 'string' ? flags.key.trim() : '';
+  const url = typeof flags.url === 'string' ? flags.url.trim() : '';
+  const settings = () => memoriaSettings({ ...cfg, memoria: { ...cfg.memoria, lessons: cfg.memoria?.lessons ?? false, ...(key ? { key } : {}), ...(url ? { url } : {}) } });
+  const need = () => {
+    const m = settings();
+    if (!m) throw new Error('Set MEMORIA_API_KEY to your Memoria API key (from memoriaagent.site), or pass --key mem_... Memoria is optional: Stuntman works the same without it.');
+    return m;
+  };
+  switch (sub) {
+    case 'on': {
+      const m = need();
+      const bal = await new MemoriaClient(m.url, m.key).call<{ actions?: number }>('get_balance', {});
+      cfg.memoria = { lessons: true, ...(key ? { key } : cfg.memoria?.key ? { key: cfg.memoria.key } : {}), ...(url ? { url } : cfg.memoria?.url ? { url: cfg.memoria.url } : {}) };
+      saveConfig(cfg);
+      out(`Memoria lessons are on. Each bad practice take saves a lesson to your Memoria account in the background (the same mistake once a day). Actions left: ${bal?.actions ?? 'unknown'}.`);
+      out('Each saved lesson uses 1 Memoria action. Practice never waits on Memoria. Turn it off with "stuntman memoria off".');
+      return;
+    }
+    case 'off':
+      cfg.memoria = { ...cfg.memoria, lessons: false };
+      saveConfig(cfg);
+      out('Memoria lessons are off. Nothing goes to Memoria.');
+      return;
+    case 'status': {
+      const m = settings();
+      if (!m) {
+        out('Memoria: not set up. It is optional. To save lessons from bad takes: set MEMORIA_API_KEY, then "stuntman memoria on".');
+        return;
+      }
+      out(`Memoria: lessons ${m.lessons ? 'on' : 'off'}, ${m.url}`);
+      const bal = await new MemoriaClient(m.url, m.key).call<{ actions?: number; credits?: number }>('get_balance', {}).catch((e) => ({ error: (e as Error).message }));
+      out('error' in bal ? `Could not read the balance: ${bal.error}` : `Actions left: ${bal.actions ?? 'unknown'}.`);
+      return;
+    }
+    case 'recall': {
+      const question = rest.join(' ').trim();
+      if (!question) throw new Error('Ask a question, for example: stuntman memoria recall "what went wrong with TSLA swaps?"');
+      const found = await recallLessons(need(), question, Number(flags.limit ?? 5));
+      if (!found.length) {
+        out('No lessons found for that.');
+        return;
+      }
+      for (const f of found) out(`- ${f.note}${f.stale ? ' (stale)' : ''}\n  ${f.verification ?? ''}${f.source ? `, source: ${f.source}` : ''}`);
+      return;
+    }
+    case 'sync': {
+      const m = need();
+      const takes = cfg.witness ? await remoteCall<Take[]>(cfg.witness, 'stuntman_takes', [200]) : readTakes();
+      const base = cfg.witness ? new URL(cfg.witness).origin : null;
+      let saved = 0;
+      let skipped = 0;
+      for (const t of takes.filter(isBadTake)) {
+        const r = await saveLesson(m, t, base);
+        if (r.saved) saved++;
+        else if (/Memoria|reach/.test(r.note)) throw new Error(r.note);
+        else skipped++;
+      }
+      out(`Saved ${saved} lesson${saved === 1 ? '' : 's'} to Memoria${skipped ? ` (${skipped} already saved or repeats)` : ''}.`);
+      return;
+    }
+    default:
+      throw new Error('Usage: stuntman memoria on|off|status|recall "<question>"|sync');
+  }
+}
+
 /** stuntman badge: the README line for this agent's public record. Exit 2 without one. */
 function cmdBadge(flags: Flags): void {
   try {
@@ -981,6 +1066,8 @@ async function main(): Promise<void> {
       return cmdGraduate(flags);
     case 'partner':
       return cmdPartner(args, flags);
+    case 'memoria':
+      return cmdMemoria(args, flags);
     case 'limits':
       return cmdLimits(args, flags);
     case 'stress':

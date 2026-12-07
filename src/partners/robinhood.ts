@@ -10,8 +10,8 @@ import { formatUnits, parseUnits } from 'viem';
 import { DEFAULT_PORT } from '../config.js';
 import { practiceActions } from '../practice.js';
 import { bestRoute, resolveToken, STOCK_TOKENS, USDG, type Token } from '../swap.js';
-import { VERSION as version } from '../version.js';
-import type { PartnerAdapter, PartnerContext, PartnerResponse, PracticeCall } from '../partner.js';
+import type { PartnerAdapter, PartnerContext, PracticeCall } from '../partner.js';
+import { mcpOverHttp } from '../mcp-http.js';
 
 export const ROBINHOOD_MCP_URL = 'https://agent.robinhood.com/mcp/trading';
 const USDG_DECIMALS = 6;
@@ -403,65 +403,16 @@ export async function callTool(ctx: PartnerContext, name: string, args: Record<s
   }
 }
 
-// ---------- MCP over HTTP (streamable HTTP, JSON responses) ----------
-
-const INSTRUCTIONS =
-  'Practice for Robinhood Agentic Trading, served by Stuntman. Same tool names and inputs as Robinhood\'s Trading MCP; orders fill with practice money against the Stock Token price on Robinhood Chain and are recorded as practice takes. Nothing is ever broadcast and nothing reaches Robinhood. Not made or approved by Robinhood. When the agent is ready, point it at ' +
-  ROBINHOOD_MCP_URL +
-  '.';
-
-interface RpcMessage {
-  jsonrpc?: string;
-  id?: string | number | null;
-  method?: string;
-  params?: Record<string, unknown>;
-}
-
-async function answer(ctx: PartnerContext, msg: RpcMessage): Promise<unknown | null> {
-  const id = msg.id ?? null;
-  const ok = (result: unknown) => ({ jsonrpc: '2.0', id, result });
-  if (msg.id === undefined) return null; // a notification
-  switch (msg.method) {
-    case 'initialize': {
-      const asked = typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : '2025-06-18';
-      return ok({ protocolVersion: asked, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'stuntman-robinhood-practice', title: 'Robinhood Agentic Trading, practice (Stuntman)', version }, instructions: INSTRUCTIONS });
-    }
-    case 'ping':
-      return ok({});
-    case 'tools/list':
-      return ok({ tools: ROBINHOOD_TOOLS });
-    case 'tools/call': {
-      const name = String(msg.params?.name ?? '');
-      const args = (msg.params?.arguments ?? {}) as Record<string, unknown>;
-      try {
-        const result = await callTool(ctx, name, args);
-        const structured = Array.isArray(result) ? { items: result } : (result as Record<string, unknown>);
-        return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], structuredContent: structured, isError: false });
-      } catch (e) {
-        return ok({ content: [{ type: 'text', text: (e as Error).message }], isError: true });
-      }
-    }
-    default:
-      return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method ${msg.method} is not supported.` } };
-  }
-}
-
-async function serveMcp(ctx: PartnerContext, method: string, body: string | undefined): Promise<PartnerResponse> {
-  if (method === 'DELETE') return { status: 200, body: {} };
-  if (method !== 'POST') return { status: 405, body: { error: 'Use POST with JSON-RPC. This practice server answers with JSON and has no event stream.' } };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body ?? '');
-  } catch {
-    return { status: 400, body: { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } } };
-  }
-  if (Array.isArray(parsed)) {
-    const out = (await Promise.all(parsed.map((m) => answer(ctx, m as RpcMessage)))).filter((x) => x !== null);
-    return out.length ? { status: 200, body: out } : { status: 202, body: undefined };
-  }
-  const out = await answer(ctx, parsed as RpcMessage);
-  return out === null ? { status: 202, body: undefined } : { status: 200, body: out };
-}
+const serveMcp = mcpOverHttp({
+  name: 'stuntman-robinhood-practice',
+  title: 'Robinhood Agentic Trading, practice (Stuntman)',
+  instructions:
+    "Practice for Robinhood Agentic Trading, served by Stuntman. Same tool names and inputs as Robinhood's Trading MCP; orders fill with practice money against the Stock Token price on Robinhood Chain and are recorded as practice takes. Nothing is ever broadcast and nothing reaches Robinhood. Not made or approved by Robinhood. When the agent is ready, point it at " +
+    ROBINHOOD_MCP_URL +
+    '.',
+  tools: ROBINHOOD_TOOLS,
+  call: callTool,
+});
 
 export const robinhood: PartnerAdapter = {
   id: 'robinhood',

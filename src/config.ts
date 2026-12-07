@@ -36,6 +36,8 @@ export interface StuntmanConfig {
   stress?: import('./stress.js').Stress;
   /** Private witness endpoint. When set, takes are witnessed on Stuntman's server. */
   witness?: string;
+  /** Memoria, when the agent uses it: lessons from bad takes go to its account. Optional. */
+  memoria?: { url?: string; key?: string; lessons: boolean };
   createdAt: string;
 }
 
