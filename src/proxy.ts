@@ -12,8 +12,8 @@ import { buildOverrides, mergeOverrides } from './overlay.js';
 import { inMemory, readState, readTakes, findTakeByHash, type Take } from './store.js';
 import { runTake, balances, TakeRejected, type Engine, type TxRequest } from './engine.js';
 import { describeCapabilities } from './caps.js';
-import { handleXochi } from './xochi.js';
-import { handleAttesta, localAttestaContext } from './attesta.js';
+import './partners/index.js';
+import { partnerForPath, partnerRequest, partners, servePartner, type PartnerAdapter } from './partner.js';
 import { renderLocalTakes } from './record-page.js';
 import { RemoteError } from './remote.js';
 import { asScored, priceTokens, scoreTakes } from './scorecard.js';
@@ -388,7 +388,8 @@ export async function handle(engine: Engine, req: JsonRpcRequest, opts: ProxyOpt
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
-function serveXochi(engine: Engine, req: http.IncomingMessage, res: http.ServerResponse, opts: ProxyOptions): void {
+/** Serves a partner adapter's practice API, mounted at /<id> on the practice RPC. */
+function servePartnerRequest(engine: Engine, adapter: PartnerAdapter, req: http.IncomingMessage, res: http.ServerResponse, opts: ProxyOptions): void {
   const chunks: Buffer[] = [];
   let size = 0;
   req.on('data', (c: Buffer) => {
@@ -404,42 +405,15 @@ function serveXochi(engine: Engine, req: http.IncomingMessage, res: http.ServerR
     const body = chunks.length ? Buffer.concat(chunks).toString('utf8') : undefined;
     try {
       const before = readTakes().length;
-      const out = await handleXochi(engine, req.method ?? 'GET', req.url ?? '/', req.headers, req.method === 'GET' ? undefined : body);
+      const out = await servePartner(adapter, { kind: 'local', engine }, partnerRequest(adapter, req.method ?? 'GET', req.url ?? '/', req.headers, body));
       res.writeHead(out.status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(out.body));
       const takes = readTakes();
       if (takes.length > before) opts.onTake?.(takes[takes.length - 1]);
     } catch (err) {
-      opts.onError?.(`xochi: ${(err as Error).message}`);
+      opts.onError?.(`${adapter.id}: ${(err as Error).message}`);
       res.writeHead(500, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: 'internal', message: (err as Error).message }));
-    }
-  });
-}
-
-function serveAttesta(engine: Engine, req: http.IncomingMessage, res: http.ServerResponse, opts: ProxyOptions): void {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  req.on('data', (c: Buffer) => {
-    size += c.length;
-    if (size > MAX_BODY) {
-      res.writeHead(413).end();
-      req.destroy();
-      return;
-    }
-    chunks.push(c);
-  });
-  req.on('end', async () => {
-    const body = chunks.length ? Buffer.concat(chunks).toString('utf8') : undefined;
-    const url = new URL(req.url ?? '/', 'http://local');
-    try {
-      const out = await handleAttesta(localAttestaContext(engine), req.method ?? 'GET', url.pathname.replace(/^\/attesta/, ''), url.search, req.headers, req.method === 'GET' ? undefined : body);
-      res.writeHead(out.status, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(out.body));
-    } catch (err) {
-      opts.onError?.(`attesta: ${(err as Error).message}`);
-      res.writeHead(500, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: { code: 'internal', message: (err as Error).message } }));
+      res.end(JSON.stringify(adapter.internalError ? adapter.internalError((err as Error).message) : { error: { code: 'internal', message: (err as Error).message } }));
     }
   });
 }
@@ -460,19 +434,16 @@ export function startProxy(engine: Engine, opts: ProxyOptions): Promise<http.Ser
     if (origin) {
       res.setHeader('access-control-allow-origin', origin);
       res.setHeader('vary', 'origin');
-      res.setHeader('access-control-allow-headers', 'content-type, authorization, idempotency-key, x-xochi-delegation, x-xochi-read-token');
+      res.setHeader('access-control-allow-headers', ['content-type', 'authorization', ...partners().flatMap((p) => p.corsHeaders ?? [])].join(', '));
       res.setHeader('access-control-allow-methods', 'POST, GET, OPTIONS');
     }
     if (req.method === 'OPTIONS') {
       res.writeHead(204).end();
       return;
     }
-    if ((req.url ?? '').startsWith('/xochi/')) {
-      serveXochi(engine, req, res, opts);
-      return;
-    }
-    if ((req.url ?? '').startsWith('/attesta/')) {
-      serveAttesta(engine, req, res, opts);
+    const adapter = partnerForPath(req.url ?? '');
+    if (adapter && (req.url ?? '').startsWith(`${adapter.mount}/`)) {
+      servePartnerRequest(engine, adapter, req, res, opts);
       return;
     }
     const takePage = (req.url ?? '').match(/^\/takes(?:\/(\d+))?\/?(?:\?.*)?$/);

@@ -38,6 +38,7 @@
     <nav class="nav" id="site-nav" aria-label="Main">
       <a href="/#how">How it works</a>
       <a href="/docs" aria-current="page">Docs</a>
+      <a href="/partners">Apps</a>
       <a href="/economics">Economics</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
       <a class="btn primary cta" href="/docs#start">Get started</a>
@@ -67,6 +68,7 @@
         <li><a href="#safety-limits">Safety limits</a></li>
         <li><a href="#frameworks">Agent frameworks</a></li>
         <li><a href="#attesta">Attesta GPU rentals</a></li>
+        <li><a href="#apps">More apps</a></li>
         <li><a href="#modes">Two ways to practice</a></li>
         <li><a href="#funds">Practice funds</a></li>
         <li><a href="#takes">Takes</a></li>
@@ -349,6 +351,14 @@ PRIORS_MAX_SPEND_USD=0</code></pre>
       </ul>
       <p>The streams pay stand-in addresses for Attesta's fee wallet and the GPU provider, since the live ones aren't published. Amounts, durations and Bull fees match a live rental. <code>stuntman connect attesta</code> prints the setup.</p>
 
+      <h2 id="apps">More apps</h2>
+      <p>Each app Stuntman practices against is an adapter: reads and quotes go to the real API, anything that spends money or changes state is practiced, and the agent's keys never reach the app. The <a href="/partners">Apps page</a> lists them, each with its <code>connect</code> line and, where there is one, a demo that runs in the browser and can be embedded with an iframe.</p>
+      <p>To add one, in a clone of the repository:</p>
+<pre class="code"><code>npx stuntman partner new myapp --api https://api.myapp.xyz
+<span class="c"># writes src/partners/myapp.ts, test/partner-myapp.test.mjs and its registry line</span>
+npm run build &amp;&amp; npm test</code></pre>
+      <p>The adapter is served at <code>/myapp</code> on the practice RPC and at <code>&lt;witness endpoint&gt;/myapp</code>, with no other file to change. Its test runs the shared contract: no key, token or signature reaches the app, no write reaches it, reads are real, nothing is broadcast, and a payment id is never paid twice.</p>
+
       <h2 id="modes">Two ways to practice</h2>
       <div class="table-scroll">
         <table>
@@ -429,7 +439,7 @@ const r = await isStuntmanReady(address, { minTakes: 25 });
 <pre class="code"><code>stuntman init --address &lt;wallet&gt; | --new  [--rpc &lt;url&gt;] [--eth &lt;amount&gt;]
 stuntman mcp                       <span class="c"># MCP server over stdio</span>
 stuntman rpc [--port 8545]         <span class="c"># practice RPC</span>
-stuntman connect [claude|codex|cursor|vscode|windsurf|cline|gemini|json|raxol|virtuals|eliza|agentkit|openai|langchain|attesta|openclaw|priors]
+stuntman connect [claude|codex|cursor|vscode|windsurf|cline|gemini|json|raxol|virtuals|eliza|agentkit|openai|langchain|openclaw|priors|xochi|attesta]
 stuntman takes [--limit 20] [--json]
 stuntman take &lt;id&gt; [--json]
 stuntman balances [token ...]
@@ -440,6 +450,11 @@ stuntman witness [off]             <span class="c"># witnessed practice on Stunt
 stuntman swap 0.05 ETH TSLA        <span class="c"># practice a swap, quoted on Uniswap v3</span>
 stuntman scorecard                 <span class="c"># P&amp;L, drawdown, bad-take rate, ready or not</span>
 stuntman scorecard --ci            <span class="c"># gate a CI run: exit 0 ready, 1 not, 2 error</span>
+stuntman init --ci                 <span class="c"># add the GitHub Actions practice gate</span>
+stuntman gauntlet -- &lt;command&gt;     <span class="c"># every scenario, each checked like --ci</span>
+stuntman graduate                  <span class="c"># a signed 30-day graduation (witness mode)</span>
+stuntman badge                     <span class="c"># the README badge for your record</span>
+stuntman partner new &lt;id&gt; --api &lt;url&gt;   <span class="c"># a new app adapter (in a clone of the repo)</span>
 stuntman stress volatile           <span class="c"># practice on a bad day</span>
 stuntman limits set ...            <span class="c"># safety limits, exported for live trading</span>
 stuntman send --to &lt;address&gt; [--value &lt;eth&gt;] [--data 0x...]   <span class="c"># one practice take</span>

@@ -1,0 +1,83 @@
+/* The hosted Simulate embed: a small, framed page in the take-sheet style. */
+html[data-theme='light'] {
+  --bg: #f6f5f1;
+  --panel: #ffffff;
+  --panel-2: #f0eee8;
+  --line: #dedbd3;
+  --line-2: #cbc7bd;
+  --text: #17150f;
+  --muted: #55534c;
+  --dim: #77756d;
+  --red: #b8442c;
+  color-scheme: light;
+}
+
+body.embed {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.embed-main {
+  flex: 1;
+  padding: 20px;
+  max-width: 720px;
+}
+
+.embed-main h1 {
+  font-size: 22px;
+  margin-bottom: 8px;
+}
+
+.embed-kicker {
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+  vertical-align: middle;
+}
+
+.embed-intro {
+  color: var(--muted);
+  font-size: 15px;
+  margin-bottom: 16px;
+}
+
+.embed-takes {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.embed-takes .sheet {
+  min-height: 0;
+  padding: 14px 16px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.chip.wait {
+  background: transparent;
+  color: var(--dim);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+.embed-gas {
+  color: var(--dim);
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.embed-foot {
+  padding: 12px 20px;
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+}
+
+.embed-foot a {
+  color: var(--muted);
+}

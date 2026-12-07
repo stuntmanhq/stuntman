@@ -1704,3 +1704,38 @@ a.take-id,
   color: var(--dim);
   font-style: italic;
 }
+
+/* /partners */
+.partners {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 64px;
+}
+
+.partner-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 20px;
+}
+
+.partner-card h2 {
+  font-size: 22px;
+  margin-bottom: 6px;
+}
+
+.partner-note {
+  color: var(--dim);
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+
+.partner-embed {
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.partner-embed code {
+  word-break: break-all;
+}

@@ -8,6 +8,8 @@ import { badgeStyle, renderBadge, renderLeaderboard, renderRecordPage } from '..
 import { recordPreviewSvg } from '../dist/og-image.js';
 import { agentRecord, agentTake, leaderboard, witnessAddress, witnessGraduation, witnessScorecard } from '../dist/witness.js';
 import { witnessEnv } from './_lib.js';
+import { partnerById, partners } from '../dist/partners/index.js';
+import { renderEmbed, renderPartnersPage } from '../dist/partners-page.js';
 
 const BASE = 'https://stuntmanhq.xyz';
 const FONTS = ['archivo.ttf', 'plex-mono-500.ttf', 'plex-sans-400.ttf'].map((f) => new URL(`../assets/og/${f}`, import.meta.url).pathname);
@@ -85,8 +87,23 @@ async function record(req, res) {
   }
 }
 
+function partnersPage(req, res) {
+  const out = renderPartnersPage(template, BASE, partners());
+  send(res, out.status, 'text/html; charset=utf-8', out.html, 'public, s-maxage=300, stale-while-revalidate=3600');
+}
+
+async function embed(req, res) {
+  const adapter = partnerById(String(req.query.partner ?? ''));
+  const flow = adapter?.embed ? await adapter.embed().catch((err) => (console.error(err), null)) : null;
+  const out = renderEmbed(adapter, flow, String(req.query.theme ?? 'dark'));
+  // The flow carries a short-lived Bull quote: cache it briefly.
+  send(res, out.status, 'text/html; charset=utf-8', out.html, out.status === 200 ? 'public, s-maxage=60' : 'public, s-maxage=10');
+}
+
 export default async function handler(req, res) {
   const kind = String(req.query.kind ?? 'record');
+  if (kind === 'partners') return partnersPage(req, res);
+  if (kind === 'embed') return embed(req, res);
   if (kind === 'badge') return badge(req, res);
   if (kind === 'og') return preview(req, res);
   if (kind === 'leaderboard') return board(req, res);

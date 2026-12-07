@@ -2,6 +2,8 @@
 // Stuntman command line. `npx stuntman` with no arguments shows where you are.
 
 import { CONNECT_TARGETS, CONNECT_TARGET_NAMES } from './connect-targets.js';
+import { partnerById } from './partners/index.js';
+import { partnerAdapterSource, partnerTestSource, registryLine } from './partner-template.js';
 import { GAUNTLET_FILE, runGauntlet, saveGauntlet, scenarioLine, gauntletVerdict } from './gauntlet.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -170,6 +172,8 @@ function connectLines(target: string): string {
   const stdio = { command, args };
   const editor = (name: string, where: string, config: object, note?: string) =>
     [`# ${name}: add this to ${where}`, ...(note ? [`# ${note}`] : []), JSON.stringify(config, null, 2)].join('\n');
+  const partner = partnerById(target);
+  if (partner) return partner.connectLines(rpc, installed ? 'stuntman' : 'npx stuntman');
   switch (target) {
     case 'cursor':
       return editor('Cursor', '~/.cursor/mcp.json (or .cursor/mcp.json in a project)', { mcpServers: { stuntman: stdio } });
@@ -188,26 +192,7 @@ function connectLines(target: string): string {
     case 'json':
       return json;
     case 'raxol':
-      return [
-        '# Raxol agents: on-chain sends go through the practice RPC,',
-        `# and Xochi intents through the practice gateway. Run "${rpc}" first.`,
-        `RPC_ROBINHOOD=http://127.0.0.1:${DEFAULT_PORT}`,
-        `ORDER_XOCHI_URL=http://127.0.0.1:${DEFAULT_PORT}/xochi`,
-        '',
-        '# In code, the Xochi config raxol_payments takes:',
-        `%{base_url: "http://127.0.0.1:${DEFAULT_PORT}/xochi", auth: {:member, token}}`,
-      ].join('\n');
-    case 'attesta':
-      return [
-        '# Attesta GPU rentals: launches and Bull stream payments are practiced, never sent to Attesta.',
-        `# Local practice: run "${rpc}", then point the agent at:`,
-        `#   Attesta base URL   http://127.0.0.1:${DEFAULT_PORT}/attesta`,
-        `#   RPC for the Bull steps   http://127.0.0.1:${DEFAULT_PORT}`,
-        `# Witnessed: run "${installed ? 'stuntman' : 'npx stuntman'} witness" and use <endpoint>/attesta as the base URL, <endpoint> as the RPC.`,
-        '',
-        '# Sign in through the practice API (POST /v1/auth/challenge, then /v1/auth/login) for a practice key.',
-        '# Your real Attesta key is never needed. Give the practice account ETH and USDG with "stuntman fund".',
-      ].join('\n');
+      return partnerById('xochi')!.connectLines(rpc, installed ? 'stuntman' : 'npx stuntman');
     case 'priors':
       return [
         '# Priors agents: rehearse borrows, repays and stock trades before they are real.',
@@ -794,6 +779,38 @@ async function cmdGraduate(flags: Flags): Promise<void> {
   }
 }
 
+/** stuntman partner new <id> --api <url>: a new partner adapter, its contract test and its registry line. */
+function cmdPartner(args: string[], flags: Flags): void {
+  const [sub, rawId] = args;
+  if (sub !== 'new') throw new Error('Usage: stuntman partner new <id> --api <https://api.example.com>');
+  const id = String(rawId ?? '').toLowerCase();
+  if (!/^[a-z][a-z0-9-]{1,31}$/.test(id)) throw new Error('The partner id must be 2 to 32 lower case letters, digits and dashes, starting with a letter.');
+  const api = typeof flags.api === 'string' ? flags.api.replace(/\/+$/, '') : '';
+  if (!/^https:\/\/[^\s/]+/.test(api)) throw new Error('Give the partner API base URL with --api https://...');
+  const root = process.cwd();
+  const index = join(root, 'src', 'partners', 'index.ts');
+  if (!existsSync(index)) throw new Error('Run this in a clone of github.com/stuntmanhq/stuntman: src/partners/index.ts is not here.');
+  if (partnerById(id) || CONNECT_TARGET_NAMES.includes(id)) throw new Error(`"${id}" is already taken.`);
+  const files: [string, string][] = [
+    [join('src', 'partners', `${id}.ts`), partnerAdapterSource(id, api)],
+    [join('test', `partner-${id}.test.mjs`), partnerTestSource(id)],
+  ];
+  for (const [rel] of files) if (existsSync(join(root, rel))) throw new Error(`${rel} already exists. Nothing was written.`);
+  for (const [rel, content] of files) {
+    writeFileSync(join(root, rel), content);
+    out(`Wrote ${rel.split('\\').join('/')}.`);
+  }
+  const { importLine, registerLine } = registryLine(id);
+  const lines = readFileSync(index, 'utf8').split('\n');
+  const lastImport = lines.map((l) => l.startsWith('import ')).lastIndexOf(true);
+  lines.splice(lastImport + 1, 0, importLine);
+  const lastRegister = lines.map((l) => l.startsWith('registerPartner(')).lastIndexOf(true);
+  lines.splice(lastRegister + 1, 0, registerLine);
+  writeFileSync(index, lines.join('\n'));
+  out(`Added ${id} to src/partners/index.ts.`);
+  out('Next: practice the writes in the adapter, then "npm run build && npm test".');
+}
+
 /** stuntman badge: the README line for this agent's public record. Exit 2 without one. */
 function cmdBadge(flags: Flags): void {
   try {
@@ -959,6 +976,8 @@ async function main(): Promise<void> {
       return cmdGauntlet(flags, rest);
     case 'graduate':
       return cmdGraduate(flags);
+    case 'partner':
+      return cmdPartner(args, flags);
     case 'limits':
       return cmdLimits(args, flags);
     case 'stress':

@@ -129,3 +129,34 @@ describe('record preview image', () => {
     assert.equal(png.height, 630);
   });
 });
+
+describe('apps page and embed', () => {
+  it('lists every adapter without claiming a partnership', async () => {
+    const { partners, partnerForPath } = await import('../dist/partners/index.js');
+    const { renderPartnersPage } = await import('../dist/partners-page.js');
+    assert.deepEqual(partners().map((p) => p.id), ['xochi', 'attesta']);
+    assert.equal(partnerForPath('/attesta/v1/offers?x=1').id, 'attesta');
+    assert.equal(partnerForPath('/attestation'), undefined);
+    const { status, html } = renderPartnersPage(template, 'https://stuntmanhq.xyz', partners());
+    assert.equal(status, 200);
+    for (const text of ['Xochi intents', 'Attesta GPU rentals', 'npx stuntman connect xochi', 'npx stuntman connect attesta', 'Add your API', 'Open an issue', '/embed/attesta']) assert.ok(html.includes(text), text);
+    assert.doesNotMatch(html, /partnership|partnered|official partner/i);
+    assert.doesNotMatch(html, /noindex/);
+  });
+
+  it('renders the embed with its flow as data, and a 404 for apps without one', async () => {
+    const { partnerById } = await import('../dist/partners/index.js');
+    const { renderEmbed } = await import('../dist/partners-page.js');
+    const flow = { intro: 'Rent a GPU </script><script>alert(1)</script>', account: '0x1', steps: [{ label: 'Pay', calls: [], overrides: {} }] };
+    const ok = renderEmbed(partnerById('attesta'), flow, 'light');
+    assert.equal(ok.status, 200);
+    assert.match(ok.html, /<html lang="en" data-theme="light">/);
+    assert.match(ok.html, /<script type="application\/json" id="embed-flow">/);
+    assert.doesNotMatch(ok.html, /<script>alert/);
+    assert.match(ok.html, /Practice mode by Stuntman/);
+    assert.match(renderEmbed(partnerById('attesta'), flow, 'nope').html, /data-theme="dark"/);
+    assert.equal(renderEmbed(partnerById('xochi'), null, 'dark').status, 404);
+    assert.equal(renderEmbed(undefined, null, 'dark').status, 404);
+    assert.equal(renderEmbed(partnerById('attesta'), null, 'dark').status, 503);
+  });
+});

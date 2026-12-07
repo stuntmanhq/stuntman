@@ -30,14 +30,15 @@ import { createEngine, fund } from './engine.js';
 import { hashToObject, type KV } from './kv.js';
 import { launchSettings, type LaunchSettings } from './launch.js';
 import { handle } from './proxy.js';
-import { emptyBook, handleAttesta, type AttestaBook, type AttestaContext, type AttestaResponse } from './attesta.js';
-import { USDG } from './bull.js';
+import type { AttestaResponse } from './attesta.js';
 import { asScored, priceTokens, scoreTakes, type Scorecard } from './scorecard.js';
 import { normalizeLimits, type Limits } from './limits.js';
 import { RpcClient } from './rpc.js';
 import { CI_DEFAULTS, CiError, ciFlags, runCi } from './ci.js';
 import { readyDigest, statementDigest, type GraduationFields, type GraduationResponse, type GraduationStatement, type ReadyFields, type ReadyResponse } from './verify.js';
 import { SCENARIOS } from './gauntlet.js';
+import './partners/index.js';
+import { describePartnerTake, partnerById, partnerRequest, servePartner, type PartnerContext, type PartnerResponse } from './partner.js';
 import { withMemoryStore, type Hex, type MemoryStore, type PracticeState, type Take } from './store.js';
 
 export interface WitnessEnv {
@@ -589,7 +590,7 @@ export async function agentRecord(env: WitnessEnv, address: string, limit = 50):
       .reverse()
       .map(({ take, witnessed }) => ({
         ...witnessed,
-        take: { id: take.id, status: take.status, summary: take.summary, reason: take.reason, txHash: take.txHash, blockNumber: take.blockNumber, at: take.at },
+        take: { id: take.id, status: take.status, summary: describePartnerTake(take) ?? take.summary, reason: take.reason, txHash: take.txHash, blockNumber: take.blockNumber, at: take.at },
       })),
   };
 }
@@ -761,18 +762,31 @@ export async function witnessAttesta(
   headers: Record<string, string | string[] | undefined>,
   body: string | undefined,
 ): Promise<AttestaResponse> {
+  return witnessPartner(env, secret, 'attesta', method, `/attesta${path}${query}`, headers, body);
+}
+
+/**
+ * A partner's practice API on a witness endpoint: /w/<key>/<partner>/... The
+ * adapter practices against the agent's witnessed takes and practice money.
+ */
+export async function witnessPartner(
+  env: WitnessEnv,
+  secret: string,
+  partnerId: string,
+  method: string,
+  url: string,
+  headers: Record<string, string | string[] | undefined>,
+  body: string | undefined,
+): Promise<PartnerResponse> {
+  const adapter = partnerById(partnerId);
+  if (!adapter || adapter.witnessed === false) return { status: 404, body: { error: { code: 'not_found', message: `No practice API at /${partnerId} on witness endpoints.` } } };
   const account = /^[0-9a-f]{48}$/.test(secret) ? await env.kv.cmd<string | null>('GET', `w:key:${secret}`) : null;
   if (!account) return { status: 404, body: { error: { code: 'unknown_endpoint', message: 'Unknown witness endpoint. Run `stuntman witness` to get one.' } } };
-  const ctx: AttestaContext = {
+  const ctx: PartnerContext = {
+    kind: 'witness',
     account,
     chainId: env.chainId,
-    async readBook() {
-      const raw = await env.kv.cmd<string | null>('GET', `w:attesta:${account}`);
-      return raw ? { ...emptyBook(), ...(JSON.parse(raw) as AttestaBook) } : emptyBook();
-    },
-    async writeBook(book) {
-      await env.kv.cmd('SET', `w:attesta:${account}`, JSON.stringify(book));
-    },
+    kv: env.kv,
     async takes(hashes) {
       const recent = ((await env.kv.cmd<string[]>('LRANGE', `w:takes:${account}`, -RECENT, -1)) ?? []).map((r) => (JSON.parse(r) as { take: Take }).take);
       const older: Take[] = [];
@@ -783,13 +797,13 @@ export async function witnessAttesta(
       }
       return [...older, ...recent].filter((t) => lower(t.account) === lower(account));
     },
-    async credit(raw) {
-      const out = (await witnessRpc(env, secret, { jsonrpc: '2.0', id: 1, method: 'stuntman_fund', params: [USDG, raw.toString()] })) as { error?: { message: string } };
+    async fund(asset, raw) {
+      const out = (await witnessRpc(env, secret, { jsonrpc: '2.0', id: 1, method: 'stuntman_fund', params: [asset, raw.toString()] })) as { error?: { message: string } };
       if (out?.error) throw new Error(out.error.message);
     },
     fetcher: env.fetcher,
   };
-  return handleAttesta(ctx, method, path, query, headers, body);
+  return servePartner(adapter, ctx, partnerRequest(adapter, method, url, headers, body));
 }
 
 // ---------- public pages ----------
@@ -800,7 +814,7 @@ export async function agentTake(env: WitnessEnv, address: string, id: number): P
   const a = lower(address);
   const toView = (raw: string) => {
     const { take, witnessed } = JSON.parse(raw) as { take: Take; witnessed: WitnessedTake };
-    return { ...witnessed, take: { id: take.id, status: take.status, summary: take.summary, reason: take.reason, txHash: take.txHash, blockNumber: take.blockNumber, at: take.at } };
+    return { ...witnessed, take: { id: take.id, status: take.status, summary: describePartnerTake(take) ?? take.summary, reason: take.reason, txHash: take.txHash, blockNumber: take.blockNumber, at: take.at } };
   };
   // Takes are appended in order, so take n is usually entry n-1; scan nearby if not.
   const near = ((await env.kv.cmd<string[]>('LRANGE', `w:takes:${a}`, Math.max(0, id - 25), id + 25)) ?? []).map(toView);
