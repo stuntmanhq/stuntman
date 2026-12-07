@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Stuntman command line. `npx stuntman` with no arguments shows where you are.
 
+import { CONNECT_TARGETS, CONNECT_TARGET_NAMES } from './connect-targets.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -74,7 +75,7 @@ Start
 Connect your agent
   stuntman mcp                       Practice wallet as an MCP server (stdio)
   stuntman rpc [--port 8545]         Practice RPC for agents that send their own transactions
-  stuntman connect [claude|codex|json|raxol|virtuals|eliza|agentkit|openai|langchain|attesta|openclaw|priors]  Print the setup line for your agent
+  stuntman connect [target]          Print the setup line for your agent (no target lists them)
 
 Watch the takes
   stuntman takes [--limit 20]        Recent takes
@@ -126,11 +127,23 @@ Other
 
 Settings live in ${stuntmanHome()}. Set STUNTMAN_RPC_URL to use another node.`;
 
-const CONNECT_TARGETS = ['claude', 'codex', 'json', 'raxol', 'virtuals', 'eliza', 'agentkit', 'openai', 'langchain', 'attesta', 'openclaw', 'priors'];
+const CONNECT_NAMES = CONNECT_TARGET_NAMES;
+
+/** stuntman connect with no target: the list of targets. */
+function connectTargetList(): string {
+  const width = Math.max(...CONNECT_TARGETS.map(([n]) => n.length));
+  return [
+    'Pick what your agent runs in:',
+    '',
+    ...CONNECT_TARGETS.map(([n, label]) => `  stuntman connect ${n.padEnd(width)}  ${label}`),
+    '',
+    'Agents that send their own transactions: run "stuntman rpc" and use http://127.0.0.1:8545 as the RPC address.',
+  ].join('\n');
+}
 
 function connectLines(target: string): string {
-  if (target !== 'all' && !CONNECT_TARGETS.includes(target)) {
-    throw new Error(`Unknown connect target "${target}". Choose one of: ${CONNECT_TARGETS.join(', ')}.`);
+  if (target !== 'all' && !CONNECT_NAMES.includes(target)) {
+    throw new Error(`Unknown connect target "${target}". Choose one of: ${CONNECT_NAMES.join(', ')}.`);
   }
   // Installed with the one-line installer: point agents at that exact Node.js
   // and script, so MCP apps that don't read your shell PATH still find it.
@@ -142,7 +155,20 @@ function connectLines(target: string): string {
   const shellLine = installed ? `"${node}" "${cli}" mcp` : 'npx -y stuntman mcp';
   const json = JSON.stringify({ mcpServers: { stuntman: { command, args } } }, null, 2);
   const rpc = installed ? 'stuntman rpc' : 'npx stuntman rpc';
+  const stdio = { command, args };
+  const editor = (name: string, where: string, config: object, note?: string) =>
+    [`# ${name}: add this to ${where}`, ...(note ? [`# ${note}`] : []), JSON.stringify(config, null, 2)].join('\n');
   switch (target) {
+    case 'cursor':
+      return editor('Cursor', '~/.cursor/mcp.json (or .cursor/mcp.json in a project)', { mcpServers: { stuntman: stdio } });
+    case 'vscode':
+      return editor('VS Code', '.vscode/mcp.json in your project (or run "MCP: Open User Configuration")', { servers: { stuntman: { type: 'stdio', ...stdio } } });
+    case 'windsurf':
+      return editor('Windsurf', '~/.codeium/windsurf/mcp_config.json (Windows: %USERPROFILE%\\.codeium\\windsurf\\mcp_config.json)', { mcpServers: { stuntman: stdio } }, 'Then press refresh in Cascade > MCP servers.');
+    case 'cline':
+      return editor('Cline', 'cline_mcp_settings.json (Cline > MCP Servers > Configure > Configure MCP Servers)', { mcpServers: { stuntman: { ...stdio, disabled: false } } });
+    case 'gemini':
+      return editor('Gemini CLI', '~/.gemini/settings.json (or .gemini/settings.json in a project)', { mcpServers: { stuntman: stdio } });
     case 'claude':
       return `claude mcp add stuntman -- ${shellLine}`;
     case 'codex':
@@ -254,6 +280,7 @@ function connectLines(target: string): string {
         '',
         `Agents that send their own transactions: run "${rpc}" and use http://127.0.0.1:${DEFAULT_PORT} as the RPC address.`,
         `Raxol agents: run "${rpc}", then "${installed ? 'stuntman' : 'npx stuntman'} connect raxol" for the two settings.`,
+        `Cursor, VS Code, Windsurf, Cline, Gemini CLI: "${installed ? 'stuntman' : 'npx stuntman'} connect cursor" (or vscode, windsurf, cline, gemini).`,
         `Virtuals GAME agents: "${installed ? 'stuntman' : 'npx stuntman'} connect virtuals". ElizaOS: "connect eliza". AgentKit: "connect agentkit". OpenAI Agents: "connect openai". LangChain: "connect langchain". Attesta: "connect attesta". OpenClaw: "connect openclaw". Priors: "connect priors".`,
       ].join('\n');
   }
@@ -804,7 +831,7 @@ async function main(): Promise<void> {
       return cmdMcp();
     case 'connect':
       if ((args[0] ?? '').toLowerCase() === 'openclaw' && flags.install) return installOpenClawSkill(flags);
-      return out(connectLines((args[0] ?? 'all').toLowerCase()));
+      return out(args[0] ? connectLines(args[0].toLowerCase()) : connectTargetList());
     case 'witness':
       return cmdWitness(args, flags);
     case 'send':

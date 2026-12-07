@@ -37,6 +37,15 @@ jobs:
             echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
           fi
           npm publish --provenance --access public --ignore-scripts
+      - name: Keep server.json (MCP Registry) on the published version
+        run: |
+          node -e "const f='server.json',fs=require('fs'),v=require('./package.json').version,s=JSON.parse(fs.readFileSync(f));s.version=v;for(const p of s.packages)p.version=v;fs.writeFileSync(f,JSON.stringify(s,null,2)+'\\n')"
+          git config user.name stuntmanhq
+          git config user.email 364789763+stuntmanhq@users.noreply.github.com
+          if ! git diff --quiet server.json; then
+            git commit -m "Sync server.json to $(node -p "require('./package.json').version")" server.json
+            git push origin HEAD:${{ github.ref_name }}
+          fi
       - name: Tag the release and move v0 (for the GitHub Action)
         run: |
           VERSION=$(node -p "require('./package.json').version")

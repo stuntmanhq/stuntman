@@ -52,7 +52,13 @@ Pick whichever matches how your agent sends transactions.
 ```bash
 claude mcp add stuntman -- npx -y stuntman mcp     # Claude Code
 codex mcp add stuntman -- npx -y stuntman mcp      # Codex
+npx stuntman connect cursor                        # Cursor: ~/.cursor/mcp.json
+npx stuntman connect vscode                        # VS Code: .vscode/mcp.json
+npx stuntman connect windsurf                      # Windsurf: ~/.codeium/windsurf/mcp_config.json
+npx stuntman connect cline                         # Cline: cline_mcp_settings.json
+npx stuntman connect gemini                        # Gemini CLI: ~/.gemini/settings.json
 npx stuntman connect json                          # any MCP client
+npx stuntman connect                               # every target
 ```
 
 Tools: `wallet_address`, `send_transaction` (leave out `to` to deploy a contract), `get_balances`, `list_takes`, `get_take`, `fund_practice`, `practice_status`, `reset_practice`, and with a practice key `sign_message` and `sign_typed_data`.
@@ -222,7 +228,7 @@ Agents that send their own transactions use the printed endpoint as their RPC ad
 stuntman init --address <wallet> | --new [--rpc <url>] [--eth <amount>]
 stuntman mcp                     MCP server over stdio
 stuntman rpc [--port 8545]       Practice RPC
-stuntman connect [claude|codex|json|raxol|virtuals|eliza|agentkit|openai|langchain|attesta|openclaw|priors]
+stuntman connect [claude|codex|cursor|vscode|windsurf|cline|gemini|json|raxol|virtuals|eliza|agentkit|openai|langchain|attesta|openclaw|priors]
 stuntman takes [--limit 20] [--json]
 stuntman take <id> [--json]
 stuntman balances [token ...]

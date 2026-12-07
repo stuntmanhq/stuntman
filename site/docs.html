@@ -108,7 +108,10 @@ irm https://stuntmanhq.xyz/install.ps1 | iex</code></pre>
 claude mcp add stuntman -- npx -y stuntman mcp
 
 <span class="c"># Codex</span>
-codex mcp add stuntman -- npx -y stuntman mcp</code></pre>
+codex mcp add stuntman -- npx -y stuntman mcp
+
+<span class="c"># Cursor, VS Code, Windsurf, Cline, Gemini CLI: prints the config and the file it goes in</span>
+npx stuntman connect cursor      <span class="c"># or vscode, windsurf, cline, gemini</span></code></pre>
       <p>For any other MCP client, add this to its server list:</p>
 <pre class="code"><code>{
   "mcpServers": {
@@ -376,7 +379,7 @@ stuntman witness off   <span class="c"># back to practicing on this machine</spa
 <pre class="code"><code>stuntman init --address &lt;wallet&gt; | --new  [--rpc &lt;url&gt;] [--eth &lt;amount&gt;]
 stuntman mcp                       <span class="c"># MCP server over stdio</span>
 stuntman rpc [--port 8545]         <span class="c"># practice RPC</span>
-stuntman connect [claude|codex|json|raxol|virtuals|eliza|openclaw|priors]
+stuntman connect [claude|codex|cursor|vscode|windsurf|cline|gemini|json|raxol|virtuals|eliza|agentkit|openai|langchain|attesta|openclaw|priors]
 stuntman takes [--limit 20] [--json]
 stuntman take &lt;id&gt; [--json]
 stuntman balances [token ...]

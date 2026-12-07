@@ -6,3 +6,13 @@ chmodSync(new URL('../dist/cli.js', import.meta.url), 0o755);
 import { readFileSync, writeFileSync } from 'node:fs';
 const template = readFileSync(new URL('../site/agent.html', import.meta.url), 'utf8');
 writeFileSync(new URL('../dist/record-template.js', import.meta.url), `// Generated from site/agent.html by scripts/postbuild.mjs.\nexport default ${JSON.stringify(template)};\n`);
+
+// The Commands lists in the docs and README name every connect target, from the same array the CLI uses.
+const { CONNECT_TARGET_NAMES } = await import('../dist/connect-targets.js');
+const connectLine = `stuntman connect [${CONNECT_TARGET_NAMES.join('|')}]`;
+for (const file of ['../site/docs.html', '../README.md']) {
+  const url = new URL(file, import.meta.url);
+  const before = readFileSync(url, 'utf8');
+  const after = before.replace(/stuntman connect \[[a-z|]+\]/g, connectLine);
+  if (after !== before) writeFileSync(url, after);
+}

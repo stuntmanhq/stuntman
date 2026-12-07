@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.stuntmanhq/stuntman",
+  "title": "Stuntman",
+  "description": "Practice mode for AI trading agents on Robinhood Chain: real apps and prices, practice money.",
+  "repository": {
+    "url": "https://github.com/stuntmanhq/stuntman",
+    "source": "github"
+  },
+  "websiteUrl": "https://stuntmanhq.xyz",
+  "version": "0.3.4",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "stuntman",
+      "version": "0.3.4",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

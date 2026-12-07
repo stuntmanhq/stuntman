@@ -144,6 +144,36 @@ describe('cli', () => {
     const bad = await run(home, ['connect', 'nonsense']);
     assert.equal(bad.code, 1);
     assert.match(bad.stderr, /Unknown connect target "nonsense"/);
+    assert.match(bad.stderr, /cursor, vscode, windsurf, cline, gemini/);
+  });
+
+  it('prints editor configs as valid JSON, lists targets, and keeps the docs and server.json in step', async () => {
+    const { CONNECT_TARGET_NAMES } = await import('../dist/connect-targets.js');
+    const where = { cursor: /~\/\.cursor\/mcp\.json/, vscode: /\.vscode\/mcp\.json/, windsurf: /~\/\.codeium\/windsurf\/mcp_config\.json/, cline: /cline_mcp_settings\.json/, gemini: /~\/\.gemini\/settings\.json/ };
+    for (const [target, file] of Object.entries(where)) {
+      const r = await run(home, ['connect', target]);
+      assert.equal(r.code, 0, r.stderr);
+      assert.match(r.stdout.split('\n')[0], file);
+      const cfg = JSON.parse(r.stdout.split('\n').filter((l) => !l.startsWith('#')).join('\n'));
+      const server = target === 'vscode' ? cfg.servers.stuntman : cfg.mcpServers.stuntman;
+      assert.deepEqual(server.args, ['-y', 'stuntman', 'mcp']);
+      if (target === 'vscode') assert.equal(server.type, 'stdio');
+    }
+    const list = await run(home, ['connect']);
+    assert.equal(list.code, 0);
+    for (const t of CONNECT_TARGET_NAMES) assert.match(list.stdout, new RegExp(`stuntman connect ${t}\\b`));
+    assert.doesNotMatch(list.stdout, /"command"/, 'the list, not every config');
+    const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+    const line = `stuntman connect [${CONNECT_TARGET_NAMES.join('|')}]`;
+    assert.ok(readFileSync(join(root, 'site', 'docs.html'), 'utf8').includes(line), 'docs command list');
+    assert.ok(readFileSync(join(root, 'README.md'), 'utf8').includes(line), 'README command list');
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    const server = JSON.parse(readFileSync(join(root, 'server.json'), 'utf8'));
+    assert.equal(server.name, pkg.mcpName);
+    assert.equal(server.version, pkg.version);
+    assert.equal(server.packages[0].version, pkg.version);
+    assert.equal(server.packages[0].identifier, pkg.name);
+    assert.ok(server.description.length <= 100);
   });
 
   it('starts a new practice key with 1 practice ETH', async () => {
