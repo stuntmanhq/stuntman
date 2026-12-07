@@ -88,6 +88,21 @@ describe('track record', () => {
     assert.match(renderBadge({ takes: 3, filled: 1, ready: false }), /#d6763c/);
     assert.match(renderBadge(null), /no record/);
   });
+
+  it('draws the compact ready badge, and falls back to the record badge for unknown styles', async () => {
+    const { renderBadge, badgeStyle } = await import('../dist/record-page.js');
+    const ready = renderBadge({ takes: 20, filled: 19, ready: true }, 'ready');
+    assert.match(ready, /aria-label="Stuntman: ready"/);
+    assert.match(ready, /#2f9e57/);
+    assert.match(renderBadge({ takes: 3, filled: 1, ready: false }, 'ready'), /aria-label="Stuntman: not ready yet"[\s\S]*#d6763c/);
+    assert.match(renderBadge(null, 'ready'), /aria-label="Stuntman: no record"[\s\S]*#7c7c76/);
+    assert.equal(badgeStyle('ready'), 'ready');
+    for (const s of [undefined, '', 'record', 'shiny', ['ready']]) assert.equal(badgeStyle(s), 'record');
+    // Existing badge URLs render exactly as before.
+    const input = { takes: 42, filled: 40, ready: true };
+    assert.equal(renderBadge(input, badgeStyle(undefined)), renderBadge(input));
+    assert.match(renderBadge(input), /42 takes · 95% filled · ready/);
+  });
 });
 
 describe('record preview image', () => {

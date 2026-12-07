@@ -309,9 +309,25 @@ export function renderLocalTakes(account: string, takes: Take[], takeId?: number
 // ---- badge: a small SVG for READMEs, profiles and posts
 
 /** A record badge like "stuntman | 42 takes · 95% filled · ready". */
-export function renderBadge(input: { takes: number; filled: number; ready: boolean } | null): string {
-  const label = 'stuntman';
-  const text = input ? `${input.takes} take${input.takes === 1 ? '' : 's'} · ${input.takes ? Math.round((input.filled / input.takes) * 100) : 0}% filled · ${input.ready ? 'ready' : 'not ready yet'}` : 'no record';
+export type BadgeStyle = 'record' | 'ready';
+
+/** Badge styles a URL may ask for; anything else falls back to the record badge. */
+export function badgeStyle(style: unknown): BadgeStyle {
+  return style === 'ready' ? 'ready' : 'record';
+}
+
+export function renderBadge(input: { takes: number; filled: number; ready: boolean } | null, style: BadgeStyle = 'record'): string {
+  const compact = style === 'ready';
+  const label = compact ? 'Stuntman' : 'stuntman';
+  const text = compact
+    ? !input
+      ? 'no record'
+      : input.ready
+        ? 'ready'
+        : 'not ready yet'
+    : input
+      ? `${input.takes} take${input.takes === 1 ? '' : 's'} · ${input.takes ? Math.round((input.filled / input.takes) * 100) : 0}% filled · ${input.ready ? 'ready' : 'not ready yet'}`
+      : 'no record';
   const color = !input ? '#7c7c76' : input.ready ? '#2f9e57' : '#d6763c';
   // Rough text widths for a 11px sans-serif face.
   const w = (s: string) => Math.round(s.length * 6.4 + 12);

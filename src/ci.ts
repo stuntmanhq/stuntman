@@ -117,8 +117,8 @@ export interface CiResult {
   pnl: number | null;
 }
 
-export function runCi(s: Scorecard, t: CiThresholds): CiResult {
-  if (!s.takes) throw new CiError('No takes yet. Run your agent on set first.');
+export function runCi(s: Scorecard, t: CiThresholds, allowEmpty = false): CiResult {
+  if (!s.takes && !allowEmpty) throw new CiError('No takes yet. Run your agent on set first.');
   // The scorecard rounded these once; use them as they are, so every view agrees.
   const bad = s.badRatePct;
   const dd = s.maxDrawdownPct;

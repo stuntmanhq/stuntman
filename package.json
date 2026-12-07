@@ -77,6 +77,7 @@
     "./openai": "./dist/openai.js",
     "./langchain": "./dist/langchain.js",
     "./guard": "./dist/guard.js",
+    "./verify": "./dist/verify.js",
     "./package.json": "./package.json"
   },
   "peerDependencies": {

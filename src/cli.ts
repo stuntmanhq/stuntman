@@ -87,6 +87,8 @@ Watch the takes
                                      Gate a CI run: exit 0 ready, 1 not ready, 2 error.
                                      Reads stuntman.ci.json or "stuntman" in package.json
     --json | --markdown              Print JSON, or a Markdown table for a job summary
+  stuntman badge [--style ready|record] [--format md|html|url]
+                                     The README badge for your public record (witness mode)
 
 Bad days
   stuntman stress volatile | flaky | bad-feed | crash
@@ -704,6 +706,29 @@ async function cmdScorecard(flags: Flags): Promise<void> {
   out(await (cfg.witness ? practiceActions(cfg.witness) : practiceActions('local', call)).scorecard());
 }
 
+/** stuntman badge: the README line for this agent's public record. Exit 2 without one. */
+function cmdBadge(flags: Flags): void {
+  try {
+    const unknown = Object.keys(flags).filter((k) => k !== 'style' && k !== 'format');
+    if (unknown.length) throw new Error(`Unknown flag ${unknown.map((k) => `--${k}`).join(', ')}. Use --style ready|record and --format md|html|url.`);
+    const style = flags.style === undefined ? 'ready' : String(flags.style);
+    const format = flags.format === undefined ? 'md' : String(flags.format);
+    if (style !== 'ready' && style !== 'record') throw new Error('--style must be ready or record.');
+    if (format !== 'md' && format !== 'html' && format !== 'url') throw new Error('--format must be md, html or url.');
+    const cfg = loadConfig();
+    if (!cfg?.witness) throw new Error('Badges need a public record. Run "stuntman witness" first.');
+    const base = new URL(cfg.witness).origin;
+    const account = checksum(cfg.account);
+    const image = `${base}/badge/${account}.svg${style === 'ready' ? '?style=ready' : ''}`;
+    const link = `${base}/a/${account}`;
+    const alt = style === 'ready' ? 'Stuntman-ready' : 'Stuntman record';
+    out(format === 'url' ? image : format === 'html' ? `<a href="${link}"><img src="${image}" alt="${alt}"></a>` : `[![${alt}](${image})](${link})`);
+  } catch (e) {
+    err(`stuntman: ${(e as Error).message}`);
+    process.exitCode = 2;
+  }
+}
+
 async function cmdLimits(args: string[], flags: Flags): Promise<void> {
   const cfg = requireConfig();
   const sub = args[0] ?? 'show';
@@ -840,6 +865,8 @@ async function main(): Promise<void> {
       return cmdSwap(args, flags);
     case 'scorecard':
       return cmdScorecard(flags);
+    case 'badge':
+      return cmdBadge(flags);
     case 'limits':
       return cmdLimits(args, flags);
     case 'stress':

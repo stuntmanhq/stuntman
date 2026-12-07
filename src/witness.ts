@@ -35,6 +35,8 @@ import { USDG } from './bull.js';
 import { asScored, priceTokens, scoreTakes, type Scorecard } from './scorecard.js';
 import { normalizeLimits, type Limits } from './limits.js';
 import { RpcClient } from './rpc.js';
+import { CI_DEFAULTS, CiError, ciFlags, runCi } from './ci.js';
+import { readyDigest, type ReadyFields, type ReadyResponse } from './verify.js';
 import { withMemoryStore, type Hex, type MemoryStore, type PracticeState, type Take } from './store.js';
 
 export interface WitnessEnv {
@@ -835,6 +837,51 @@ export async function witnessScorecard(env: WitnessEnv, address: string): Promis
   const call = <T>(method: string, params: unknown[] = []) => rpc.request<T>(method, params);
   const prices = await priceTokens(call, [...takes.flatMap((t) => t.changes), ...capital]).catch(() => new Map<string, number>());
   return scoreTakes(takes.map(asScored), prices, capital);
+}
+
+/**
+ * Is this agent ready by a marketplace's thresholds? Same checks and defaults as
+ * "stuntman scorecard --ci". Signed over the canonical JSON of every field.
+ * Query keys: minTakes, maxBadRate, maxDrawdown, minPnl.
+ */
+export async function witnessReady(env: WitnessEnv, address: string, query: Record<string, unknown> = {}): Promise<ReadyResponse | null> {
+  if (!isAddress(address)) throw new WitnessError(400, 'address must be an address');
+  const a = lower(address);
+  if (!(await env.kv.cmd<string | null>('HGET', `w:agent:${a}`, 'account'))) return null;
+  const flags: Record<string, string> = {};
+  for (const [key, flag] of [['minTakes', 'min-takes'], ['maxBadRate', 'max-bad-rate'], ['maxDrawdown', 'max-drawdown'], ['minPnl', 'min-pnl']] as const) {
+    const v = query[key];
+    if (v !== undefined && v !== '') flags[flag] = String(Array.isArray(v) ? v[0] : v);
+  }
+  let thresholds;
+  try {
+    thresholds = { ...CI_DEFAULTS, ...ciFlags(flags) };
+  } catch (err) {
+    if (!(err instanceof CiError)) throw err;
+    const named = err.message.replace(/--max-bad-rate/g, 'maxBadRate').replace(/--max-drawdown/g, 'maxDrawdown').replace(/--min-takes/g, 'minTakes').replace(/--min-pnl/g, 'minPnl');
+    throw new WitnessError(400, named);
+  }
+  const [scorecard, [last]] = await Promise.all([witnessScorecard(env, address), env.kv.cmd<string[]>('LRANGE', `w:takes:${a}`, -1, -1).then((r) => r ?? [])]);
+  const result = runCi(scorecard, thresholds, true);
+  const account = getAddress(address);
+  const fields: ReadyFields = {
+    v: 1,
+    kind: 'stuntman-ready',
+    chainId: env.chainId,
+    address: account,
+    at: new Date().toISOString(),
+    ready: result.ready,
+    takes: result.takes,
+    badTakeRate: result.badTakeRate,
+    worstDrawdown: result.worstDrawdown,
+    pnl: result.pnl,
+    lastTakeAt: last ? ((JSON.parse(last) as { take: Take }).take.at ?? null) : null,
+    thresholds,
+    checks: result.checks,
+    record: `${env.baseUrl || 'https://stuntmanhq.xyz'}/a/${account}`,
+  };
+  const signer = privateKeyToAccount(env.witnessKey);
+  return { ...fields, signature: await signer.signMessage({ message: { raw: readyDigest(fields) } }), signer: signer.address };
 }
 
 // ---------- track record ----------

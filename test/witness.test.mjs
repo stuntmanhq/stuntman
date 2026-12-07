@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { startAnvil, deployFixtures, chain, freePort } from './helpers.mjs';
+import { startAnvil, deployFixtures, setupMarket, chain, freePort } from './helpers.mjs';
 
 const CLI = new URL('../dist/cli.js', import.meta.url).pathname;
 
@@ -201,6 +201,8 @@ describe('witness mode in the CLI and MCP tools', () => {
   before(async () => {
     anvil = await startAnvil();
     fx = await deployFixtures(anvil.url);
+    // Uniswap at the real addresses, so the witness can price ETH for the drawdown.
+    await setupMarket(anvil.url);
     env = { kv: memoryKV(), witnessKey: generatePrivateKey(), rpcUrl: anvil.url, chainId: chain.id, launch: { ...LAUNCH, token: null, credits: null }, baseUrl: '', priceUsd: async () => null, fetcher: async () => new Response('{}') };
     server = http.createServer((req, res) => {
       const chunks = [];
@@ -209,7 +211,11 @@ describe('witness mode in the CLI and MCP tools', () => {
         const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
         let out;
         try {
-          if (req.url === '/api/witness/register') out = await W.register(env, body);
+          if (req.url.startsWith('/api/witness/ready?')) {
+            const { address, ...query } = Object.fromEntries(new URL(req.url, 'http://x').searchParams);
+            out = await W.witnessReady(env, address, query);
+            if (!out) return res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'No witnessed agent has this address.' }));
+          } else if (req.url === '/api/witness/register') out = await W.register(env, body);
           else if (req.url === '/api/witness/config') out = await W.witnessConfig(env);
           else out = await W.witnessRpc(env, req.url.split('/').pop(), body);
           res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));
@@ -292,6 +298,52 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.notEqual(bad.code, 0);
   });
 
+  it('answers the marketplace ready check, signed, and the verify helper catches tampering', async () => {
+    const { isStuntmanReady, verifyReady } = await import('../dist/verify.js');
+    const account = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).account;
+    const signer = W.witnessAddress(env);
+    const strict = await W.witnessReady(env, account, { minTakes: '25' });
+    assert.equal(strict.ready, false);
+    assert.equal(strict.address, account);
+    assert.equal(strict.signer, signer);
+    assert.equal(strict.record, `${base}/a/${account}`);
+    assert.ok(strict.lastTakeAt);
+    const takes = strict.checks.find((c) => c.name === 'takes');
+    assert.deepEqual([takes.value < 25, takes.limit, takes.pass], [true, 25, false]);
+    assert.deepEqual(strict.thresholds, { maxBadRate: 10, maxDrawdown: 20, minTakes: 25, minPnl: null });
+
+    const r = await isStuntmanReady(account, { baseUrl: base, signer, minTakes: 25 });
+    assert.equal(r.ready, false);
+    assert.match(r.reason, /^Not ready: .*takes \d+ \(min 25\)/);
+    const loose = await isStuntmanReady(account, { baseUrl: base, signer, minTakes: 1, maxDrawdown: 100, maxBadRate: 100 });
+    assert.equal(loose.ready, true, loose.reason);
+    assert.equal(loose.reason, 'Ready.');
+
+    for (const tamper of [{ ready: true }, { takes: 99 }, { badTakeRate: 0 }, { record: 'https://evil.test' }, { lastTakeAt: null }, { checks: [] }]) {
+      const v = await verifyReady({ ...strict, ...tamper }, account, { signer });
+      assert.equal(v.ready, false);
+      assert.match(v.reason, /signature/, JSON.stringify(tamper));
+    }
+    assert.match((await verifyReady(loose.response, account, { signer: '0x000000000000000000000000000000000000dEaD' })).reason, /does not match/);
+    assert.match((await verifyReady(loose.response, account, { signer, minTakes: 25 })).reason, /different minTakes/);
+    assert.match((await verifyReady(loose.response, '0x000000000000000000000000000000000000bEEF', { signer })).reason, /another agent/);
+
+    const none = await isStuntmanReady('0x000000000000000000000000000000000000bEEF', { baseUrl: base, signer });
+    assert.deepEqual([none.ready, none.reason], [false, 'No witnessed agent has this address.']);
+    assert.equal(await W.witnessReady(env, '0x000000000000000000000000000000000000bEEF'), null);
+    await assert.rejects(W.witnessReady(env, account, { minTakes: 'lots' }), /minTakes/);
+  });
+
+  it('prints the README badge for the public record', async () => {
+    const account = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).account;
+    const md = await run(['badge']);
+    assert.equal(md.code, 0, md.stderr);
+    assert.equal(md.stdout.trim(), `[![Stuntman-ready](${base}/badge/${account}.svg?style=ready)](${base}/a/${account})`);
+    assert.equal((await run(['badge', '--format', 'url', '--style', 'record'])).stdout.trim(), `${base}/badge/${account}.svg`);
+    assert.match((await run(['badge', '--format', 'html'])).stdout, /^<a href="[^"]+\/a\/0x[0-9a-fA-F]{40}"><img src="[^"]+\?style=ready" alt="Stuntman-ready"><\/a>$/m);
+    assert.equal((await run(['badge', '--style', 'shiny'])).code, 2);
+  });
+
   it('lists witnessed takes in the CLI and refuses a local RPC', async () => {
     const t = await run(['takes']);
     assert.equal(t.code, 0, t.stderr);
@@ -301,5 +353,8 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.match(r.stderr, /Witness mode is on/);
     const off = await run(['witness', 'off']);
     assert.match(off.stdout, /Witness mode is off/);
+    const badge = await run(['badge']);
+    assert.equal(badge.code, 2);
+    assert.match(badge.stderr, /Badges need a public record\. Run "stuntman witness" first\./);
   });
 });

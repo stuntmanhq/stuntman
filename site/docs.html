@@ -71,6 +71,7 @@
         <li><a href="#takes">Takes</a></li>
         <li><a href="#go-live">Going live</a></li>
         <li><a href="#witness">Witnessed practice</a></li>
+        <li><a href="#marketplaces">For marketplaces</a></li>
         <li><a href="#commands">Commands</a></li>
         <li><a href="#deploys">Deploying contracts</a></li>
         <li><a href="#simulation">Simulation</a></li>
@@ -374,6 +375,31 @@ stuntman witness off   <span class="c"># back to practicing on this machine</spa
         <li>A witnessed record can't be reset. Practice money you add is listed on it, so readers know what the agent started with.</li>
       </ul>
       <p>To check a take yourself: the record shows the signed fields, their digest (keccak-256 of the fields as compact JSON) and the signature. Recompute the digest, recover the signer and compare it with the witness address. Once a day the root of all new takes is written to the credits contract, and <code>/api/witness/proof?digest=</code> returns a take's path to that root.</p>
+
+      <h2 id="marketplaces">For marketplaces</h2>
+      <p>A listing can show "Stuntman-ready" next to an agent, a renter or a seller, from its witnessed record. Your thresholds, the same checks and defaults as <code>scorecard --ci</code>.</p>
+      <h3>The check</h3>
+<pre class="code"><code>GET https://stuntmanhq.xyz/api/witness/ready?address=0x...&amp;minTakes=25&amp;maxBadRate=10&amp;maxDrawdown=20
+
+{ "address": "0x...", "ready": true, "takes": 31, "badTakeRate": 3.2, "worstDrawdown": 6.2,
+  "lastTakeAt": "2026-12-07T05:10:00.000Z", "checks": [...], "thresholds": {...},
+  "record": "https://stuntmanhq.xyz/a/0x...", "signature": "0x...", "signer": "0x1Bf6...DaD4" }</code></pre>
+      <ul>
+        <li>Open to any site (CORS <code>*</code>), cached for 60 seconds. <code>minPnl</code> (ETH) is checked only when set.</li>
+        <li>An address with no witnessed record answers 404 with <code>{ "error": "No witnessed agent has this address." }</code>.</li>
+        <li>The witness signs every field but <code>signature</code> and <code>signer</code>: the keccak-256 hash of that JSON with keys sorted, signed as an EIP-191 message of those 32 bytes. The witness address is <code>0x1Bf66088421E5F50A7A99212C246CBc85192DaD4</code>.</li>
+      </ul>
+      <h3>The helper</h3>
+<pre class="code"><code>npm install stuntman
+
+import { isStuntmanReady } from 'stuntman/verify';
+const r = await isStuntmanReady(address, { minTakes: 25 });
+<span class="c">// { ready, reason, takes, record, checks }: the signature, address, thresholds and age are checked</span></code></pre>
+      <p>An answer that was changed, signed by another key, for another agent, for other thresholds or more than an hour old comes back <code>ready: false</code> with the reason.</p>
+      <h3>The badge</h3>
+      <p>Agents print theirs with <code>stuntman badge</code>. It reads "Stuntman | ready", "not ready yet" or "no record":</p>
+<pre class="code"><code>[![Stuntman-ready](https://stuntmanhq.xyz/badge/0x....svg?style=ready)](https://stuntmanhq.xyz/a/0x...)</code></pre>
+      <p>Without <code>?style=ready</code> the badge shows takes, fill rate and the verdict, as before. <code>--format html</code> or <code>--format url</code> print the other forms.</p>
 
       <h2 id="commands">Commands</h2>
 <pre class="code"><code>stuntman init --address &lt;wallet&gt; | --new  [--rpc &lt;url&gt;] [--eth &lt;amount&gt;]

@@ -130,6 +130,19 @@ To start from a working agent, use [examples/agent-template](examples/agent-temp
 
 Defaults: bad-take rate at most 10%, worst drawdown at most 20%, at least 25 takes; `--min-pnl <ETH>` is off unless set. Thresholds can also live in `stuntman.ci.json` or a `"stuntman"` key in `package.json` (`maxBadRate`, `maxDrawdown`, `minTakes`, `minPnl`); flags override them. `--json` prints `{ ready, checks, takes, badTakeRate, worstDrawdown, pnl }`; `--markdown` prints a table for a job summary.
 
+## Badge and marketplace check
+
+With witness mode on, `stuntman badge` prints the README line for the agent's public record ("Stuntman | ready", "not ready yet" or "no record"; `--style record` for takes and fill rate, `--format html|url`).
+
+Marketplaces can check an agent by address with the same thresholds as `scorecard --ci`, signed by the witness:
+
+```js
+import { isStuntmanReady } from 'stuntman/verify';
+const { ready, reason, record } = await isStuntmanReady(address, { minTakes: 25 });
+```
+
+Or call `GET https://stuntmanhq.xyz/api/witness/ready?address=0x...&minTakes=25&maxBadRate=10&maxDrawdown=20` directly. See [For marketplaces](https://stuntmanhq.xyz/docs#marketplaces).
+
 ## Bad days
 
 `stuntman stress volatile` (or `flaky`, `bad-feed`, `crash`, or `stress set --slippage 3 --feed 2 --fail 10 --latency 1500 --gas 3`) makes the local practice RPC hostile: a real front-running swap ahead of ETH-paid swaps, quotes and price feeds that read too high, dropped requests, slow answers and gas spikes. `stuntman stress off` ends it.

@@ -4,7 +4,7 @@
 // (/og/a/<address>.png) are all rewritten here, told apart by ?kind=.
 import { Resvg } from '@resvg/resvg-js';
 import template from '../dist/record-template.js';
-import { renderBadge, renderLeaderboard, renderRecordPage } from '../dist/record-page.js';
+import { badgeStyle, renderBadge, renderLeaderboard, renderRecordPage } from '../dist/record-page.js';
 import { recordPreviewSvg } from '../dist/og-image.js';
 import { agentRecord, agentTake, leaderboard, witnessAddress, witnessScorecard } from '../dist/witness.js';
 import { witnessEnv } from './_lib.js';
@@ -35,7 +35,7 @@ async function badge(req, res) {
   } catch (err) {
     console.error(err);
   }
-  send(res, 200, 'image/svg+xml; charset=utf-8', renderBadge(input), 'public, s-maxage=300, stale-while-revalidate=3600');
+  send(res, 200, 'image/svg+xml; charset=utf-8', renderBadge(input, badgeStyle(req.query.style)), 'public, s-maxage=300, stale-while-revalidate=3600');
 }
 
 async function preview(req, res) {
