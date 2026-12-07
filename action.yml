@@ -1,0 +1,159 @@
+name: Stuntman practice gate
+description: Run your agent against Stuntman's practice RPC and fail the build if its scorecard is not ready.
+author: stuntmanhq
+branding:
+  icon: film
+  color: yellow
+
+inputs:
+  run:
+    description: Command that runs your agent in practice mode
+    required: true
+  rpc-env:
+    description: Env var the agent reads its RPC from
+    default: RPC_URL
+  attesta-env:
+    description: Env var for an Attesta base URL (optional)
+    default: ''
+  stress:
+    description: "volatile, flaky, bad-feed, crash or none"
+    default: none
+  max-bad-rate:
+    description: Highest bad-take rate allowed
+    default: 10%
+  max-drawdown:
+    description: Deepest drawdown allowed, as a share of practice money
+    default: 20%
+  min-takes:
+    description: Fewest takes allowed
+    default: "25"
+  min-pnl:
+    description: Lowest P&L allowed, in ETH. Checked only when set
+    default: ''
+  version:
+    description: stuntman npm version
+    default: latest
+  rpc-url:
+    description: Node to read from (default is the public Robinhood Chain RPC)
+    default: ''
+  eth:
+    description: Practice ETH to start with
+    default: "1"
+
+outputs:
+  ready:
+    description: "true when every check passed"
+    value: ${{ steps.gate.outputs.ready }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - name: Install Stuntman and make a practice key
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        ETH: ${{ inputs.eth }}
+        RPC: ${{ inputs.rpc-url }}
+        STRESS: ${{ inputs.stress }}
+      run: |
+        set -euo pipefail
+        echo "STUNTMAN_HOME=$RUNNER_TEMP/stuntman" >> "$GITHUB_ENV"
+        export STUNTMAN_HOME="$RUNNER_TEMP/stuntman"
+        npm install -g --no-audit --no-fund "stuntman@$VERSION"
+        if [ -n "$RPC" ]; then
+          stuntman init --new --eth "$ETH" --rpc "$RPC"
+        else
+          stuntman init --new --eth "$ETH"
+        fi
+        if [ "$STRESS" != "none" ] && [ -n "$STRESS" ]; then
+          stuntman stress "$STRESS"
+        fi
+
+    - name: Start the practice RPC
+      shell: bash
+      run: |
+        set -uo pipefail
+        nohup stuntman rpc > "$RUNNER_TEMP/stuntman-rpc.log" 2>&1 &
+        echo $! > "$RUNNER_TEMP/stuntman-rpc.pid"
+        for i in $(seq 1 30); do
+          if curl -s -m 2 -X POST -H 'content-type: application/json' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' \
+            http://127.0.0.1:8545 | grep -q '"result"'; then
+            echo "Practice RPC is up on http://127.0.0.1:8545"
+            exit 0
+          fi
+          sleep 1
+        done
+        cat "$RUNNER_TEMP/stuntman-rpc.log" || true
+        echo "Practice RPC did not start."
+        exit 2
+
+    - name: Run the agent in practice
+      shell: bash
+      env:
+        AGENT_COMMAND: ${{ inputs.run }}
+        RPC_ENV: ${{ inputs.rpc-env }}
+        ATTESTA_ENV: ${{ inputs.attesta-env }}
+      run: |
+        set -uo pipefail
+        export STUNTMAN_ENDPOINT=http://127.0.0.1:8545
+        export "$RPC_ENV=http://127.0.0.1:8545"
+        if [ -n "$ATTESTA_ENV" ]; then export "$ATTESTA_ENV=http://127.0.0.1:8545/attesta"; fi
+        bash -c "$AGENT_COMMAND"
+        code=$?
+        if [ $code -ne 0 ]; then echo "The agent exited with $code. Scoring the takes it made."; fi
+
+    - name: Score the practice
+      id: gate
+      shell: bash
+      env:
+        MAX_BAD: ${{ inputs.max-bad-rate }}
+        MAX_DD: ${{ inputs.max-drawdown }}
+        MIN_TAKES: ${{ inputs.min-takes }}
+        MIN_PNL: ${{ inputs.min-pnl }}
+      run: |
+        set -uo pipefail
+        args=(scorecard --ci)
+        [ -n "$MAX_BAD" ] && args+=(--max-bad-rate "$MAX_BAD")
+        [ -n "$MAX_DD" ] && args+=(--max-drawdown "$MAX_DD")
+        [ -n "$MIN_TAKES" ] && args+=(--min-takes "$MIN_TAKES")
+        [ -n "$MIN_PNL" ] && args+=(--min-pnl "$MIN_PNL")
+        stuntman "${args[@]}" --json > "$RUNNER_TEMP/scorecard.json"
+        code=$?
+        stuntman "${args[@]}" --markdown > "$RUNNER_TEMP/scorecard.md" || true
+        stuntman "${args[@]}" || true
+        if [ $code -eq 0 ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; else echo "ready=false" >> "$GITHUB_OUTPUT"; fi
+        echo "$code" > "$RUNNER_TEMP/scorecard.code"
+
+    - name: Job summary and takes
+      if: always()
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/stuntman-scorecard"
+        [ -f "$RUNNER_TEMP/scorecard.md" ] && cat "$RUNNER_TEMP/scorecard.md" >> "$GITHUB_STEP_SUMMARY"
+        cp "$RUNNER_TEMP/scorecard.json" "$RUNNER_TEMP/stuntman-scorecard/" 2>/dev/null || true
+        stuntman takes --json --limit 1000 > "$RUNNER_TEMP/stuntman-scorecard/takes.json" 2>/dev/null || true
+
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: stuntman-scorecard
+        path: ${{ runner.temp }}/stuntman-scorecard
+        if-no-files-found: ignore
+
+    - name: Stop the practice RPC
+      if: always()
+      shell: bash
+      run: |
+        [ -f "$RUNNER_TEMP/stuntman-rpc.pid" ] && kill "$(cat "$RUNNER_TEMP/stuntman-rpc.pid")" 2>/dev/null || true
+
+    - name: Pass or fail
+      if: always()
+      shell: bash
+      run: |
+        code=$(cat "$RUNNER_TEMP/scorecard.code" 2>/dev/null || echo 2)
+        exit "$code"

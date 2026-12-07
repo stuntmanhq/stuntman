@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -37,3 +37,17 @@ jobs:
             echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
           fi
           npm publish --provenance --access public --ignore-scripts
+      - name: Tag the release and move v0 (for the GitHub Action)
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          git config user.name stuntmanhq
+          git config user.email 364789763+stuntmanhq@users.noreply.github.com
+          git tag -f "v$VERSION"
+          git tag -f v0
+          git push -f origin "v$VERSION" v0
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          gh release view "v$VERSION" >/dev/null 2>&1 || gh release create "v$VERSION" --title "v$VERSION" --notes "stuntman $VERSION on npm: https://www.npmjs.com/package/stuntman/v/$VERSION" --latest

@@ -1,0 +1,14 @@
+{
+  "name": "stuntman-agent-template",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node agent.js"
+  },
+  "dependencies": {
+    "viem": "^2.21.0"
+  },
+  "devDependencies": {
+    "stuntman": "^0.3.4"
+  }
+}

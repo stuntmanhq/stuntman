@@ -110,14 +110,19 @@ Tokens: `ETH`, `USDG`, a Robinhood stock ticker (`TSLA`, `NVDA`, `AAPL`, `SPY`, 
 
 `stuntman scorecard --ci` gates a pipeline: one `PASS`/`FAIL` line per check, then exit `0` (ready), `1` (not ready) or `2` (error: no record, no takes yet, bad flags).
 
+On GitHub, `npx stuntman init --ci` adds `stuntman.ci.json` and a workflow that uses the Stuntman Action. It starts the practice RPC, runs your agent with `RPC_URL` pointed at it, posts the scorecard to the job summary and fails the check when the agent isn't ready. No secrets needed.
+
 ```yaml
-- run: npx stuntman init --new
-- run: npx stuntman rpc &          # the practice RPC the agent sends to
-- run: node agent.js --practice    # with its RPC set to http://127.0.0.1:8545
-- run: npx stuntman scorecard --ci --max-bad-rate 10% --min-takes 25
+- uses: stuntmanhq/stuntman@v0
+  with:
+    run: npm start          # your agent, reading RPC_URL
+    stress: volatile        # optional
+    min-takes: 25
 ```
 
-Defaults: bad-take rate at most 10%, worst drawdown at most 20%, at least 25 takes; `--min-pnl <ETH>` is off unless set. Thresholds can also live in `stuntman.ci.json` or a `"stuntman"` key in `package.json` (`maxBadRate`, `maxDrawdown`, `minTakes`, `minPnl`); flags override them. `--json` prints `{ ready, checks, takes, badTakeRate, worstDrawdown, pnl }`.
+To start from a working agent, use [examples/agent-template](examples/agent-template).
+
+Defaults: bad-take rate at most 10%, worst drawdown at most 20%, at least 25 takes; `--min-pnl <ETH>` is off unless set. Thresholds can also live in `stuntman.ci.json` or a `"stuntman"` key in `package.json` (`maxBadRate`, `maxDrawdown`, `minTakes`, `minPnl`); flags override them. `--json` prints `{ ready, checks, takes, badTakeRate, worstDrawdown, pnl }`; `--markdown` prints a table for a job summary.
 
 ## Bad days
 

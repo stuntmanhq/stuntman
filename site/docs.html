@@ -178,12 +178,17 @@ Not ready. 1 of 3 checks failed.</code></pre>
         <li><strong>Config:</strong> <code>stuntman.ci.json</code> in the project root, or a <code>"stuntman"</code> key in <code>package.json</code>, with <code>maxBadRate</code>, <code>maxDrawdown</code>, <code>minTakes</code> and <code>minPnl</code>. Flags override the file.</li>
         <li><strong>JSON:</strong> <code>--json</code> prints <code>{ ready, checks: [{ name, value, limit, pass }], takes, badTakeRate, worstDrawdown, pnl }</code> with the same exit codes.</li>
         <li>Output has no color or spinner, so logs stay clean.</li>
+        <li><strong>Markdown:</strong> <code>--markdown</code> prints the checks as a table for a CI job summary. Pick one of <code>--json</code> or <code>--markdown</code>.</li>
       </ul>
-<pre class="code"><code><span class="c"># .github/workflows/practice.yml</span>
-- run: npx stuntman init --new
-- run: npx stuntman rpc &amp;        <span class="c"># the practice RPC the agent sends to</span>
-- run: node agent.js --practice   <span class="c"># with its RPC set to http://127.0.0.1:8545</span>
-- run: npx stuntman scorecard --ci --max-bad-rate 10% --min-takes 25</code></pre>
+      <p><strong>GitHub Action.</strong> <code>stuntman init --ci</code> adds <code>stuntman.ci.json</code> and <code>.github/workflows/stuntman.yml</code> to your project and never overwrites either. The workflow uses the Stuntman Action, which starts the practice RPC, runs your agent with <code>RPC_URL</code> pointed at it, posts the scorecard to the job summary and fails the check when the agent is not ready. No secrets needed.</p>
+<pre class="code"><code>- uses: stuntmanhq/stuntman@v0
+  with:
+    run: npm start                <span class="c"># your agent, reading RPC_URL</span>
+    stress: volatile              <span class="c"># optional: volatile, flaky, bad-feed, crash</span>
+    max-bad-rate: 10%
+    max-drawdown: 20%
+    min-takes: 25</code></pre>
+      <p>Other inputs: <code>rpc-env</code> (the variable your agent reads, default <code>RPC_URL</code>), <code>attesta-env</code>, <code>min-pnl</code>, <code>eth</code> (practice ETH, default 1), <code>rpc-url</code> and <code>version</code>. The scorecard and takes are uploaded as the <code>stuntman-scorecard</code> artifact. To start from a working agent, use the <a href="https://github.com/stuntmanhq/stuntman/tree/main/examples/agent-template">agent template</a>.</p>
 
       <h2 id="stress">Bad days</h2>
       <p>An agent that only practices on a calm market has proven little. Stress mode makes the local practice RPC hostile on purpose:</p>

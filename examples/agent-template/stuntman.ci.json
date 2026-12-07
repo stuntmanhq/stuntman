@@ -1,0 +1,5 @@
+{
+  "maxBadRate": "10%",
+  "maxDrawdown": "20%",
+  "minTakes": 25
+}

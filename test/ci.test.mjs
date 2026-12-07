@@ -2,7 +2,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startAnvil, setupMarket, practiceHome } from './helpers.mjs';
@@ -12,7 +12,7 @@ const { saveConfig } = await import('../dist/config.js');
 const { createEngine, fund } = await import('../dist/engine.js');
 const { engineCall } = await import('../dist/proxy.js');
 const { practiceActions } = await import('../dist/practice.js');
-const { runCi, ciFlags, readCiConfig, CI_DEFAULTS } = await import('../dist/ci.js');
+const { runCi, ciFlags, readCiConfig, ciMarkdown, CI_DEFAULTS } = await import('../dist/ci.js');
 
 function run(home, args, cwd) {
   return new Promise((resolve) => {
@@ -141,5 +141,44 @@ describe('scorecard --ci', () => {
       ['takes', 40, true],
       ['pnl', 0.002, true],
     ]);
+  });
+  it('prints a Markdown job summary with --markdown, and refuses --json with it', async () => {
+    const r = await run(ctx.home, ['scorecard', '--ci', '--markdown', '--min-takes', '30'], project);
+    assert.equal(r.code, 1);
+    assert.match(r.stdout, /^### Stuntman practice gate: not ready$/m);
+    assert.match(r.stdout, /^\| Check \| Value \| Limit \| Result \|$/m);
+    assert.match(r.stdout, /^\| takes \| 26 \| 30 \| FAIL \|$/m);
+    assert.match(r.stdout, /^\| bad-take rate \| 0\.0% \| 10% \| PASS \|$/m);
+    assert.match(r.stdout, /^Not ready\. 1 of 3 checks failed\.$/m);
+    const ok = await run(ctx.home, ['scorecard', '--ci', '--markdown'], project);
+    assert.equal(ok.code, 0);
+    assert.match(ok.stdout, /^### Stuntman practice gate: ready$/m);
+    const both = await run(ctx.home, ['scorecard', '--ci', '--json', '--markdown'], project);
+    assert.equal(both.code, 2);
+    assert.match(both.stderr, /Pick one of --json or --markdown\./);
+    assert.match(ciMarkdown(runCi({ takes: 30, badRatePct: 0, maxDrawdownPct: 1, pnlEth: 0.01 }, { ...CI_DEFAULTS, minPnl: 0 })), /^\| P&L \| 0\.01 ETH \| 0 ETH \| PASS \|$/m);
+  });
+
+  it('init --ci adds a config and a workflow, and never overwrites', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stuntman-init-ci-'));
+    try {
+      const first = await run(ctx.home, ['init', '--ci'], dir);
+      assert.equal(first.code, 0, first.stderr);
+      assert.deepEqual(JSON.parse(readFileSync(join(dir, 'stuntman.ci.json'), 'utf8')), { maxBadRate: '10%', maxDrawdown: '20%', minTakes: 25 });
+      const wf = readFileSync(join(dir, '.github', 'workflows', 'stuntman.yml'), 'utf8');
+      assert.match(wf, /uses: stuntmanhq\/stuntman@v0/);
+      assert.match(wf, /run: /);
+      assert.match(first.stdout, /Added a Stuntman gate\. Edit "run" in \.github\/workflows\/stuntman\.yml to start your agent\./);
+      assert.deepEqual(readCiConfig(dir).values, { maxBadRate: 10, maxDrawdown: 20, minTakes: 25 });
+      writeFileSync(join(dir, 'stuntman.ci.json'), '{"minTakes": 3}');
+      const again = await run(ctx.home, ['init', '--ci'], dir);
+      assert.equal(again.code, 0);
+      assert.match(again.stdout, /^Kept existing stuntman\.ci\.json\.$/m);
+      assert.match(again.stdout, /^Kept existing \.github\/workflows\/stuntman\.yml\.$/m);
+      assert.equal(readFileSync(join(dir, 'stuntman.ci.json'), 'utf8'), '{"minTakes": 3}');
+      assert.ok(existsSync(join(dir, '.github', 'workflows', 'stuntman.yml')));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

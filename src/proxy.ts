@@ -235,6 +235,9 @@ export async function handle(engine: Engine, req: JsonRpcRequest, opts: ProxyOpt
         opts.onTake?.(take);
         return ok(id, method === 'eth_sendRawTransactionSync' ? receiptFor(take) : take.txHash);
       }
+      case 'eth_accounts':
+      case 'eth_requestAccounts':
+        return ok(id, [checksum(cfg.account)]);
       case 'eth_sendTransaction': {
         const tx = params[0] as Record<string, unknown> | undefined;
         if (!tx || typeof tx !== 'object') return fail(id, -32602, 'missing transaction object');

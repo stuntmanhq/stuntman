@@ -1,0 +1,46 @@
+name: Tag a published release
+
+# Run by hand to tag and release a version that is already on npm (publish.yml
+# does this on its own for new versions).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version already on npm, for example 0.3.4
+        required: true
+      move-v0:
+        description: Point the v0 tag (the GitHub Action) at this commit too
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tag
+        env:
+          VERSION: ${{ inputs.version }}
+          MOVE: ${{ inputs.move-v0 }}
+        run: |
+          npm view "stuntman@$VERSION" version >/dev/null 2>&1 || { echo "stuntman@$VERSION is not on npm."; exit 1; }
+          git config user.name stuntmanhq
+          git config user.email 364789763+stuntmanhq@users.noreply.github.com
+          if ! git rev-parse "v$VERSION" >/dev/null 2>&1; then
+            # The commit that set this version in package.json.
+            COMMIT=$(git log --format=%H -S"\"version\": \"$VERSION\"" -- package.json | tail -1)
+            git tag "v$VERSION" "${COMMIT:-HEAD}"
+          fi
+          git push -f origin "v$VERSION"
+          if [ "$MOVE" = "true" ]; then git tag -f v0 && git push -f origin v0; fi
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release view "v$VERSION" >/dev/null 2>&1 || gh release create "v$VERSION" --title "v$VERSION" --notes "stuntman $VERSION on npm: https://www.npmjs.com/package/stuntman/v/$VERSION" --latest

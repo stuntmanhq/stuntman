@@ -10,7 +10,9 @@
     "dist",
     "README.md",
     "LICENSE",
-    "skills"
+    "skills",
+    "templates",
+    "action.yml"
   ],
   "engines": {
     "node": ">=20"

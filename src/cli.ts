@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Stuntman command line. `npx stuntman` with no arguments shows where you are.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { parseUnits, type Hex } from 'viem';
@@ -25,7 +25,7 @@ import { readState, readTakes, resetPractice, statePath, takesPath, writeState }
 import { formatTake, readiness, sameRefusal } from './report.js';
 import { engineCall, startProxy } from './proxy.js';
 import { practiceActions } from './practice.js';
-import { CI_DEFAULTS, CiError, ciFlags, ciText, readCiConfig, runCi, type CiThresholds } from './ci.js';
+import { CI_DEFAULTS, CiError, ciFlags, ciMarkdown, ciText, readCiConfig, runCi, type CiThresholds } from './ci.js';
 import type { Scorecard } from './scorecard.js';
 import { describeLimits, normalizeLimits, type Limits } from './limits.js';
 import { describeStress, normalizeStress, PRESETS as STRESS_PRESETS } from './stress.js';
@@ -69,6 +69,7 @@ Start
   stuntman init --new                Practice with a new key that can sign messages
     --rpc <url>                      Node to read from (default: Robinhood Chain)
     --eth <amount>                   Start with this much practice ETH
+  stuntman init --ci                 Add a GitHub Actions practice gate to this project
 
 Connect your agent
   stuntman mcp                       Practice wallet as an MCP server (stdio)
@@ -84,6 +85,7 @@ Watch the takes
   stuntman scorecard --ci [--max-bad-rate 10%] [--max-drawdown 20%] [--min-takes 25] [--min-pnl 0]
                                      Gate a CI run: exit 0 ready, 1 not ready, 2 error.
                                      Reads stuntman.ci.json or "stuntman" in package.json
+    --json | --markdown              Print JSON, or a Markdown table for a job summary
 
 Bad days
   stuntman stress volatile | flaky | bad-feed | crash
@@ -269,7 +271,28 @@ function installOpenClawSkill(flags: Flags): void {
   out('Restart OpenClaw or start a new session, then ask your agent to practice a trade before making it.');
 }
 
+/** stuntman init --ci: adds a practice gate to the project in this folder. Never overwrites. */
+function cmdInitCi(): void {
+  const dir = process.cwd();
+  const files: [string, string][] = [
+    ['stuntman.ci.json', `${JSON.stringify({ maxBadRate: '10%', maxDrawdown: '20%', minTakes: 25 }, null, 2)}\n`],
+    [join('.github', 'workflows', 'stuntman.yml'), readFileSync(new URL('../templates/stuntman-workflow.yml', import.meta.url), 'utf8')],
+  ];
+  for (const [rel, content] of files) {
+    const path = join(dir, rel);
+    if (existsSync(path)) {
+      out(`Kept existing ${rel.split('\\').join('/')}.`);
+      continue;
+    }
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, content);
+    out(`Wrote ${rel.split('\\').join('/')}.`);
+  }
+  out('Added a Stuntman gate. Edit "run" in .github/workflows/stuntman.yml to start your agent.');
+}
+
 async function cmdInit(flags: Flags): Promise<void> {
+  if (flags.ci) return cmdInitCi();
   const rpcUrl = typeof flags.rpc === 'string' ? flags.rpc : process.env.STUNTMAN_RPC_URL || DEFAULT_RPC_URL;
   let account: Hex;
   let mode: StuntmanConfig['mode'];
@@ -625,20 +648,21 @@ async function cmdSwap(args: string[], flags: Flags): Promise<void> {
 /** stuntman scorecard --ci: exit 0 ready, 1 not ready, 2 error. */
 async function cmdScorecardCi(flags: Flags): Promise<void> {
   try {
-    const known = new Set(['ci', 'json', 'max-bad-rate', 'max-drawdown', 'min-takes', 'min-pnl']);
+    const known = new Set(['ci', 'json', 'markdown', 'max-bad-rate', 'max-drawdown', 'min-takes', 'min-pnl']);
     const unknown = Object.keys(flags).filter((k) => !known.has(k));
-    if (unknown.length) throw new CiError(`Unknown flag ${unknown.map((k) => `--${k}`).join(', ')}. Use --max-bad-rate, --max-drawdown, --min-takes, --min-pnl or --json.`);
+    if (unknown.length) throw new CiError(`Unknown flag ${unknown.map((k) => `--${k}`).join(', ')}. Use --max-bad-rate, --max-drawdown, --min-takes, --min-pnl, --json or --markdown.`);
+    if (flags.json && flags.markdown) throw new CiError('Pick one of --json or --markdown.');
     const file = readCiConfig(process.cwd());
     const thresholds: CiThresholds = { ...CI_DEFAULTS, ...file.values, ...ciFlags(flags) };
     const cfg = loadConfig();
     if (!cfg) throw new CiError('No practice record here. Run "npx stuntman init --new" first.');
     const call = cfg.witness ? <T>(m: string, p: unknown[] = []) => remoteCall<T>(cfg.witness!, m, p) : engineCall(await createEngine(cfg));
     const result = runCi(await call<Scorecard>('stuntman_scorecard'), thresholds);
-    out(flags.json ? JSON.stringify(result, null, 2) : ciText(result));
+    out(flags.json ? JSON.stringify(result, null, 2) : flags.markdown ? ciMarkdown(result) : ciText(result));
     process.exitCode = result.ready ? 0 : 1;
   } catch (e) {
     const message = (e as Error).message;
-    if (flags.json) out(JSON.stringify({ error: message }, null, 2));
+    if (flags.json && !flags.markdown) out(JSON.stringify({ error: message }, null, 2));
     err(`stuntman: ${message}`);
     process.exitCode = 2;
   }

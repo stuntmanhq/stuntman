@@ -153,3 +153,23 @@ export function ciText(r: CiResult): string {
   lines.push(failed ? `Not ready. ${failed} of ${n} check${n === 1 ? '' : 's'} failed.` : `Ready. ${n === 1 ? 'The check' : `All ${n} checks`} passed.`);
   return lines.join('\n');
 }
+
+const LABELS: Record<CiCheck['name'], string> = { badTakeRate: 'bad-take rate', worstDrawdown: 'worst drawdown', takes: 'takes', pnl: 'P&L' };
+
+/** The same checks as a Markdown table, for a CI job summary. */
+export function ciMarkdown(r: CiResult): string {
+  const value = (c: CiCheck) =>
+    c.value === null ? 'unknown' : c.name === 'takes' ? String(c.value) : c.name === 'pnl' ? `${c.value} ETH` : `${c.value.toFixed(1)}%`;
+  const limit = (c: CiCheck) => (c.name === 'takes' ? String(c.limit) : c.name === 'pnl' ? `${c.limit} ETH` : pct(c.limit));
+  const failed = r.checks.filter((c) => !c.pass).length;
+  const n = r.checks.length;
+  return [
+    `### Stuntman practice gate: ${r.ready ? 'ready' : 'not ready'}`,
+    '',
+    '| Check | Value | Limit | Result |',
+    '| --- | --- | --- | --- |',
+    ...r.checks.map((c) => `| ${LABELS[c.name]} | ${value(c)} | ${limit(c)} | ${c.pass ? 'PASS' : 'FAIL'} |`),
+    '',
+    failed ? `Not ready. ${failed} of ${n} check${n === 1 ? '' : 's'} failed.` : `Ready. ${n === 1 ? 'The check' : `All ${n} checks`} passed.`,
+  ].join('\n');
+}

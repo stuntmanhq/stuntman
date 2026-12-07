@@ -10,6 +10,7 @@ Clone-and-run agents that practice on Robinhood Chain through Stuntman: real app
 | [virtuals](virtuals) | Virtuals GAME | `npm start` yes, `npm run check` no |
 | [eliza](eliza) | ElizaOS | no for `npm run check` |
 | [python](python) | Plain Python, no packages | no |
+| [agent-template](agent-template) | viem agent with the Stuntman CI gate (GitHub template) | no |
 
 Every example starts the same way:
 

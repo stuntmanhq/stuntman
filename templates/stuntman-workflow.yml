@@ -1,0 +1,23 @@
+# Stuntman practice gate: runs the agent on practice money and fails the
+# check if its scorecard is not ready. Nothing is broadcast.
+name: Stuntman practice gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  practice:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci || npm install
+      - uses: stuntmanhq/stuntman@v0
+        with:
+          # The command that starts your agent. It gets RPC_URL (and STUNTMAN_ENDPOINT)
+          # pointing at the practice RPC.
+          run: npm start -- --practice
