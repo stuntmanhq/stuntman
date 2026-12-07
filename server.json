@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://stuntmanhq.xyz",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "stuntman",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "transport": {
         "type": "stdio"
       },
