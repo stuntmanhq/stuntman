@@ -13,13 +13,15 @@ import { inMemory, readState, readTakes, findTakeByHash, type Take } from './sto
 import { runTake, balances, TakeRejected, type Engine, type TxRequest } from './engine.js';
 import { describeCapabilities } from './caps.js';
 import './partners/index.js';
-import { partnerForPath, partnerRequest, partners, servePartner, type PartnerAdapter } from './partner.js';
+import { partnerForPath, partnerRequest, partners, servePartner, type PartnerAdapter, type PartnerState } from './partner.js';
 import { renderLocalTakes } from './record-page.js';
 import { RemoteError } from './remote.js';
 import { asScored, priceTokens, scoreTakes } from './scorecard.js';
 import { normalizeLimits } from './limits.js';
 import { skewPriceRead } from './stress.js';
-import { loadConfig, saveConfig } from './config.js';
+import { loadConfig, saveConfig, stuntmanHome } from './config.js';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 type JsonRpcRequest = { jsonrpc?: string; id?: unknown; method?: unknown; params?: unknown };
 type JsonRpcResponse = { jsonrpc: '2.0'; id: unknown; result?: unknown; error?: { code: number; message: string; data?: unknown } };
@@ -388,6 +390,24 @@ export async function handle(engine: Engine, req: JsonRpcRequest, opts: ProxyOpt
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
+/** An adapter's saved state on this machine: ~/.stuntman/partners/<id>.json. */
+function localPartnerState(id: string): PartnerState {
+  const file = join(stuntmanHome(), 'partners', `${id}.json`);
+  return {
+    async load<T>(fallback: T): Promise<T> {
+      try {
+        return JSON.parse(readFileSync(file, 'utf8')) as T;
+      } catch {
+        return fallback;
+      }
+    },
+    async save(value) {
+      mkdirSync(join(file, '..'), { recursive: true });
+      writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+    },
+  };
+}
+
 /** Serves a partner adapter's practice API, mounted at /<id> on the practice RPC. */
 function servePartnerRequest(engine: Engine, adapter: PartnerAdapter, req: http.IncomingMessage, res: http.ServerResponse, opts: ProxyOptions): void {
   const chunks: Buffer[] = [];
@@ -405,7 +425,7 @@ function servePartnerRequest(engine: Engine, adapter: PartnerAdapter, req: http.
     const body = chunks.length ? Buffer.concat(chunks).toString('utf8') : undefined;
     try {
       const before = readTakes().length;
-      const out = await servePartner(adapter, { kind: 'local', engine }, partnerRequest(adapter, req.method ?? 'GET', req.url ?? '/', req.headers, body));
+      const out = await servePartner(adapter, { kind: 'local', engine, call: engineCall(engine), state: localPartnerState }, partnerRequest(adapter, req.method ?? 'GET', req.url ?? '/', req.headers, body));
       res.writeHead(out.status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(out.body));
       const takes = readTakes();

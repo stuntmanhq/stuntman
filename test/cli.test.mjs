@@ -107,7 +107,7 @@ describe('cli', () => {
   it('rejects bad fund input', async () => {
     const r = await run(home, ['fund', 'nonsense', '1']);
     assert.equal(r.code, 1);
-    assert.match(r.stderr, /not ETH or a token address/);
+    assert.match(r.stderr, /not ETH, USDG or a token address/);
   });
 
   it('shows status and the go-live checklist', async () => {

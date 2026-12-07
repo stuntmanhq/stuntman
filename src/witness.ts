@@ -37,6 +37,7 @@ import { RpcClient } from './rpc.js';
 import { CI_DEFAULTS, CiError, ciFlags, runCi } from './ci.js';
 import { readyDigest, statementDigest, type GraduationFields, type GraduationResponse, type GraduationStatement, type ReadyFields, type ReadyResponse } from './verify.js';
 import { SCENARIOS } from './gauntlet.js';
+import { RemoteError } from './remote.js';
 import './partners/index.js';
 import { describePartnerTake, partnerById, partnerRequest, servePartner, type PartnerContext, type PartnerResponse } from './partner.js';
 import { withMemoryStore, type Hex, type MemoryStore, type PracticeState, type Take } from './store.js';
@@ -802,6 +803,20 @@ export async function witnessPartner(
       if (out?.error) throw new Error(out.error.message);
     },
     fetcher: env.fetcher,
+    async call<T>(m: string, params: unknown[] = []): Promise<T> {
+      const out = (await witnessRpc(env, secret, { jsonrpc: '2.0', id: 1, method: m, params })) as { result?: T; error?: { code: number; message: string } };
+      if (out?.error) throw new RemoteError(out.error.code, out.error.message);
+      return out.result as T;
+    },
+    state: (id) => ({
+      async load<T>(fallback: T): Promise<T> {
+        const raw = await env.kv.cmd<string | null>('GET', `w:partner:${id}:${lower(account)}`);
+        return raw ? (JSON.parse(raw) as T) : fallback;
+      },
+      async save(value) {
+        await env.kv.cmd('SET', `w:partner:${id}:${lower(account)}`, JSON.stringify(value));
+      },
+    }),
   };
   return servePartner(adapter, ctx, partnerRequest(adapter, method, url, headers, body));
 }

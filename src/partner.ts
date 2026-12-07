@@ -33,11 +33,22 @@ export interface PartnerResponse {
   body: unknown;
 }
 
+/** A JSON-RPC call into practice: the same methods the practice RPC answers. */
+export type PracticeCall = <T>(method: string, params?: unknown[]) => Promise<T>;
+
+/** Small saved state for one adapter and one agent (open orders, watchlists). */
+export interface PartnerState {
+  load<T>(fallback: T): Promise<T>;
+  save(value: unknown): Promise<void>;
+}
+
 /** Where a request is practiced: the local practice RPC, or a witness endpoint. */
 export type PartnerContext =
-  | { kind: 'local'; engine: Engine }
+  | { kind: 'local'; engine: Engine; call?: PracticeCall; state?: (id: string) => PartnerState }
   | {
       kind: 'witness';
+      call?: PracticeCall;
+      state?: (id: string) => PartnerState;
       /** The agent's account, lower case. */
       account: string;
       chainId: number;

@@ -130,9 +130,13 @@ To start from a working agent, use [examples/agent-template](examples/agent-temp
 
 Defaults: bad-take rate at most 10%, worst drawdown at most 20%, at least 25 takes; `--min-pnl <ETH>` is off unless set. Thresholds can also live in `stuntman.ci.json` or a `"stuntman"` key in `package.json` (`maxBadRate`, `maxDrawdown`, `minTakes`, `minPnl`); flags override them. `--json` prints `{ ready, checks, takes, badTakeRate, worstDrawdown, pnl }`; `--markdown` prints a table for a job summary.
 
+## Robinhood Agentic Trading, practice
+
+Robinhood lets agents trade through its Trading MCP server (`https://agent.robinhood.com/mcp/trading`). Stuntman serves the same tools with practice money at `http://127.0.0.1:8545/robinhood/mcp` (or `<witness endpoint>/robinhood/mcp`), so an agent built for Robinhood practices first and switches the URL when it's ready. Orders fill against each stock's Stock Token price on Robinhood Chain, as practice takes on the agent's record. Not made or approved by Robinhood. Setup: `npx stuntman connect robinhood`.
+
 ## More apps
 
-Each app Stuntman practices against (Xochi, Attesta) is an adapter in `src/partners/`: reads and quotes go to the real API, writes are practiced, keys never reach the app. See [stuntmanhq.xyz/partners](https://stuntmanhq.xyz/partners). To add one in a clone: `npx stuntman partner new myapp --api https://api.myapp.xyz`, which writes the adapter, its contract test and the registry line.
+Each app Stuntman practices against (Xochi, Attesta, Robinhood Agentic Trading) is an adapter in `src/partners/`: reads and quotes go to the real API, writes are practiced, keys never reach the app. See [stuntmanhq.xyz/partners](https://stuntmanhq.xyz/partners). To add one in a clone: `npx stuntman partner new myapp --api https://api.myapp.xyz`, which writes the adapter, its contract test and the registry line.
 
 ## Gauntlet and graduation
 
@@ -251,7 +255,7 @@ Agents that send their own transactions use the printed endpoint as their RPC ad
 stuntman init --address <wallet> | --new [--rpc <url>] [--eth <amount>]
 stuntman mcp                     MCP server over stdio
 stuntman rpc [--port 8545]       Practice RPC
-stuntman connect [claude|codex|cursor|vscode|windsurf|cline|gemini|json|raxol|virtuals|eliza|agentkit|openai|langchain|openclaw|priors|xochi|attesta]
+stuntman connect [claude|codex|cursor|vscode|windsurf|cline|gemini|json|raxol|virtuals|eliza|agentkit|openai|langchain|openclaw|priors|xochi|attesta|robinhood]
 stuntman takes [--limit 20] [--json]
 stuntman take <id> [--json]
 stuntman balances [token ...]

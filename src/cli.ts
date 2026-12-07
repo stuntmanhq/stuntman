@@ -2,6 +2,7 @@
 // Stuntman command line. `npx stuntman` with no arguments shows where you are.
 
 import { CONNECT_TARGETS, CONNECT_TARGET_NAMES } from './connect-targets.js';
+import { USDG as USDG_ADDRESS } from './swap.js';
 import { partnerById } from './partners/index.js';
 import { partnerAdapterSource, partnerTestSource, registryLine } from './partner-template.js';
 import { GAUNTLET_FILE, runGauntlet, saveGauntlet, scenarioLine, gauntletVerdict } from './gauntlet.js';
@@ -131,7 +132,7 @@ Practice a transaction
                                      Robinhood stock ticker or an address.
 
 Practice money
-  stuntman fund ETH <amount>
+  stuntman fund ETH|USDG <amount>
   stuntman fund <token address> <amount>
   stuntman reset --yes               Clear practice balances and takes
 
@@ -448,11 +449,13 @@ async function cmdBalances(args: string[]): Promise<void> {
 
 async function cmdFund(args: string[]): Promise<void> {
   const cfg = requireConfig();
-  const [asset, amount] = args;
-  if (!asset || !amount) throw new Error('Usage: stuntman fund ETH <amount>  or  stuntman fund <token address> <amount>');
+  const [named, amount] = args;
+  if (!named || !amount) throw new Error('Usage: stuntman fund ETH <amount>, stuntman fund USDG <amount>  or  stuntman fund <token address> <amount>');
+  // USDG by name: the stablecoin Robinhood Chain apps price in.
+  const asset = named.toUpperCase() === 'USDG' ? USDG_ADDRESS : named;
   const engine = await createEngine(cfg);
   const isEth = asset.toUpperCase() === 'ETH';
-  if (!isEth && !isAddr(asset)) throw new Error(`${asset} is not ETH or a token address.`);
+  if (!isEth && !isAddr(asset)) throw new Error(`${asset} is not ETH, USDG or a token address.`);
   const decimals = isEth ? 18 : (await readTokenInfo(engine.rpc, asset)).decimals;
   if (cfg.witness) {
     const r = await remoteCall<{ symbol: string; decimals: number; balance: string }>(cfg.witness, 'stuntman_fund', [isEth ? 'ETH' : asset, parseUnits(amount, decimals).toString()]);

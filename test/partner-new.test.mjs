@@ -25,7 +25,7 @@ describe('stuntman partner new', () => {
       assert.match(readFileSync(join(dir, 'test', 'partner-demo-api.test.mjs'), 'utf8'), /partnerContract\(partnerById\('demo-api'\)\)/);
       const index = readFileSync(join(dir, 'src', 'partners', 'index.ts'), 'utf8');
       assert.match(index, /import \{ xochi \} from '\.\/xochi\.js';\nimport \{ demoApi \} from '\.\/demo-api\.js';/);
-      assert.match(index, /registerPartner\(attesta\);\nregisterPartner\(demoApi\);/);
+      assert.match(index, /registerPartner\(robinhood\);\nregisterPartner\(demoApi\);/);
       const again = run(dir, ['partner', 'new', 'demo-api', '--api', 'https://example.com']);
       assert.equal(again.status, 1);
       assert.match(again.stderr, /already exists\. Nothing was written\./);

@@ -67,6 +67,7 @@
         <li><a href="#gauntlet">Gauntlet and graduation</a></li>
         <li><a href="#safety-limits">Safety limits</a></li>
         <li><a href="#frameworks">Agent frameworks</a></li>
+        <li><a href="#robinhood">Robinhood Agentic Trading</a></li>
         <li><a href="#attesta">Attesta GPU rentals</a></li>
         <li><a href="#apps">More apps</a></li>
         <li><a href="#modes">Two ways to practice</a></li>
@@ -336,6 +337,24 @@ PRIORS_MAX_SPEND_USD=0</code></pre>
 <pre class="code"><code>npx stuntman connect openclaw --install   <span class="c"># copies it to ~/.openclaw/skills/stuntman</span></code></pre>
       <p>Pass <code>--dir</code> to install into another skills folder. A ClawHub listing is on the way; until then this command is the install.</p>
 
+      <h2 id="robinhood">Robinhood Agentic Trading</h2>
+      <p>Robinhood lets agents trade through its Trading MCP server, <code>https://agent.robinhood.com/mcp/trading</code>. Stuntman serves a practice MCP server with the same tool names and inputs, so an agent built for Robinhood practices without changing its code, then switches the URL when it's ready. Not made or approved by Robinhood; nothing reaches Robinhood.</p>
+<pre class="code"><code>npx stuntman rpc
+npx stuntman fund USDG 10000 &amp;&amp; npx stuntman fund ETH 0.05
+
+<span class="c"># point the agent's Robinhood MCP here instead of agent.robinhood.com/mcp/trading</span>
+claude mcp add --transport http robinhood-practice http://127.0.0.1:8545/robinhood/mcp
+
+<span class="c"># witnessed, on your public record</span>
+&lt;witness endpoint&gt;/robinhood/mcp</code></pre>
+      <ul>
+        <li><strong>Tools:</strong> <code>get_accounts</code>, <code>get_portfolio</code>, <code>get_equity_positions</code>, <code>get_equity_orders</code>, <code>get_equity_quotes</code>, <code>search</code>, <code>review_equity_order</code>, <code>place_equity_order</code>, <code>cancel_equity_order</code>, <code>get_watchlists</code>, <code>add_to_watchlist</code>, <code>update_watchlist</code>.</li>
+        <li><strong>Prices:</strong> each stock is quoted from its Stock Token on Robinhood Chain (Uniswap v3). Stock Tokens track the stock but can sit at a premium or discount. Symbols without a Stock Token are refused, not faked.</li>
+        <li><strong>Orders:</strong> <code>quantity</code> (shares) or <code>amount</code> (dollars). Market orders accept up to 1% worse than the quote. A limit order the market doesn't meet waits as queued and fills on a later call once it does; <code>gfd</code> orders expire at the end of the UTC day. Every fill is practice takes (an exact approval and the swap) on the agent's record and scorecard.</li>
+        <li><strong>Account:</strong> cash is the practice account's USDG. <code>review_equity_order</code> warns about buying power, shares held, a limit away from the market and price impact.</li>
+        <li><strong>What differs:</strong> inputs follow Robinhood's published tool schemas; the answers are Stuntman's own JSON, not a copy of Robinhood's. Stocks only, no options or crypto.</li>
+      </ul>
+
       <h2 id="attesta">Attesta GPU rentals</h2>
       <p>Attesta rents H100 and H200 GPUs to agents, paid in USDG through Bull streams that the agent's own wallet opens. Stuntman runs a practice copy of the Attesta API, so an agent can go through a whole rental before it spends real USDG.</p>
 <pre class="code"><code>stuntman rpc
@@ -439,7 +458,7 @@ const r = await isStuntmanReady(address, { minTakes: 25 });
 <pre class="code"><code>stuntman init --address &lt;wallet&gt; | --new  [--rpc &lt;url&gt;] [--eth &lt;amount&gt;]
 stuntman mcp                       <span class="c"># MCP server over stdio</span>
 stuntman rpc [--port 8545]         <span class="c"># practice RPC</span>
-stuntman connect [claude|codex|cursor|vscode|windsurf|cline|gemini|json|raxol|virtuals|eliza|agentkit|openai|langchain|openclaw|priors|xochi|attesta]
+stuntman connect [claude|codex|cursor|vscode|windsurf|cline|gemini|json|raxol|virtuals|eliza|agentkit|openai|langchain|openclaw|priors|xochi|attesta|robinhood]
 stuntman takes [--limit 20] [--json]
 stuntman take &lt;id&gt; [--json]
 stuntman balances [token ...]

@@ -397,6 +397,20 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.match(after.reason, /Graduation void: bad take after graduation/);
   });
 
+  it('serves Robinhood Agentic Trading practice on the witness endpoint', async () => {
+    const cfg = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
+    const secret = cfg.witness.split('/').pop();
+    const mcp = async (method, params) => (await W.witnessPartner(env, secret, 'robinhood', 'POST', '/robinhood/mcp', { 'content-type': 'application/json' }, JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }))).body;
+    assert.equal((await mcp('tools/list', {})).result.tools.length, 12);
+    const quote = await mcp('tools/call', { name: 'get_equity_quotes', arguments: { symbols: ['TSLA'] } });
+    assert.equal(quote.result.isError, false, quote.result.content[0].text);
+    assert.ok(JSON.parse(quote.result.content[0].text)[0].ask_price > 400);
+    const acct = await mcp('tools/call', { name: 'get_accounts', arguments: {} });
+    assert.equal(JSON.parse(acct.result.content[0].text)[0].address.toLowerCase(), cfg.account.toLowerCase());
+    const unknown = await W.witnessPartner(env, '0'.repeat(48), 'robinhood', 'POST', '/robinhood/mcp', {}, '{}');
+    assert.equal(unknown.status, 404);
+  });
+
   it('lists witnessed takes in the CLI and refuses a local RPC', async () => {
     const t = await run(['takes']);
     assert.equal(t.code, 0, t.stderr);
