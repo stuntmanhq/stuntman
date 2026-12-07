@@ -21,6 +21,14 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') body = typeof req.body === 'string' ? req.body : req.body == null ? undefined : JSON.stringify(req.body);
   try {
     const out = await witnessPartner(witnessEnv(), String(key ?? ''), String(partner ?? ''), req.method, `/${partner}${sub}${query}`, req.headers, body);
+    for (const [k, v] of Object.entries(out.headers ?? {})) res.setHeader(k, v);
+    if (out.headers) res.setHeader('access-control-expose-headers', Object.keys(out.headers).join(', '));
+    if (out.raw) {
+      res.setHeader('content-type', out.raw.contentType);
+      res.setHeader('cache-control', 'no-store');
+      return res.status(out.status).send(out.raw.text);
+    }
+    if (out.body === undefined) return res.status(out.status).end();
     send(res, out.status, out.body);
   } catch (err) {
     const status = err instanceof WitnessError ? err.status : 500;

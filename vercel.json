@@ -91,6 +91,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/witness/buy",
+      "destination": "/api/witness/config?kind=buy"
+    },
+    {
       "source": "/api/witness/graduation",
       "destination": "/api/witness/graduate"
     },

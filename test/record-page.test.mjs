@@ -134,7 +134,7 @@ describe('apps page and embed', () => {
   it('lists every adapter without claiming a partnership', async () => {
     const { partners, partnerForPath } = await import('../dist/partners/index.js');
     const { renderPartnersPage } = await import('../dist/partners-page.js');
-    assert.deepEqual(partners().map((p) => p.id), ['xochi', 'attesta', 'robinhood', 'memoria']);
+    assert.deepEqual(partners().map((p) => p.id), ['xochi', 'attesta', 'robinhood', 'memoria', 'x402']);
     assert.equal(partnerForPath('/attesta/v1/offers?x=1').id, 'attesta');
     assert.equal(partnerForPath('/attestation'), undefined);
     const { status, html } = renderPartnersPage(template, 'https://stuntmanhq.xyz', partners());

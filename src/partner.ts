@@ -31,6 +31,10 @@ export interface PartnerRequest {
 export interface PartnerResponse {
   status: number;
   body: unknown;
+  /** Extra response headers (x402's PAYMENT-REQUIRED and PAYMENT-RESPONSE, for example). */
+  headers?: Record<string, string>;
+  /** Send the body as it is, not as JSON (a passed-through read). */
+  raw?: { contentType: string; text: string };
 }
 
 /** A JSON-RPC call into practice: the same methods the practice RPC answers. */

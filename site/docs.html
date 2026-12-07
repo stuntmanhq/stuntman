@@ -69,6 +69,7 @@
         <li><a href="#frameworks">Agent frameworks</a></li>
         <li><a href="#robinhood">Robinhood Agentic Trading</a></li>
         <li><a href="#attesta">Attesta GPU rentals</a></li>
+        <li><a href="#x402">x402 payments</a></li>
         <li><a href="#memoria">Memoria</a></li>
         <li><a href="#apps">More apps</a></li>
         <li><a href="#modes">Two ways to practice</a></li>
@@ -371,6 +372,26 @@ claude mcp add --transport http robinhood-practice http://127.0.0.1:8545/robinho
       </ul>
       <p>The streams pay stand-in addresses for Attesta's fee wallet and the GPU provider, since the live ones aren't published. Amounts, durations and Bull fees match a live rental. <code>stuntman connect attesta</code> prints the setup.</p>
 
+      <h2 id="x402">x402 payments</h2>
+      <p>Paid APIs on Robinhood Chain take USDG over x402. Through Stuntman's x402 gateway your agent pays them the way it will live: the service's real price and payee, your agent's own x402 client and signature. Stuntman checks the payment like a facilitator would (signer, amount, payee, validity window, nonce) and settles it with practice USDG through USDG's own <code>transferWithAuthorization</code>, simulated. The service is never paid, so it sends nothing paid back.</p>
+<pre class="code"><code>npx stuntman rpc
+npx stuntman fund USDG 100
+
+<span class="c"># put the service URL after /x402/ (v2 and v1 clients both work)</span>
+http://127.0.0.1:8545/x402/https://api.example.com/data
+http://127.0.0.1:8545/x402/demo     <span class="c"># a practice paid endpoint, 0.01 USDG</span>
+
+<span class="c"># in code, with any x402 client</span>
+import { practiceFetch } from 'stuntman/x402';
+const pay = wrapFetchWithPayment(practiceFetch(fetch), signer);</code></pre>
+      <ul>
+        <li>Every settled payment is a practice take on your record and scorecard. A failed settlement is a bad take, with the reason.</li>
+        <li>Refused before settling, with the reason: the wrong amount (the exact scheme pays the exact price), the wrong payee, an expired or too-long window, another signer, another network, a payment used before.</li>
+        <li>Only USDG on Robinhood Chain (<code>eip155:4663</code>, EIP-3009) can be practiced; other options are dropped and a service with none is refused plainly. The gateway reaches public https services only and never forwards your agent's keys or payment headers to them.</li>
+        <li>Witnessed: <code>&lt;witness endpoint&gt;/x402/...</code>.</li>
+      </ul>
+      <p><strong>Buying witnessed takes over x402.</strong> Any x402 agent can buy witnessed takes for an agent's public record, by address, in USDG: <code>GET https://stuntmanhq.xyz/api/witness/buy?address=0x...&amp;takes=100</code>. Takes bought this way are used before $STUNT credit. The 402 answer carries the Bazaar discovery extension, so facilitators that index services can list it.</p>
+
       <h2 id="memoria">Memoria (optional)</h2>
       <p><a href="https://memoriaagent.site" rel="noopener">Memoria</a> is signed, shared memory for agents. Stuntman works the same without it; when you turn it on, it remembers your agent's mistakes.</p>
 <pre class="code"><code><span class="c"># with MEMORIA_API_KEY set (from memoriaagent.site)</span>
@@ -474,7 +495,7 @@ const r = await isStuntmanReady(address, { minTakes: 25 });
 <pre class="code"><code>stuntman init --address &lt;wallet&gt; | --new  [--rpc &lt;url&gt;] [--eth &lt;amount&gt;]
 stuntman mcp                       <span class="c"># MCP server over stdio</span>
 stuntman rpc [--port 8545]         <span class="c"># practice RPC</span>
-stuntman connect [claude|codex|cursor|vscode|windsurf|cline|gemini|json|raxol|virtuals|eliza|agentkit|openai|langchain|openclaw|priors|xochi|attesta|robinhood|memoria]
+stuntman connect [claude|codex|cursor|vscode|windsurf|cline|gemini|json|raxol|virtuals|eliza|agentkit|openai|langchain|openclaw|priors|xochi|attesta|robinhood|memoria|x402]
 stuntman takes [--limit 20] [--json]
 stuntman take &lt;id&gt; [--json]
 stuntman balances [token ...]

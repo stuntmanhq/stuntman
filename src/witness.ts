@@ -37,6 +37,7 @@ import { RpcClient } from './rpc.js';
 import { CI_DEFAULTS, CiError, ciFlags, runCi } from './ci.js';
 import { readyDigest, statementDigest, type GraduationFields, type GraduationResponse, type GraduationStatement, type ReadyFields, type ReadyResponse } from './verify.js';
 import { SCENARIOS } from './gauntlet.js';
+import { prepaidTakes, saleConfig } from './x402-sale.js';
 import { RemoteError } from './remote.js';
 import './partners/index.js';
 import { describePartnerTake, partnerById, partnerRequest, servePartner, type PartnerContext, type PartnerResponse } from './partner.js';
@@ -399,6 +400,8 @@ async function runBatch(env: WitnessEnv, account: Hex, requests: RpcRequest[], b
   let simulated = Number(agent.simulated ?? '0');
   const scale = launch.credits ? microScale((await tokenMeta(env))?.decimals ?? 18) : 1n;
   const out: unknown[] = [];
+  let prepaidLeft = await prepaidTakes(env, account);
+  let prepaidUsed = 0;
   const records: { take: Take; witnessed: WitnessedTake }[] = [];
   const funds: { asset: string; symbol: string; amount: string; decimals: number; at: string }[] = [];
 
@@ -426,7 +429,9 @@ async function runBatch(env: WitnessEnv, account: Hex, requests: RpcRequest[], b
         continue;
       }
       let charge = 0n;
-      if (TAKE_METHODS.has(req.method) && simulated >= launch.freeTakes && launch.credits) {
+      // Takes bought over x402 in USDG are used first, then $STUNT credit.
+      const prepaid = TAKE_METHODS.has(req.method) && simulated >= launch.freeTakes && prepaidLeft > 0;
+      if (TAKE_METHODS.has(req.method) && simulated >= launch.freeTakes && launch.credits && !prepaid) {
         charge = (await takePrice(env)).units;
         const due = records.reduce((s, r) => s + BigInt(r.witnessed.charge), 0n);
         if ((await availableCredit(env, account)) - due < charge) {
@@ -445,6 +450,10 @@ async function runBatch(env: WitnessEnv, account: Hex, requests: RpcRequest[], b
       for (const take of mem.added.slice(before)) {
         const charged = take.status === 'rejected' ? 0n : charge;
         if (take.status !== 'rejected') simulated++;
+        if (prepaid && take.status !== 'rejected' && prepaidLeft > 0) {
+          prepaidLeft--;
+          prepaidUsed++;
+        }
         records.push({ take, witnessed: await witnessTake(env, take, charged) });
       }
     }
@@ -453,6 +462,7 @@ async function runBatch(env: WitnessEnv, account: Hex, requests: RpcRequest[], b
   // Save what changed in one round trip.
   const cmds: (string | number)[][] = [];
   if (mem.state) cmds.push(['SET', `w:state:${account}`, JSON.stringify(mem.state)]);
+  if (prepaidUsed) cmds.push(['INCRBY', `w:prepaid:${account}`, -prepaidUsed]);
   const now = new Date().toISOString();
   for (const { take, witnessed } of records) {
     const rec = JSON.stringify({ take, witnessed });
@@ -654,6 +664,10 @@ export async function witnessConfig(env: WitnessEnv) {
     takePrice: price ? { units: price.units.toString(), usd: price.usd, source: price.source } : null,
     burnBps: env.launch.burnBps,
     billing: Boolean(env.launch.token && env.launch.credits),
+    x402: (() => {
+      const sale = saleConfig();
+      return sale ? { buy: `${env.baseUrl}/api/witness/buy?address=<agent address>&takes=100`, network: 'eip155:4663', asset: 'USDG', pricePerTake: sale.pricePerTake.toString(), payTo: sale.payTo } : null;
+    })(),
   };
 }
 

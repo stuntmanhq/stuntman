@@ -426,8 +426,9 @@ function servePartnerRequest(engine: Engine, adapter: PartnerAdapter, req: http.
     try {
       const before = readTakes().length;
       const out = await servePartner(adapter, { kind: 'local', engine, call: engineCall(engine), state: localPartnerState }, partnerRequest(adapter, req.method ?? 'GET', req.url ?? '/', req.headers, body));
-      res.writeHead(out.status, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(out.body));
+      const exposed = out.headers ? { 'access-control-expose-headers': Object.keys(out.headers).join(', ') } : {};
+      res.writeHead(out.status, { 'content-type': out.raw?.contentType ?? 'application/json', ...exposed, ...(out.headers ?? {}) });
+      res.end(out.raw ? out.raw.text : out.body === undefined ? undefined : JSON.stringify(out.body));
       const takes = readTakes();
       if (takes.length > before) opts.onTake?.(takes[takes.length - 1]);
     } catch (err) {

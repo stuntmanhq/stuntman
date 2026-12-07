@@ -411,6 +411,18 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.equal(unknown.status, 404);
   });
 
+  it('uses takes bought over x402 before anything else', async () => {
+    const cfg = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
+    const secret = cfg.witness.split('/').pop();
+    const account = cfg.account.toLowerCase();
+    await env.kv.cmd('SET', `w:prepaid:${account}`, '2');
+    const env0 = { ...env, launch: { ...env.launch, freeTakes: 0 } };
+    const out = await W.witnessRpc(env0, secret, { jsonrpc: '2.0', id: 1, method: 'eth_sendTransaction', params: [{ from: cfg.account, to: '0x000000000000000000000000000000000000bEEF', value: '0x1' }] });
+    assert.ok(out.result, JSON.stringify(out));
+    assert.equal(await env.kv.cmd('GET', `w:prepaid:${account}`), '1');
+    await env.kv.cmd('DEL', `w:prepaid:${account}`);
+  });
+
   it('lists witnessed takes in the CLI and refuses a local RPC', async () => {
     const t = await run(['takes']);
     assert.equal(t.code, 0, t.stderr);

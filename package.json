@@ -78,6 +78,7 @@
     "./langchain": "./dist/langchain.js",
     "./guard": "./dist/guard.js",
     "./verify": "./dist/verify.js",
+    "./x402": "./dist/x402-client.js",
     "./package.json": "./package.json"
   },
   "peerDependencies": {
