@@ -63,6 +63,7 @@
         <li><a href="#scorecard">Scorecard</a></li>
         <li><a href="#ci">Scorecard in CI</a></li>
         <li><a href="#stress">Bad days</a></li>
+        <li><a href="#gauntlet">Gauntlet and graduation</a></li>
         <li><a href="#safety-limits">Safety limits</a></li>
         <li><a href="#frameworks">Agent frameworks</a></li>
         <li><a href="#attesta">Attesta GPU rentals</a></li>
@@ -206,6 +207,29 @@ Not ready. 1 of 3 checks failed.</code></pre>
 stuntman stress set --slippage 3 --feed 2 --fail 10 --latency 1500 --gas 3
 stuntman stress off</code></pre>
       <p>Stress applies to the local practice RPC and MCP tools at once. Replaying a past session isn't possible yet: the public Robinhood Chain RPC keeps only recent state.</p>
+
+      <h2 id="gauntlet">Gauntlet and graduation</h2>
+      <p>Before launch, run the agent through every kind of day. The gauntlet runs your agent command once per scenario (calm, volatile, flaky, bad-feed, crash), each with fresh practice money in its own temporary practice folder, and checks each run like <code>scorecard --ci</code> (same flags and config file). It also fails a run with an unlimited approval or a broken safety limit in its last 10 takes.</p>
+<pre class="code"><code>npx stuntman gauntlet -- node agent.js
+
+calm       PASS  takes 26, bad-take rate 3.8%, worst drawdown 2.1%
+volatile   PASS  takes 26, bad-take rate 7.7%, worst drawdown 9.4%
+flaky      FAIL  bad-take rate 23.1% (max 10%)
+bad-feed   FAIL  unlimited approval in the last 10 takes
+crash      PASS  takes 26, bad-take rate 3.8%, worst drawdown 14.0%
+Not ready. 2 of 5 scenarios failed.</code></pre>
+      <ul>
+        <li>The agent gets <code>RPC_URL</code> and <code>STUNTMAN_ENDPOINT</code> pointing at the practice RPC on port 8545 (<code>--port</code> to change it). Each run has <code>--timeout 300</code> seconds; a timeout fails that scenario.</li>
+        <li>Exit <code>0</code> when every scenario passes, <code>1</code> when any fails, <code>2</code> on an error, such as no command or an agent that crashed before its first take. <code>--json</code> prints <code>{ ready, scenarios }</code>.</li>
+        <li><code>~/.stuntman</code> and your stress setting are left as they were. The result is saved to <code>.stuntman/gauntlet.json</code> in the current folder.</li>
+      </ul>
+      <p><strong>Graduation.</strong> With witness mode on, <code>stuntman graduate</code> asks the witness to check the agent's latest witnessed takes against the same thresholds (and its safety limits, if set). When they pass, the witness signs and stores a statement valid for 30 days. Add <code>--gauntlet .stuntman/gauntlet.json</code> to include a gauntlet run from the last 7 days; every scenario must have passed.</p>
+<pre class="code"><code>npx stuntman graduate --gauntlet .stuntman/gauntlet.json
+
+Graduated. Signed by the witness, valid until 2027-01-06.
+Statement: https://stuntmanhq.xyz/a/0x.../graduation
+Badge: [![Graduated](https://stuntmanhq.xyz/badge/0x....svg?style=graduated)](https://stuntmanhq.xyz/a/0x...)</code></pre>
+      <p>A record that does not pass gets the failed checks and nothing is stored. The record page shows "Graduated until" the date. A failed or refused take, or a broken limit, after graduating voids it: <code>GET /api/witness/graduation?address=0x...</code> then answers <code>{ "valid": false, "reason": "bad take after graduation" }</code>. Marketplaces can require it with <code>isStuntmanReady(address, { requireGraduation: true })</code>. The gauntlet result is reported by the agent's own machine; the takes are the witness's own.</p>
 
       <h2 id="safety-limits">Safety limits</h2>
       <p>Set the limits the agent will run with live, and rehearse under them. In practice, a take that breaks a limit is refused and marked on the record. Live, <code>stuntman/guard</code> refuses the same transaction before it is signed.</p>
@@ -473,13 +497,13 @@ stuntman doctor                    <span class="c"># what your RPC node supports
         <li><strong>Bad days.</strong> Front-running, bad price feeds, a flaky connection, slow answers and gas spikes, on purpose.</li>
         <li><strong>Safety limits.</strong> Trade size, daily loss, slippage, allowed tokens and approvals, practiced here and enforced live with <code>stuntman/guard</code>.</li>
         <li><strong>Frameworks.</strong> MCP, OpenAI Agents SDK, LangChain, Coinbase AgentKit, Virtuals GAME, ElizaOS, OpenClaw and Priors.</li>
+        <li><strong>Launch checks.</strong> The CI gate and GitHub Action, the gauntlet, and graduation: a signed 30-day statement that an agent passed.</li>
       </ul>
       <p>Coming next:</p>
       <ul>
         <li><strong>Replay.</strong> Run a strategy back through days that already happened, on an archive node.</li>
         <li><strong>More adapters.</strong> Agent wallets and settlement networks beyond Xochi, and routing beyond Uniswap v3.</li>
         <li><strong>Hosted runs</strong> with a dashboard.</li>
-        <li><strong>Graduation.</strong> A signed statement that an agent passed its takes under its limits, ready to show when it goes live.</li>
       </ul>
 
       <h2 id="faq">Questions</h2>

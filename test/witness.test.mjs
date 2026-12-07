@@ -215,6 +215,10 @@ describe('witness mode in the CLI and MCP tools', () => {
             const { address, ...query } = Object.fromEntries(new URL(req.url, 'http://x').searchParams);
             out = await W.witnessReady(env, address, query);
             if (!out) return res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'No witnessed agent has this address.' }));
+          } else if (req.url === '/api/witness/graduate') out = await W.witnessGraduate(env, body);
+          else if (req.url.startsWith('/api/witness/graduation?')) {
+            out = await W.witnessGraduation(env, new URL(req.url, 'http://x').searchParams.get('address'));
+            if (!out) return res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'No current graduation for this address.' }));
           } else if (req.url === '/api/witness/register') out = await W.register(env, body);
           else if (req.url === '/api/witness/config') out = await W.witnessConfig(env);
           else out = await W.witnessRpc(env, req.url.split('/').pop(), body);
@@ -342,6 +346,55 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.equal((await run(['badge', '--format', 'url', '--style', 'record'])).stdout.trim(), `${base}/badge/${account}.svg`);
     assert.match((await run(['badge', '--format', 'html'])).stdout, /^<a href="[^"]+\/a\/0x[0-9a-fA-F]{40}"><img src="[^"]+\?style=ready" alt="Stuntman-ready"><\/a>$/m);
     assert.equal((await run(['badge', '--style', 'shiny'])).code, 2);
+  });
+
+  it('graduates a passing record, signed for 30 days, and voids it after a bad take', async () => {
+    const { graduationProblem, isStuntmanReady, statementDigest } = await import('../dist/verify.js');
+    const account = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).account;
+    const signer = W.witnessAddress(env);
+
+    const failing = await run(['graduate']);
+    assert.equal(failing.code, 1, failing.stderr);
+    assert.match(failing.stdout, /^Not graduated\. \d+ checks? failed:$/m);
+    assert.match(failing.stdout, /^FAIL  takes \d+ \(min 25\)$/m);
+    assert.equal(await W.witnessGraduation(env, account), null, 'nothing stored');
+
+    const gfile = join(home, 'gauntlet.json');
+    writeFileSync(gfile, JSON.stringify({ ready: true, account: '0x000000000000000000000000000000000000bEEF', at: new Date().toISOString(), scenarios: [] }));
+    const wrong = await run(['graduate', '--min-takes', '1', '--max-drawdown', '100', '--max-bad-rate', '100', '--gauntlet', gfile]);
+    assert.equal(wrong.code, 1);
+    assert.match(wrong.stdout, /the gauntlet file is for another account/);
+
+    const scenarios = ['calm', 'volatile', 'flaky', 'bad-feed', 'crash'].map((name) => ({ name, pass: true, takes: 3, badTakeRate: 0, worstDrawdown: 0, failed: [] }));
+    writeFileSync(gfile, JSON.stringify({ ready: true, account, at: new Date().toISOString(), scenarios }));
+    const ok = await run(['graduate', '--min-takes', '1', '--max-drawdown', '100', '--max-bad-rate', '100', '--gauntlet', gfile]);
+    assert.equal(ok.code, 0, ok.stderr + ok.stdout);
+    assert.match(ok.stdout, /^Graduated\. Signed by the witness, valid until \d{4}-\d{2}-\d{2}\.$/m);
+    assert.match(ok.stdout, new RegExp(`^Statement: ${base}/a/${account}/graduation$`, 'm'));
+    assert.match(ok.stdout, new RegExp(`^Badge: \\[!\\[Graduated\\]\\(${base}/badge/${account}\\.svg\\?style=graduated\\)\\]`, 'm'));
+
+    const g = await W.witnessGraduation(env, account);
+    assert.equal(g.valid, true);
+    const days = (Date.parse(g.statement.expiresAt) - Date.parse(g.statement.issuedAt)) / 86_400_000;
+    assert.equal(days, 30);
+    assert.deepEqual(g.statement.gauntlet, ['calm', 'volatile', 'flaky', 'bad-feed', 'crash']);
+    assert.equal(await graduationProblem(g.statement, account, signer), null);
+    for (const tamper of [{ takes: 999 }, { expiresAt: '2099-01-01T00:00:00.000Z' }, { gauntlet: null }, { badTakeRate: 0.1 }]) {
+      assert.match(await graduationProblem({ ...g.statement, ...tamper }, account, signer), /signature/, JSON.stringify(tamper));
+    }
+    assert.notEqual(statementDigest(g.statement), null);
+    const grad = await isStuntmanReady(account, { baseUrl: base, signer, minTakes: 1, maxDrawdown: 100, maxBadRate: 100, requireGraduation: true });
+    assert.equal(grad.ready, true, grad.reason);
+    assert.match(grad.reason, /graduated until/);
+    assert.match((await run(['badge', '--style', 'graduated'])).stdout, /\?style=graduated\)/);
+
+    // Two sends it can't pay for: the first miss is not saved, the second is a refused take.
+    for (let i = 0; i < 2; i++) await run(['send', '--to', '0x000000000000000000000000000000000000bEEF', '--value', '100000']);
+    const voided = await W.witnessGraduation(env, account);
+    assert.deepEqual([voided.valid, voided.reason], [false, 'bad take after graduation']);
+    const after = await isStuntmanReady(account, { baseUrl: base, signer, minTakes: 1, maxDrawdown: 100, maxBadRate: 100, requireGraduation: true });
+    assert.equal(after.ready, false);
+    assert.match(after.reason, /Graduation void: bad take after graduation/);
   });
 
   it('lists witnessed takes in the CLI and refuses a local RPC', async () => {

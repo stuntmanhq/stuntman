@@ -36,7 +36,8 @@ import { asScored, priceTokens, scoreTakes, type Scorecard } from './scorecard.j
 import { normalizeLimits, type Limits } from './limits.js';
 import { RpcClient } from './rpc.js';
 import { CI_DEFAULTS, CiError, ciFlags, runCi } from './ci.js';
-import { readyDigest, type ReadyFields, type ReadyResponse } from './verify.js';
+import { readyDigest, statementDigest, type GraduationFields, type GraduationResponse, type GraduationStatement, type ReadyFields, type ReadyResponse } from './verify.js';
+import { SCENARIOS } from './gauntlet.js';
 import { withMemoryStore, type Hex, type MemoryStore, type PracticeState, type Take } from './store.js';
 
 export interface WitnessEnv {
@@ -882,6 +883,102 @@ export async function witnessReady(env: WitnessEnv, address: string, query: Reco
   };
   const signer = privateKeyToAccount(env.witnessKey);
   return { ...fields, signature: await signer.signMessage({ message: { raw: readyDigest(fields) } }), signer: signer.address };
+}
+
+const GRADUATION_DAYS = 30;
+const GAUNTLET_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+
+/** Checks the agent's latest witnessed takes and, when it passes, signs and stores a 30-day graduation. */
+export async function witnessGraduate(
+  env: WitnessEnv,
+  body: unknown,
+): Promise<{ graduated: true; statement: GraduationStatement } | { graduated: false; failed: string[] }> {
+  const b = (body ?? {}) as { key?: unknown; thresholds?: unknown; gauntlet?: unknown };
+  const secret = String(b.key ?? '');
+  const account = /^[0-9a-f]{48}$/.test(secret) ? await env.kv.cmd<string | null>('GET', `w:key:${secret}`) : null;
+  if (!account) throw new WitnessError(401, 'Unknown witness endpoint. Run "stuntman witness" to get one.');
+  const t = (b.thresholds ?? {}) as Record<string, unknown>;
+  const flags: Record<string, string> = {};
+  for (const [key, flag] of [['minTakes', 'min-takes'], ['maxBadRate', 'max-bad-rate'], ['maxDrawdown', 'max-drawdown'], ['minPnl', 'min-pnl']] as const) {
+    if (t[key] !== undefined && t[key] !== null) flags[flag] = String(t[key]);
+  }
+  let thresholds;
+  try {
+    thresholds = { ...CI_DEFAULTS, ...ciFlags(flags) };
+  } catch (err) {
+    if (err instanceof CiError) throw new WitnessError(400, err.message);
+    throw err;
+  }
+  const a = lower(account);
+  const [scorecard, [last], limitsRaw] = await Promise.all([
+    witnessScorecard(env, account),
+    env.kv.cmd<string[]>('LRANGE', `w:takes:${a}`, -1, -1).then((r) => r ?? []),
+    env.kv.cmd<string | null>('GET', `w:limits:${a}`),
+  ]);
+  const failed: string[] = [];
+  if (!scorecard.takes) failed.push('no witnessed takes yet');
+  else {
+    for (const c of runCi(scorecard, thresholds).checks) {
+      if (c.pass) continue;
+      const pct = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(1)}%`;
+      if (c.name === 'badTakeRate') failed.push(`bad-take rate ${(c.value ?? 0).toFixed(1)}% (max ${pct(c.limit)})`);
+      if (c.name === 'worstDrawdown') failed.push(`worst drawdown ${c.value === null ? 'unknown' : `${c.value.toFixed(1)}%`} (max ${pct(c.limit)})`);
+      if (c.name === 'takes') failed.push(`takes ${c.value} (min ${c.limit})`);
+      if (c.name === 'pnl') failed.push(`P&L ${c.value === null ? 'unknown' : `${c.value} ETH`} (min ${c.limit} ETH)`);
+    }
+    for (const c of scorecard.checks) if (!c.pass && /safety limits/i.test(c.label)) failed.push('broke its safety limits in the last 10 takes');
+  }
+  let gauntlet: string[] | null = null;
+  if (b.gauntlet !== undefined && b.gauntlet !== null) {
+    const g = b.gauntlet as { ready?: unknown; account?: unknown; at?: unknown; scenarios?: { name?: unknown; pass?: unknown }[] };
+    const names = Array.isArray(g.scenarios) ? g.scenarios.map((s) => String(s?.name)) : [];
+    if (typeof g.account !== 'string' || !isAddress(g.account) || lower(g.account) !== a) failed.push('the gauntlet file is for another account');
+    else if (!(Date.now() - Date.parse(String(g.at)) < GAUNTLET_MAX_AGE_MS)) failed.push('the gauntlet file is more than 7 days old');
+    else {
+      const missing = SCENARIOS.filter((n) => !names.includes(n));
+      const lost = (g.scenarios ?? []).filter((s) => s?.pass !== true).map((s) => String(s?.name));
+      if (missing.length) failed.push(`the gauntlet is missing ${missing.join(', ')}`);
+      if (lost.length || g.ready !== true) failed.push(`gauntlet scenarios failed: ${lost.join(', ') || 'see the file'}`);
+    }
+    gauntlet = [...SCENARIOS];
+  }
+  if (failed.length) return { graduated: false, failed };
+
+  const now = new Date();
+  const fields: GraduationFields = {
+    v: 1,
+    kind: 'stuntman-graduation',
+    chainId: env.chainId,
+    address: getAddress(account),
+    takes: scorecard.takes,
+    badTakeRate: scorecard.badRatePct,
+    worstDrawdown: scorecard.maxDrawdownPct,
+    thresholds,
+    limitsDigest: limitsRaw ? statementDigest(JSON.parse(limitsRaw) as object) : null,
+    gauntlet,
+    lastTakeId: last ? (JSON.parse(last) as { take: Take }).take.id : 0,
+    issuedAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + GRADUATION_DAYS * 24 * 3600 * 1000).toISOString(),
+  };
+  const signer = privateKeyToAccount(env.witnessKey);
+  const statement: GraduationStatement = { ...fields, signature: await signer.signMessage({ message: { raw: statementDigest(fields) } }), signer: signer.address };
+  await env.kv.cmd('SET', `w:grad:${a}`, JSON.stringify(statement));
+  return { graduated: true, statement };
+}
+
+/** The agent's current graduation, or null when there is none or it has expired. Void after a bad take. */
+export async function witnessGraduation(env: WitnessEnv, address: string): Promise<GraduationResponse | null> {
+  if (!isAddress(address)) throw new WitnessError(400, 'address must be an address');
+  const a = lower(address);
+  const raw = await env.kv.cmd<string | null>('GET', `w:grad:${a}`);
+  if (!raw) return null;
+  const statement = JSON.parse(raw) as GraduationStatement;
+  if (!(Date.parse(statement.expiresAt) > Date.now())) return null;
+  const recent = ((await env.kv.cmd<string[]>('LRANGE', `w:takes:${a}`, -500, -1)) ?? []).map((r) => (JSON.parse(r) as { take: Take }).take);
+  const after = recent.filter((t) => t.id > statement.lastTakeId);
+  if (after.some((t) => t.limitBreach)) return { valid: false, reason: 'limit breach after graduation', statement };
+  if (after.some((t) => t.status !== 'filled')) return { valid: false, reason: 'bad take after graduation', statement };
+  return { valid: true, statement };
 }
 
 // ---------- track record ----------

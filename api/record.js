@@ -6,7 +6,7 @@ import { Resvg } from '@resvg/resvg-js';
 import template from '../dist/record-template.js';
 import { badgeStyle, renderBadge, renderLeaderboard, renderRecordPage } from '../dist/record-page.js';
 import { recordPreviewSvg } from '../dist/og-image.js';
-import { agentRecord, agentTake, leaderboard, witnessAddress, witnessScorecard } from '../dist/witness.js';
+import { agentRecord, agentTake, leaderboard, witnessAddress, witnessGraduation, witnessScorecard } from '../dist/witness.js';
 import { witnessEnv } from './_lib.js';
 
 const BASE = 'https://stuntmanhq.xyz';
@@ -29,13 +29,16 @@ async function scoreOf(env, address) {
 
 async function badge(req, res) {
   const address = String(req.query.address ?? '').replace(/\.svg$/i, '');
+  const style = badgeStyle(req.query.style);
   let input = null;
   try {
-    input = await scoreOf(witnessEnv(), address);
+    const env = witnessEnv();
+    input = await scoreOf(env, address);
+    if (input && style === 'graduated') input = { ...input, graduated: (await witnessGraduation(env, address))?.valid === true };
   } catch (err) {
     console.error(err);
   }
-  send(res, 200, 'image/svg+xml; charset=utf-8', renderBadge(input, badgeStyle(req.query.style)), 'public, s-maxage=300, stale-while-revalidate=3600');
+  send(res, 200, 'image/svg+xml; charset=utf-8', renderBadge(input, style), 'public, s-maxage=300, stale-while-revalidate=3600');
 }
 
 async function preview(req, res) {
@@ -70,7 +73,9 @@ async function record(req, res) {
     const rec = isAddress(address) ? await agentRecord(env, address, 200) : null;
     const one = rec && take !== undefined ? await agentTake(env, address, take) : null;
     const scorecard = rec && take === undefined ? await witnessScorecard(env, address).catch(() => null) : null;
-    const out = renderRecordPage({ template, base: BASE, address, record: rec, takeId: take, take: one, scorecard, currentWitness: witnessAddress(env) });
+    const grad = rec && take === undefined ? await witnessGraduation(env, address).catch(() => null) : null;
+    const graduation = grad ? { valid: grad.valid, reason: grad.reason, expiresAt: grad.statement.expiresAt } : null;
+    const out = renderRecordPage({ template, base: BASE, address, record: rec, takeId: take, take: one, scorecard, graduation, currentWitness: witnessAddress(env) });
     // Takes are only ever added: a short shared cache keeps pages fresh and fast.
     send(res, out.status, 'text/html; charset=utf-8', out.html, out.status === 200 ? 'public, s-maxage=20, stale-while-revalidate=120' : 'public, s-maxage=10');
   } catch (err) {

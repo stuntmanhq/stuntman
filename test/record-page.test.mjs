@@ -37,6 +37,14 @@ describe('record pages', () => {
     assert.equal((html.match(/<main/g) ?? []).length, 1);
   });
 
+  it('shows a current graduation, or why it is void', () => {
+    const ok = renderRecordPage({ template, base: 'https://stuntmanhq.xyz', address: A, record, graduation: { valid: true, expiresAt: '2027-01-06T10:00:00.000Z' } }).html;
+    assert.match(ok, /<dt>Graduation<\/dt><dd>Graduated until 2027-01-06 \(<a href="\/a\/0x[0-9a-fA-F]{40}\/graduation">signed statement<\/a>\)<\/dd>/);
+    const voided = renderRecordPage({ template, base: 'https://stuntmanhq.xyz', address: A, record, graduation: { valid: false, reason: 'bad take after graduation', expiresAt: '2027-01-06T10:00:00.000Z' } }).html;
+    assert.match(voided, /Void: bad take after graduation/);
+    assert.doesNotMatch(renderRecordPage({ template, base: '', address: A, record }).html, /<dt>Graduation/);
+  });
+
   it('renders one take with its own preview card', () => {
     const { status, html } = renderRecordPage({ template, base: 'https://stuntmanhq.xyz', address: A, record, takeId: 2, take: record.takes[1] });
     assert.equal(status, 200);
@@ -97,6 +105,9 @@ describe('track record', () => {
     assert.match(renderBadge({ takes: 3, filled: 1, ready: false }, 'ready'), /aria-label="Stuntman: not ready yet"[\s\S]*#d6763c/);
     assert.match(renderBadge(null, 'ready'), /aria-label="Stuntman: no record"[\s\S]*#7c7c76/);
     assert.equal(badgeStyle('ready'), 'ready');
+    assert.equal(badgeStyle('graduated'), 'graduated');
+    assert.match(renderBadge({ takes: 30, filled: 30, ready: true, graduated: true }, 'graduated'), /aria-label="Stuntman: graduated"[\s\S]*#2f9e57/);
+    assert.match(renderBadge({ takes: 30, filled: 30, ready: true, graduated: false }, 'graduated'), /aria-label="Stuntman: not graduated"[\s\S]*#7c7c76/);
     for (const s of [undefined, '', 'record', 'shiny', ['ready']]) assert.equal(badgeStyle(s), 'record');
     // Existing badge URLs render exactly as before.
     const input = { takes: 42, filled: 40, ready: true };

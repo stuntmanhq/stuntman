@@ -70,6 +70,14 @@
   ],
   "rewrites": [
     {
+      "source": "/api/witness/graduation",
+      "destination": "/api/witness/graduate"
+    },
+    {
+      "source": "/a/:address/graduation",
+      "destination": "/api/witness/graduate?address=:address"
+    },
+    {
       "source": "/w/:key/attesta/:path*",
       "destination": "/api/attesta?key=:key&path=:path*"
     },

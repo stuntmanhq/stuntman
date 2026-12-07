@@ -61,11 +61,60 @@ export function canonicalJson(value: unknown): string {
 }
 
 /** The hash the witness signs (as an EIP-191 message of these 32 bytes): every field but signature and signer. */
-export function readyDigest(fields: ReadyFields): Hex {
+export function statementDigest(fields: object): Hex {
   return keccak256(toBytes(canonicalJson(fields)));
 }
 
+export const readyDigest = (fields: ReadyFields): Hex => statementDigest(fields);
+
+/** A graduation: the witness's signed statement that the agent passed, valid for 30 days. */
+export interface GraduationFields {
+  v: 1;
+  kind: 'stuntman-graduation';
+  chainId: number;
+  address: string;
+  takes: number;
+  badTakeRate: number;
+  worstDrawdown: number | null;
+  thresholds: ReadyResponse['thresholds'];
+  /** keccak-256 of the agent's safety limits (canonical JSON), or null when none are set. */
+  limitsDigest: Hex | null;
+  /** Gauntlet scenarios the agent reported passing, or null when no gauntlet was given. */
+  gauntlet: string[] | null;
+  /** The last take the graduation covers. A bad take after it voids the graduation. */
+  lastTakeId: number;
+  issuedAt: string;
+  expiresAt: string;
+}
+
+export type GraduationStatement = GraduationFields & { signature: Hex; signer: string };
+
+/** What GET /api/witness/graduation answers. */
+export interface GraduationResponse {
+  valid: boolean;
+  reason?: string;
+  statement: GraduationStatement;
+}
+
+/** Checks a graduation statement's signature, address and expiry. Null when it holds, else the reason. */
+export async function graduationProblem(statement: GraduationStatement, address: string, signer: string = WITNESS_SIGNER): Promise<string | null> {
+  const { signature, signer: claimed, ...fields } = statement;
+  const trusted = getAddress(signer);
+  let recovered: string;
+  try {
+    recovered = await recoverMessageAddress({ message: { raw: statementDigest(fields) }, signature });
+  } catch {
+    return 'The graduation signature is not valid.';
+  }
+  if (recovered !== trusted || getAddress(claimed) !== trusted) return 'The graduation signature does not match.';
+  if (fields.kind !== 'stuntman-graduation' || getAddress(fields.address) !== getAddress(address)) return 'The graduation is for another agent.';
+  if (!(Date.parse(fields.expiresAt) > Date.now())) return 'The graduation has expired.';
+  return null;
+}
+
 export interface VerifyOptions extends ReadyThresholds {
+  /** Also require a current, unvoided graduation (stuntman graduate). */
+  requireGraduation?: boolean;
   /** Witness base URL. Default https://stuntmanhq.xyz. */
   baseUrl?: string;
   /** The witness address to trust. Default WITNESS_SIGNER. */
@@ -143,5 +192,12 @@ export async function isStuntmanReady(address: string, opts: VerifyOptions = {})
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new Error(body?.error ?? `The witness answered ${res.status}.`);
   }
-  return verifyReady((await res.json()) as ReadyResponse, address, opts);
+  const result = await verifyReady((await res.json()) as ReadyResponse, address, opts);
+  if (!opts.requireGraduation || !result.ready) return result;
+  const g = await (opts.fetch ?? fetch)(new URL(`/api/witness/graduation?address=${address}`, opts.baseUrl ?? DEFAULT_WITNESS_URL));
+  if (g.status === 404) return { ...result, ready: false, reason: 'Not graduated.' };
+  if (!g.ok) throw new Error(`The witness answered ${g.status}.`);
+  const body = (await g.json()) as GraduationResponse;
+  const problem = (await graduationProblem(body.statement, address, opts.signer)) ?? (body.valid ? null : `Graduation void: ${body.reason ?? 'not valid'}.`);
+  return problem ? { ...result, ready: false, reason: problem } : { ...result, reason: `Ready and graduated until ${body.statement.expiresAt.slice(0, 10)}.` };
 }

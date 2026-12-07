@@ -2,6 +2,7 @@
 // Stuntman command line. `npx stuntman` with no arguments shows where you are.
 
 import { CONNECT_TARGETS, CONNECT_TARGET_NAMES } from './connect-targets.js';
+import { GAUNTLET_FILE, runGauntlet, saveGauntlet, scenarioLine, gauntletVerdict } from './gauntlet.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -37,9 +38,13 @@ import type { Take } from './store.js';
 
 type Flags = Record<string, string | boolean>;
 
-function parseArgs(argv: string[]): { cmd: string; args: string[]; flags: Flags } {
+function parseArgs(argv: string[]): { cmd: string; args: string[]; flags: Flags; rest: string[] } {
   const args: string[] = [];
   const flags: Flags = {};
+  // Everything after a bare "--" is another program's command line, kept as it is.
+  const dash = argv.indexOf('--');
+  const rest = dash === -1 ? [] : argv.slice(dash + 1);
+  if (dash !== -1) argv = argv.slice(0, dash);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
@@ -51,7 +56,7 @@ function parseArgs(argv: string[]): { cmd: string; args: string[]; flags: Flags 
     else if (a === '-v') flags.version = true;
     else args.push(a);
   }
-  return { cmd: args.shift() ?? '', args, flags };
+  return { cmd: args.shift() ?? '', args, flags, rest };
 }
 
 const out = (s = ''): void => {
@@ -87,7 +92,12 @@ Watch the takes
                                      Gate a CI run: exit 0 ready, 1 not ready, 2 error.
                                      Reads stuntman.ci.json or "stuntman" in package.json
     --json | --markdown              Print JSON, or a Markdown table for a job summary
-  stuntman badge [--style ready|record] [--format md|html|url]
+  stuntman gauntlet [--min-takes 25] [--timeout 300] [--json] -- <your agent command>
+                                     Run the agent once per scenario (calm, volatile, flaky,
+                                     bad-feed, crash), each checked like scorecard --ci
+  stuntman graduate [--min-takes 25] [--gauntlet .stuntman/gauntlet.json]
+                                     A signed 30-day graduation for a passing record (witness mode)
+  stuntman badge [--style ready|record|graduated] [--format md|html|url]
                                      The README badge for your public record (witness mode)
 
 Bad days
@@ -706,22 +716,100 @@ async function cmdScorecard(flags: Flags): Promise<void> {
   out(await (cfg.witness ? practiceActions(cfg.witness) : practiceActions('local', call)).scorecard());
 }
 
+/** stuntman gauntlet -- <agent command>: every market scenario, each checked like scorecard --ci. */
+async function cmdGauntlet(flags: Flags, command: string[]): Promise<void> {
+  try {
+    const known = new Set(['json', 'max-bad-rate', 'max-drawdown', 'min-takes', 'min-pnl', 'timeout', 'port', 'eth', 'verbose']);
+    const unknown = Object.keys(flags).filter((k) => !known.has(k));
+    if (unknown.length) throw new CiError(`Unknown flag ${unknown.map((k) => `--${k}`).join(', ')}. Use --min-takes, --max-bad-rate, --max-drawdown, --min-pnl, --timeout, --port, --eth or --json.`);
+    const thresholds: CiThresholds = { ...CI_DEFAULTS, ...readCiConfig(process.cwd()).values, ...ciFlags(flags) };
+    const timeoutSec = flags.timeout === undefined ? 300 : Number(flags.timeout);
+    if (!Number.isFinite(timeoutSec) || timeoutSec <= 0) throw new CiError('--timeout must be a number of seconds.');
+    const port = flags.port === undefined ? DEFAULT_PORT : Number(flags.port);
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new CiError('--port must be a port number.');
+    const eth = flags.eth === undefined ? '1' : String(flags.eth);
+    const base = loadConfig();
+    const result = await runGauntlet({
+      command,
+      thresholds,
+      timeoutSec,
+      port,
+      eth,
+      base,
+      agentOutput: flags.verbose ? 'inherit' : 'log',
+      onScenario: flags.json ? undefined : (r) => out(scenarioLine(r)),
+    });
+    const saved = saveGauntlet(process.cwd(), result);
+    if (flags.json) out(JSON.stringify({ ready: result.ready, scenarios: result.scenarios }, null, 2));
+    else {
+      out(gauntletVerdict(result));
+      out(`Saved ${saved.startsWith(process.cwd()) ? saved.slice(process.cwd().length + 1).split('\\').join('/') : saved}${base?.witness ? '. Next: "stuntman graduate --gauntlet .stuntman/gauntlet.json"' : ''}.`);
+    }
+    process.exitCode = result.ready ? 0 : 1;
+  } catch (e) {
+    const message = (e as Error).message;
+    if (flags.json) out(JSON.stringify({ error: message }, null, 2));
+    err(`stuntman: ${message}`);
+    process.exitCode = 2;
+  }
+}
+
+/** stuntman graduate: asks the witness for a signed 30-day graduation. Exit 1 not passing, 2 error. */
+async function cmdGraduate(flags: Flags): Promise<void> {
+  try {
+    const known = new Set(['max-bad-rate', 'max-drawdown', 'min-takes', 'min-pnl', 'gauntlet']);
+    const unknown = Object.keys(flags).filter((k) => !known.has(k));
+    if (unknown.length) throw new CiError(`Unknown flag ${unknown.map((k) => `--${k}`).join(', ')}. Use --min-takes, --max-bad-rate, --max-drawdown, --min-pnl or --gauntlet <file>.`);
+    const thresholds: CiThresholds = { ...CI_DEFAULTS, ...readCiConfig(process.cwd()).values, ...ciFlags(flags) };
+    const cfg = loadConfig();
+    if (!cfg?.witness) throw new CiError('Graduation needs a public record. Run "stuntman witness" first.');
+    let gauntlet: unknown = null;
+    if (flags.gauntlet !== undefined) {
+      const file = flags.gauntlet === true ? GAUNTLET_FILE : String(flags.gauntlet);
+      try {
+        gauntlet = JSON.parse(readFileSync(file, 'utf8'));
+      } catch {
+        throw new CiError(`Could not read the gauntlet file ${file}. Run "stuntman gauntlet -- <your agent command>" first.`);
+      }
+    }
+    const key = cfg.witness.split('/').pop();
+    const res = await fetch(`${witnessBase()}/api/witness/graduate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, thresholds, gauntlet }) });
+    const body = (await res.json().catch(() => null)) as { error?: string; graduated?: boolean; failed?: string[]; statement?: { address: string; expiresAt: string } } | null;
+    if (!res.ok || !body) throw new CiError(body?.error ?? `The witness answered ${res.status}.`);
+    if (!body.graduated) {
+      out(`Not graduated. ${body.failed?.length ?? 0} check${body.failed?.length === 1 ? '' : 's'} failed:`);
+      for (const f of body.failed ?? []) out(`FAIL  ${f}`);
+      out('Nothing was stored. Keep practicing and run it again.');
+      process.exitCode = 1;
+      return;
+    }
+    const s = body.statement!;
+    const base = witnessBase();
+    out(`Graduated. Signed by the witness, valid until ${s.expiresAt.slice(0, 10)}.`);
+    out(`Statement: ${base}/a/${s.address}/graduation`);
+    out(`Badge: [![Graduated](${base}/badge/${s.address}.svg?style=graduated)](${base}/a/${s.address})`);
+  } catch (e) {
+    err(`stuntman: ${(e as Error).message}`);
+    process.exitCode = 2;
+  }
+}
+
 /** stuntman badge: the README line for this agent's public record. Exit 2 without one. */
 function cmdBadge(flags: Flags): void {
   try {
     const unknown = Object.keys(flags).filter((k) => k !== 'style' && k !== 'format');
-    if (unknown.length) throw new Error(`Unknown flag ${unknown.map((k) => `--${k}`).join(', ')}. Use --style ready|record and --format md|html|url.`);
+    if (unknown.length) throw new Error(`Unknown flag ${unknown.map((k) => `--${k}`).join(', ')}. Use --style ready|record|graduated and --format md|html|url.`);
     const style = flags.style === undefined ? 'ready' : String(flags.style);
     const format = flags.format === undefined ? 'md' : String(flags.format);
-    if (style !== 'ready' && style !== 'record') throw new Error('--style must be ready or record.');
+    if (style !== 'ready' && style !== 'record' && style !== 'graduated') throw new Error('--style must be ready, record or graduated.');
     if (format !== 'md' && format !== 'html' && format !== 'url') throw new Error('--format must be md, html or url.');
     const cfg = loadConfig();
     if (!cfg?.witness) throw new Error('Badges need a public record. Run "stuntman witness" first.');
     const base = new URL(cfg.witness).origin;
     const account = checksum(cfg.account);
-    const image = `${base}/badge/${account}.svg${style === 'ready' ? '?style=ready' : ''}`;
+    const image = `${base}/badge/${account}.svg${style === 'record' ? '' : `?style=${style}`}`;
     const link = `${base}/a/${account}`;
-    const alt = style === 'ready' ? 'Stuntman-ready' : 'Stuntman record';
+    const alt = style === 'ready' ? 'Stuntman-ready' : style === 'graduated' ? 'Graduated' : 'Stuntman record';
     out(format === 'url' ? image : format === 'html' ? `<a href="${link}"><img src="${image}" alt="${alt}"></a>` : `[![${alt}](${image})](${link})`);
   } catch (e) {
     err(`stuntman: ${(e as Error).message}`);
@@ -824,7 +912,7 @@ async function cmdMcp(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const { cmd, args, flags } = parseArgs(process.argv.slice(2));
+  const { cmd, args, flags, rest } = parseArgs(process.argv.slice(2));
   if (flags.version) return out(VERSION);
   if (flags.help || cmd === 'help') return out(HELP);
   switch (cmd) {
@@ -867,6 +955,10 @@ async function main(): Promise<void> {
       return cmdScorecard(flags);
     case 'badge':
       return cmdBadge(flags);
+    case 'gauntlet':
+      return cmdGauntlet(flags, rest);
+    case 'graduate':
+      return cmdGraduate(flags);
     case 'limits':
       return cmdLimits(args, flags);
     case 'stress':

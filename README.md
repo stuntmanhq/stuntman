@@ -130,6 +130,12 @@ To start from a working agent, use [examples/agent-template](examples/agent-temp
 
 Defaults: bad-take rate at most 10%, worst drawdown at most 20%, at least 25 takes; `--min-pnl <ETH>` is off unless set. Thresholds can also live in `stuntman.ci.json` or a `"stuntman"` key in `package.json` (`maxBadRate`, `maxDrawdown`, `minTakes`, `minPnl`); flags override them. `--json` prints `{ ready, checks, takes, badTakeRate, worstDrawdown, pnl }`; `--markdown` prints a table for a job summary.
 
+## Gauntlet and graduation
+
+`npx stuntman gauntlet -- node agent.js` runs your agent once per scenario (calm, volatile, flaky, bad-feed, crash), each with fresh practice money in a temporary practice folder, and checks each run like `scorecard --ci`. Exit `0` all pass, `1` any fail, `2` error; `--json` for machines. `~/.stuntman` is left alone.
+
+With witness mode on, `npx stuntman graduate --gauntlet .stuntman/gauntlet.json` asks the witness for a signed 30-day graduation when the witnessed takes pass. A bad take afterwards voids it. Badge: `stuntman badge --style graduated`.
+
 ## Badge and marketplace check
 
 With witness mode on, `stuntman badge` prints the README line for the agent's public record ("Stuntman | ready", "not ready yet" or "no record"; `--style record` for takes and fill rate, `--format html|url`).

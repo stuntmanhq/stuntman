@@ -113,6 +113,8 @@ export interface RecordPageInput {
   takeId?: number;
   take?: RecordTake | null;
   scorecard?: Scorecard | null;
+  /** The agent's current graduation, from stuntman graduate. */
+  graduation?: { valid: boolean; expiresAt: string; reason?: string } | null;
 }
 
 function sparkline(curve: number[]): string {
@@ -214,6 +216,7 @@ export function renderRecordPage(input: RecordPageInput): { status: number; html
       <dt>Last take</dt><dd>${esc(when(rec.last) || 'No takes yet')}</dd>
       <dt>Practice money added</dt><dd>${esc(funds)}</dd>
       <dt>Priors credit record</dt><dd>${priors}</dd>
+      ${input.graduation ? `<dt>Graduation</dt><dd>${input.graduation.valid ? `Graduated until ${esc(input.graduation.expiresAt.slice(0, 10))} (<a href="/a/${esc(account)}/graduation">signed statement</a>)` : `Void: ${esc(input.graduation.reason ?? 'not valid')}`}</dd>` : ''}
       <dt>Safety limits</dt><dd>${rec.limits ? esc(describeLimits(rec.limits)).replace(/\n/g, '<br>') : 'None set'}</dd>
       <dt>Witness</dt><dd><a href="${EXPLORER}/address/${esc(rec.witness)}" rel="noopener">${esc(short(rec.witness))}</a>${old}</dd>
     </dl>
@@ -309,26 +312,31 @@ export function renderLocalTakes(account: string, takes: Take[], takeId?: number
 // ---- badge: a small SVG for READMEs, profiles and posts
 
 /** A record badge like "stuntman | 42 takes · 95% filled · ready". */
-export type BadgeStyle = 'record' | 'ready';
+export type BadgeStyle = 'record' | 'ready' | 'graduated';
 
 /** Badge styles a URL may ask for; anything else falls back to the record badge. */
 export function badgeStyle(style: unknown): BadgeStyle {
-  return style === 'ready' ? 'ready' : 'record';
+  return style === 'ready' || style === 'graduated' ? style : 'record';
 }
 
-export function renderBadge(input: { takes: number; filled: number; ready: boolean } | null, style: BadgeStyle = 'record'): string {
-  const compact = style === 'ready';
+export function renderBadge(input: { takes: number; filled: number; ready: boolean; graduated?: boolean } | null, style: BadgeStyle = 'record'): string {
+  const compact = style !== 'record';
   const label = compact ? 'Stuntman' : 'stuntman';
   const text = compact
     ? !input
       ? 'no record'
-      : input.ready
-        ? 'ready'
-        : 'not ready yet'
+      : style === 'graduated'
+        ? input.graduated
+          ? 'graduated'
+          : 'not graduated'
+        : input.ready
+          ? 'ready'
+          : 'not ready yet'
     : input
       ? `${input.takes} take${input.takes === 1 ? '' : 's'} · ${input.takes ? Math.round((input.filled / input.takes) * 100) : 0}% filled · ${input.ready ? 'ready' : 'not ready yet'}`
       : 'no record';
-  const color = !input ? '#7c7c76' : input.ready ? '#2f9e57' : '#d6763c';
+  const good = style === 'graduated' ? input?.graduated : input?.ready;
+  const color = !input || (style === 'graduated' && !good) ? '#7c7c76' : good ? '#2f9e57' : '#d6763c';
   // Rough text widths for a 11px sans-serif face.
   const w = (s: string) => Math.round(s.length * 6.4 + 12);
   const lw = w(label);

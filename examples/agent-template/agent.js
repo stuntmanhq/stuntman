@@ -75,8 +75,9 @@ async function sell(round, share) {
   const balance = await pub.readContract({ address: USDG, abi: erc20, functionName: 'balanceOf', args: [account] });
   const amountIn = (balance * BigInt(share)) / 100n;
   if (amountIn === 0n) return;
+  // Approve exactly what this sale needs, never an unlimited amount.
   if ((await pub.readContract({ address: USDG, abi: erc20, functionName: 'allowance', args: [account, ROUTER] })) < amountIn) {
-    await send('approve USDG', { address: USDG, abi: erc20, functionName: 'approve', args: [ROUTER, maxUint256] });
+    await send('approve USDG', { address: USDG, abi: erc20, functionName: 'approve', args: [ROUTER, RECKLESS ? maxUint256 : amountIn] });
   }
   const q = await bestQuote(USDG, WETH, amountIn);
   const swap = encodeFunctionData({ abi: routerAbi, functionName: 'exactInputSingle', args: [{ tokenIn: USDG, tokenOut: WETH, fee: q.fee, recipient: '0x0000000000000000000000000000000000000002', amountIn, amountOutMinimum: minOut(q.out), sqrtPriceLimitX96: 0n }] });
