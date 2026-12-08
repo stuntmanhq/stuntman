@@ -3,14 +3,20 @@
 
 import { CONNECT_TARGETS, CONNECT_TARGET_NAMES } from './connect-targets.js';
 import { USDG as USDG_ADDRESS } from './swap.js';
+import { agentScore, digestOf, type AgentScore, type SignedTakeRecord } from './score.js';
+import { fetchScore, verifyScore } from './score-verify.js';
+import { checkSpec, playwrightScreenshot, runTests, runText, SpecError, type Call as TestCall, type RunnerDeps, type RunOutput } from './test-runner.js';
+import { ARTIFACT_MAX_BYTES, ARTIFACTS_MAX, ARTIFACTS_MAX_BYTES } from './evidence.js';
+import { verifyEvidence, verifyRunDir } from './evidence-verify.js';
+import { signedFields } from './witness.js';
 import { MemoriaClient, isBadTake, memoriaSettings, recallLessons, saveLesson } from './memoria.js';
 import { partnerById } from './partners/index.js';
 import { partnerAdapterSource, partnerTestSource, registryLine } from './partner-template.js';
 import { GAUNTLET_FILE, runGauntlet, saveGauntlet, scenarioLine, gauntletVerdict } from './gauntlet.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
-import { parseUnits, type Hex } from 'viem';
+import { getAddress, isAddress, parseUnits, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import {
   DEFAULT_PORT,
@@ -103,6 +109,9 @@ Watch the takes
                                      A signed 30-day graduation for a passing record (witness mode)
   stuntman memoria on|off|status|recall "<question>"|sync
                                      Optional: save lessons from bad takes to Memoria (memoriaagent.site)
+  stuntman score [address] [--verify]  The agent score from signed takes; --verify recomputes it
+  stuntman test [spec] [--publish]     Test an app, tool or protocol from stuntman.test.json; --init writes one
+  stuntman evidence <root> [--verify]  Check a published test run (or a local run folder)
   stuntman badge [--style ready|record|graduated] [--format md|html|url]
                                      The README badge for your public record (witness mode)
 
@@ -899,6 +908,160 @@ async function cmdMemoria(args: string[], flags: Flags): Promise<void> {
   }
 }
 
+function scoreText(sc: AgentScore, label: string): string {
+  return [
+    `${label}: ${sc.score}/100, grade ${sc.grade} (${sc.confidence} confidence, ${sc.inputs.takes} takes)`,
+    ...sc.parts.map((p) => `  ${p.label.padEnd(10)} ${String(p.value).padStart(5)}  x${p.weight}%  ${p.detail}`),
+    `Formula: ${sc.version}. See ${witnessBase()}/docs#score`,
+  ].join('\n');
+}
+
+/** stuntman score [address] [--verify] [--json]: the deterministic agent score. */
+async function cmdScore(args: string[], flags: Flags): Promise<void> {
+  const cfg = loadConfig();
+  const address = args[0] ?? (cfg?.witness ? cfg.account : undefined);
+  if (!address) {
+    // Local practice: the same formula over local takes. Not witnessed, so not verifiable.
+    if (!cfg) throw new Error('No practice record here. Run "npx stuntman init --new" first, or give an agent address.');
+    const records = readTakes().map((t) => {
+      const signed = signedFields(t, cfg.chainId);
+      return { signed: signed as unknown as SignedTakeRecord['signed'], digest: digestOf(signed) };
+    });
+    const sc = agentScore(records);
+    out(flags.json ? JSON.stringify({ local: true, ...sc }, null, 2) : `${scoreText(sc, 'Score (local practice, not witnessed)')}\nTurn on witness mode ("stuntman witness") for a score anyone can verify.`);
+    return;
+  }
+  if (!isAddress(address)) throw new Error(`${address} is not an address.`);
+  if (flags.verify) {
+    // A self-hosted witness signs with its own key; STUNTMAN_WITNESS_SIGNER names it.
+    const check = await verifyScore(witnessBase(), address, { signer: process.env.STUNTMAN_WITNESS_SIGNER || undefined });
+    if (flags.json) out(JSON.stringify({ ok: check.ok, problems: check.problems, checkedTakes: check.checkedTakes, published: check.published, recomputed: check.recomputed }, null, 2));
+    else {
+      out(scoreText(check.recomputed, `Score for ${checksum(address)}, recomputed here`));
+      out(check.ok ? `Verified: ${check.checkedTakes} signed takes checked against the witness signature; the score and takes root match the published score.` : `Does not verify:\n${check.problems.map((p) => `  ${p}`).join('\n')}`);
+    }
+    if (!check.ok) process.exitCode = 1;
+    return;
+  }
+  const sc = await fetchScore(witnessBase(), address);
+  out(flags.json ? JSON.stringify(sc, null, 2) : `${scoreText(sc, `Score for ${checksum(address)}`)}\nCheck it yourself: stuntman score ${checksum(address)} --verify`);
+}
+
+const TEST_SPEC = 'stuntman.test.json';
+const STARTER_SPEC = {
+  project: 'my-project',
+  suite: 'smoke',
+  steps: [
+    { name: 'Chain is Robinhood Chain', rpc: { method: 'eth_chainId' }, expect: { result: '0x1237' } },
+    { name: 'Home page answers', http: { url: 'https://stuntmanhq.xyz/' }, expect: { status: 200, maxMs: 5000 } },
+    { name: 'Swap ETH for USDG in practice', swap: { from: 'ETH', to: 'USDG', amount: '0.001' }, expect: { status: 'filled' } },
+    { name: 'Home page screenshot', screenshot: { url: 'https://stuntmanhq.xyz/' } },
+  ],
+};
+
+/** stuntman test [spec] [--publish] [--json] [--out dir] [--init]: exit 0 all passed, 1 a step failed, 2 error. */
+async function cmdTest(args: string[], flags: Flags): Promise<void> {
+  try {
+    const known = new Set(['json', 'publish', 'out', 'init']);
+    const unknown = Object.keys(flags).filter((k) => !known.has(k));
+    if (unknown.length) throw new SpecError(`Unknown flag ${unknown.map((k) => `--${k}`).join(', ')}. Use --publish, --json, --out or --init.`);
+    const file = resolve(args[0] ?? TEST_SPEC);
+    if (flags.init) {
+      if (existsSync(file)) throw new SpecError(`${file} already exists.`);
+      writeFileSync(file, `${JSON.stringify(STARTER_SPEC, null, 2)}\n`);
+      out(`Wrote ${file}. Set "project" to your project's name, change the steps, then run: npx stuntman test`);
+      return;
+    }
+    if (!existsSync(file)) throw new SpecError(`No ${basename(file)} here. Write a starter with: npx stuntman test --init`);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(file, 'utf8'));
+    } catch (e) {
+      throw new SpecError(`${file} is not valid JSON: ${(e as Error).message}`);
+    }
+    const spec = checkSpec(raw);
+    const cfg = loadConfig();
+    const needsPractice = spec.steps.some((st) => st.tx || st.swap || (st.rpc && !st.rpc.url));
+    let practice: RunnerDeps['practice'];
+    if (needsPractice) {
+      if (!cfg) throw new SpecError('This spec has practice steps (tx, swap or rpc without url). Run "npx stuntman init --new" first.');
+      const call: TestCall = cfg.witness ? <T,>(m: string, p: unknown[] = []) => remoteCall<T>(cfg.witness!, m, p) : engineCall(await createEngine(cfg));
+      const actions = cfg.witness ? practiceActions(cfg.witness) : practiceActions('local', call);
+      practice = {
+        call,
+        account: getAddress(cfg.account),
+        chainId: cfg.chainId,
+        witnessed: !!cfg.witness,
+        send: (to, data, value) => actions.send(to, data, value),
+        swap: (from, to, amount, slippage) => actions.swap(from, to, amount, slippage),
+      };
+    }
+    const outDir = resolve(typeof flags.out === 'string' ? flags.out : join(dirname(file), '.stuntman', 'runs'));
+    const screenshot = spec.steps.some((st) => st.screenshot) ? await playwrightScreenshot() : null;
+    const run = await runTests(spec, outDir, { practice, screenshot, runner: `stuntman ${VERSION}` });
+    let published: { url: string; existing: boolean } | null = null;
+    if (flags.publish) {
+      if (!cfg?.witness) throw new SpecError('Publishing needs witness mode, so the run is tied to a witnessed agent. Run "npx stuntman witness" first.');
+      published = await publishRun(cfg.witness, run);
+    }
+    if (flags.json) out(JSON.stringify({ ...run.manifest, dir: run.dir, published }, null, 2));
+    else {
+      out(runText(run.manifest, run.dir));
+      if (published) out(`Published: ${published.url}${published.existing ? ' (already in the archive)' : ''}\nSigned by the witness now; anchored on chain at the next daily settlement.`);
+      else out('Publish it to the evidence archive with: npx stuntman test --publish');
+    }
+    process.exitCode = run.manifest.totals.failed ? 1 : 0;
+  } catch (e) {
+    const message = (e as Error).message;
+    if (flags.json) out(JSON.stringify({ error: message }, null, 2));
+    err(`stuntman: ${message}`);
+    process.exitCode = 2;
+  }
+}
+
+/** Sends a run and its artifact bytes to the witness. */
+async function publishRun(endpoint: string, run: RunOutput): Promise<{ url: string; existing: boolean }> {
+  let total = 0;
+  const files = run.files
+    .filter((f) => {
+      if (f.bytes.length > ARTIFACT_MAX_BYTES || total + f.bytes.length > ARTIFACTS_MAX_BYTES) return false;
+      total += f.bytes.length;
+      return true;
+    })
+    .slice(0, ARTIFACTS_MAX)
+    .map((f) => ({ name: f.name, base64: Buffer.from(f.bytes).toString('base64') }));
+  const res = await fetch(`${endpoint.replace(/\/$/, '')}/evidence`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ manifest: run.manifest, files }), signal: AbortSignal.timeout(60_000) });
+  const body = (await res.json().catch(() => null)) as { url?: string; existing?: boolean; error?: string } | null;
+  if (!res.ok || !body?.url) throw new Error(`Publishing failed: ${body?.error ?? `the witness answered ${res.status}`}`);
+  return { url: body.url, existing: !!body.existing };
+}
+
+/** stuntman evidence <root|run folder> [--verify] [--json] */
+async function cmdEvidence(args: string[], flags: Flags): Promise<void> {
+  const target = args[0];
+  if (!target) throw new Error('Usage: stuntman evidence <run root or run folder> [--verify]');
+  if (!/^0x[0-9a-fA-F]{64}$/.test(target)) {
+    const local = verifyRunDir(resolve(target));
+    if (flags.json) out(JSON.stringify(local, null, 2));
+    else out(local.ok ? `Intact: every file in ${target} matches run.json, and the root ${local.manifest.root} matches.` : `Changed since the run:\n${local.problems.map((p) => `  ${p}`).join('\n')}`);
+    if (!local.ok) process.exitCode = 1;
+    return;
+  }
+  const check = await verifyEvidence(witnessBase(), target, { signer: process.env.STUNTMAN_WITNESS_SIGNER || undefined });
+  const m = check.evidence.manifest;
+  if (flags.json) {
+    out(JSON.stringify({ ok: check.ok, problems: check.problems, artifactsChecked: check.artifactsChecked, anchored: check.anchored, evidence: check.evidence }, null, 2));
+  } else {
+    out(`${m.project} / ${m.suite}: ${m.totals.passed} passed, ${m.totals.failed} failed, ${m.totals.skipped} skipped (${m.at})`);
+    out(`Page: ${witnessBase()}/e/${m.root}`);
+    if (check.ok) {
+      out(`Verified: the root matches the manifest and artifact hashes, the record is signed by the witness, and ${check.artifactsChecked} stored artifact${check.artifactsChecked === 1 ? '' : 's'} match their hashes.`);
+      out(check.anchored ? `Anchored: the Merkle proof leads to settlement ${check.evidence.anchor.settled ? check.evidence.anchor.settlement : ''}'s root.` : 'Not anchored yet: it goes into the next daily settlement.');
+    } else out(`Does not verify:\n${check.problems.map((p) => `  ${p}`).join('\n')}`);
+  }
+  if (!check.ok) process.exitCode = 1;
+}
+
 /** stuntman badge: the README line for this agent's public record. Exit 2 without one. */
 function cmdBadge(flags: Flags): void {
   try {
@@ -1060,6 +1223,12 @@ async function main(): Promise<void> {
       return cmdScorecard(flags);
     case 'badge':
       return cmdBadge(flags);
+    case 'score':
+      return cmdScore(args, flags);
+    case 'test':
+      return cmdTest(args, flags);
+    case 'evidence':
+      return cmdEvidence(args, flags);
     case 'gauntlet':
       return cmdGauntlet(flags, rest);
     case 'graduate':

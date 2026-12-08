@@ -6,10 +6,12 @@ import { Resvg } from '@resvg/resvg-js';
 import template from '../dist/record-template.js';
 import { badgeStyle, renderBadge, renderLeaderboard, renderRecordPage } from '../dist/record-page.js';
 import { recordPreviewSvg } from '../dist/og-image.js';
-import { agentRecord, agentTake, leaderboard, witnessAddress, witnessGraduation, witnessScorecard } from '../dist/witness.js';
+import { agentRecord, agentTake, leaderboard, witnessAddress, witnessGraduation, witnessScore, witnessScorecard } from '../dist/witness.js';
 import { witnessEnv } from './_lib.js';
 import { partnerById, partners } from '../dist/partners/index.js';
 import { renderEmbed, renderPartnersPage } from '../dist/partners-page.js';
+import { getArtifact, getEvidence, getProject, listProjects } from '../dist/evidence-store.js';
+import { renderEvidencePage, renderProjectPage, renderProjectsPage } from '../dist/evidence-page.js';
 
 const BASE = 'https://stuntmanhq.xyz';
 const FONTS = ['archivo.ttf', 'plex-mono-500.ttf', 'plex-sans-400.ttf'].map((f) => new URL(`../assets/og/${f}`, import.meta.url).pathname);
@@ -77,7 +79,8 @@ async function record(req, res) {
     const scorecard = rec && take === undefined ? await witnessScorecard(env, address).catch(() => null) : null;
     const grad = rec && take === undefined ? await witnessGraduation(env, address).catch(() => null) : null;
     const graduation = grad ? { valid: grad.valid, reason: grad.reason, expiresAt: grad.statement.expiresAt } : null;
-    const out = renderRecordPage({ template, base: BASE, address, record: rec, takeId: take, take: one, scorecard, graduation, currentWitness: witnessAddress(env) });
+    const agentScore = rec && take === undefined ? await witnessScore(env, address).catch(() => null) : null;
+    const out = renderRecordPage({ template, base: BASE, address, record: rec, takeId: take, take: one, scorecard, graduation, agentScore, currentWitness: witnessAddress(env) });
     // Takes are only ever added: a short shared cache keeps pages fresh and fast.
     send(res, out.status, 'text/html; charset=utf-8', out.html, out.status === 200 ? 'public, s-maxage=20, stale-while-revalidate=120' : 'public, s-maxage=10');
   } catch (err) {
@@ -100,6 +103,56 @@ async function embed(req, res) {
   send(res, out.status, 'text/html; charset=utf-8', out.html, out.status === 200 ? 'public, s-maxage=60' : 'public, s-maxage=10');
 }
 
+const html = (res, out, cache) => send(res, out.status, 'text/html; charset=utf-8', out.html, out.status === 200 ? cache : 'public, s-maxage=10');
+
+async function evidencePage(req, res) {
+  const root = String(req.query.root ?? '').toLowerCase();
+  try {
+    html(res, renderEvidencePage(template, BASE, root, await getEvidence(witnessEnv(), root)), 'public, s-maxage=60, stale-while-revalidate=300');
+  } catch (err) {
+    console.error(err);
+    send(res, 503, 'text/plain; charset=utf-8', 'The evidence archive could not be read right now. Try again in a minute.', 'no-store');
+  }
+}
+
+// Published bytes are served as data only, never as a page.
+const SAFE_TYPES = new Set(['image/png', 'application/json', 'text/plain']);
+
+async function artifact(req, res) {
+  try {
+    const a = await getArtifact(witnessEnv(), String(req.query.root ?? '').toLowerCase(), Number(req.query.index));
+    if (!a) return send(res, 404, 'text/plain; charset=utf-8', 'No stored artifact here.', 'public, s-maxage=60');
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader('content-security-policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'");
+    const type = SAFE_TYPES.has(a.type) ? (a.type === 'image/png' ? a.type : `${a.type}; charset=utf-8`) : 'application/octet-stream';
+    if (!SAFE_TYPES.has(a.type)) res.setHeader('content-disposition', `attachment; filename="${a.name.replace(/[^\w.-]/g, '_')}"`);
+    send(res, 200, type, Buffer.from(a.bytes), 'public, s-maxage=86400, immutable');
+  } catch (err) {
+    console.error(err);
+    send(res, 503, 'text/plain; charset=utf-8', 'The evidence archive could not be read right now.', 'no-store');
+  }
+}
+
+async function projectPage(req, res) {
+  const slug = String(req.query.project ?? '');
+  try {
+    html(res, renderProjectPage(template, BASE, slug, await getProject(witnessEnv(), slug)), 'public, s-maxage=60, stale-while-revalidate=300');
+  } catch (err) {
+    console.error(err);
+    send(res, 503, 'text/plain; charset=utf-8', 'Projects could not be read right now. Try again in a minute.', 'no-store');
+  }
+}
+
+async function projectsPage(req, res) {
+  let rows = [];
+  try {
+    rows = await listProjects(witnessEnv());
+  } catch (err) {
+    console.error(err);
+  }
+  html(res, renderProjectsPage(template, BASE, rows), 'public, s-maxage=120, stale-while-revalidate=600');
+}
+
 export default async function handler(req, res) {
   const kind = String(req.query.kind ?? 'record');
   if (kind === 'partners') return partnersPage(req, res);
@@ -107,5 +160,9 @@ export default async function handler(req, res) {
   if (kind === 'badge') return badge(req, res);
   if (kind === 'og') return preview(req, res);
   if (kind === 'leaderboard') return board(req, res);
+  if (kind === 'evidence') return evidencePage(req, res);
+  if (kind === 'artifact') return artifact(req, res);
+  if (kind === 'project') return projectPage(req, res);
+  if (kind === 'projects') return projectsPage(req, res);
   return record(req, res);
 }

@@ -138,9 +138,9 @@ Robinhood lets agents trade through its Trading MCP server (`https://agent.robin
 
 Paid APIs on Robinhood Chain take USDG over x402. Send your agent's x402 requests through `http://127.0.0.1:8545/x402/<service url>` (or `practiceFetch` from `stuntman/x402`): the service's real price, your agent's real signature, settled with practice USDG through USDG's own `transferWithAuthorization`. Wrong amounts, payees, windows and reused payments are refused with the reason. Try `http://127.0.0.1:8545/x402/demo`. Any x402 agent can also buy witnessed takes in USDG at `https://stuntmanhq.xyz/api/witness/buy?address=0x...&takes=100`.
 
-## Memoria (optional)
+## Memoria
 
-[Memoria](https://memoriaagent.site) is signed memory for agents. With `MEMORIA_API_KEY` set, `npx stuntman memoria on` saves a lesson from each bad take to your Memoria account in the background (the same mistake once a day), and `npx stuntman memoria recall "<question>"` finds them before the next trade. `memoria sync` covers witnessed takes. The practice RPC also serves `/memoria/mcp` to rehearse paying for Memoria credits with $MEMORIA, with no tokens spent. Stuntman works the same without any of it.
+[Memoria](https://memoriaagent.site) is signed memory for agents. With `MEMORIA_API_KEY` set, `npx stuntman memoria on` saves a lesson from each bad take to your Memoria account in the background (the same mistake once a day), and `npx stuntman memoria recall "<question>"` finds them before the next trade. `memoria sync` covers witnessed takes. The practice RPC also serves `/memoria/mcp` to rehearse paying for Memoria credits with $MEMORIA, with no tokens spent.
 
 ## More apps
 
@@ -151,6 +151,27 @@ Each app Stuntman practices against (Xochi, Attesta, Robinhood Agentic Trading, 
 `npx stuntman gauntlet -- node agent.js` runs your agent once per scenario (calm, volatile, flaky, bad-feed, crash), each with fresh practice money in a temporary practice folder, and checks each run like `scorecard --ci`. Exit `0` all pass, `1` any fail, `2` error; `--json` for machines. `~/.stuntman` is left alone.
 
 With witness mode on, `npx stuntman graduate --gauntlet .stuntman/gauntlet.json` asks the witness for a signed 30-day graduation when the witnessed takes pass. A bad take afterwards voids it. Badge: `stuntman badge --style graduated`.
+
+## Agent score
+
+Every witnessed agent has a deterministic score from 0 to 100, from its signed takes only (`stuntman-score/v1`, last 1,000 takes): execution 40% (share filled), safety 25% (share of approvals that were not unlimited, read from the signed calldata), learning 20% (share of bad takes that were not a repeat of an earlier mistake on the same contract and function), depth 15% (takes on record, full credit at 100). The rules are in [`src/score.ts`](src/score.ts).
+
+```bash
+npx stuntman score 0xAgent            # the witness's signed score
+npx stuntman score 0xAgent --verify   # fetch every signed take, check signatures, recompute
+```
+
+`GET /api/witness/score?address=` returns it signed; `GET /api/witness/takes?address=` returns every signed take. The score carries `takesRoot`, the Merkle root of the take digests it read.
+
+## Testing apps and protocols
+
+`stuntman test` runs a project's `stuntman.test.json` (`npx stuntman test --init` writes a starter) and keeps the evidence. Steps: `http` (the app or API), `rpc` (practice or any endpoint), `tx` and `swap` (practiced, never broadcast), and `screenshot` (with Playwright, when installed). Expectations: `status`, `contains`, `result`, `error`, `maxMs`, and `json` paths with `exists`, `equals`, `gte`, `lte`, `matches`, `contains`. `${env.NAME}` fills secrets at run time and stays a placeholder in the evidence.
+
+Each run lands in `.stuntman/runs/<run>/`: `run.json` with every step, check, take and artifact hash (sha256 and keccak-256), and the artifacts. The run root is the Merkle root of `run.json` and every artifact. Exit `0` all passed, `1` a step failed, `2` error; `--json` for machines.
+
+## Evidence archive
+
+`npx stuntman test --publish` (witness mode) sends a run to the public archive. The witness recomputes the root, checks every uploaded file against its hashes and every cited take against the witnessed record, signs a record of the run and anchors it in the next daily root on Robinhood Chain. Runs show at `stuntmanhq.xyz/e/<root>`, projects at `stuntmanhq.xyz/p/<project>` with a project score (70% latest run of each suite, 30% clean runs among the last 20), and all of them at [stuntmanhq.xyz/projects](https://stuntmanhq.xyz/projects). `npx stuntman evidence <root> --verify` checks a published run, including its Merkle proof; `npx stuntman evidence <run folder>` checks a local one.
 
 ## Badge and marketplace check
 
@@ -270,6 +291,9 @@ stuntman balances [token ...]
 stuntman fund ETH <amount> | <token> <amount>
 stuntman status                  Account, simulation mode, go-live checklist
 stuntman witness [off]           Witnessed practice on Stuntman's server
+stuntman score [address] [--verify]   The agent score, recomputed from signed takes
+stuntman test [spec] [--publish]      Test an app or protocol; --init writes a spec
+stuntman evidence <root|folder> [--verify]   Check a published or local run
 stuntman send --to <address> [--value <eth>] [--data 0x...]
 stuntman reset --yes
 stuntman doctor                  What your RPC supports
@@ -303,14 +327,13 @@ Deployments are simulated on the latest block at the address a real deployment w
 
 ## Roadmap
 
-Out now in 0.3: practice wallet and RPC, swaps and stock tokens, contract deployments, Raxol, Xochi and Attesta, witnessed records with scorecards, badges, signed scorecards and the leaderboard, bad-day stress testing, safety limits enforced live with `stuntman/guard`, and the framework integrations above.
+Out now: practice wallet and RPC, swaps and stock tokens, contract deployments, witnessed records with signed scorecards and the leaderboard, a deterministic agent score anyone can recompute, `stuntman test` for apps and protocols with a public evidence archive anchored on chain, gauntlet and graduation, bad-day stress testing, safety limits enforced live with `stuntman/guard`, app adapters (Xochi, Attesta, Robinhood Agentic Trading, Memoria, x402) and the framework integrations above.
 
 Next:
 
 - **Replay**: run a strategy back through past days, on an archive node
 - **More adapters**: agent wallets, settlement networks and routing beyond Uniswap v3
 - **Hosted runs** with a dashboard
-- **Graduation**: a signed statement that an agent passed its takes under its limits
 
 ## Development
 

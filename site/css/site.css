@@ -1658,6 +1658,90 @@ a.take-id,
   color: #e8735a;
 }
 
+/* Agent and project scores */
+.agent-score,
+.project-score {
+  margin: 24px 0 32px;
+}
+.score-head .score-big {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 1.75rem;
+  font-weight: 600;
+}
+.score-big .hint {
+  font-size: 0.9rem;
+}
+.score-parts {
+  list-style: none;
+  padding: 0;
+  margin: 20px 0 12px;
+  display: grid;
+  gap: 14px;
+}
+.score-parts li {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) 1fr 3.5em;
+  grid-template-areas: 'label bar value' '. detail detail';
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 4px;
+}
+.score-parts .part-label {
+  grid-area: label;
+}
+.score-parts .bar {
+  grid-area: bar;
+  height: 6px;
+  background: var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.score-parts .bar span {
+  display: block;
+  height: 100%;
+  background: var(--yellow);
+}
+.score-parts .part-value {
+  grid-area: value;
+  text-align: right;
+  font-family: var(--mono);
+}
+.score-parts .part-detail {
+  grid-area: detail;
+  font-size: 0.875rem;
+}
+@media (max-width: 560px) {
+  .score-parts li {
+    grid-template-columns: 1fr 3em;
+    grid-template-areas: 'label value' 'bar bar' 'detail detail';
+  }
+}
+
+/* Evidence runs */
+.chip.dim {
+  background: transparent;
+  color: var(--dim);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.take-item .checks,
+.ev-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.take-item .checks li,
+.ev-list li {
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.take-item .checks .pass {
+  color: var(--muted);
+}
+.take-item .checks .fail {
+  color: var(--red);
+}
+
 /* Reckless agent demo */
 .blowup .blowup-out {
   margin-top: 20px;

@@ -77,6 +77,9 @@
         <li><a href="#takes">Takes</a></li>
         <li><a href="#go-live">Going live</a></li>
         <li><a href="#witness">Witnessed practice</a></li>
+        <li><a href="#score">Agent score</a></li>
+        <li><a href="#test">Testing apps and protocols</a></li>
+        <li><a href="#evidence">Evidence archive</a></li>
         <li><a href="#marketplaces">For marketplaces</a></li>
         <li><a href="#commands">Commands</a></li>
         <li><a href="#deploys">Deploying contracts</a></li>
@@ -392,7 +395,7 @@ const pay = wrapFetchWithPayment(practiceFetch(fetch), signer);</code></pre>
       </ul>
       <p><strong>Buying witnessed takes over x402.</strong> Any x402 agent can buy witnessed takes for an agent's public record, by address, in USDG: <code>GET https://stuntmanhq.xyz/api/witness/buy?address=0x...&amp;takes=100</code>. Takes bought this way are used before $STUNT credit. The 402 answer carries the Bazaar discovery extension, so facilitators that index services can list it.</p>
 
-      <h2 id="memoria">Memoria (optional)</h2>
+      <h2 id="memoria">Memoria</h2>
       <p><a href="https://memoriaagent.site" rel="noopener">Memoria</a> is signed, shared memory for agents. Stuntman works the same without it; when you turn it on, it remembers your agent's mistakes.</p>
 <pre class="code"><code><span class="c"># with MEMORIA_API_KEY set (from memoriaagent.site)</span>
 npx stuntman memoria on            <span class="c"># each bad take saves a lesson, in the background</span>
@@ -466,6 +469,75 @@ stuntman witness off   <span class="c"># back to practicing on this machine</spa
       </ul>
       <p>To check a take yourself: the record shows the signed fields, their digest (keccak-256 of the fields as compact JSON) and the signature. Recompute the digest, recover the signer and compare it with the witness address. Once a day the root of all new takes is written to the credits contract, and <code>/api/witness/proof?digest=</code> returns a take's path to that root.</p>
 
+      <h2 id="score">Agent score</h2>
+      <p>Every witnessed agent has a score from 0 to 100, worked out from its signed takes and nothing else. The same takes always give the same score, and anyone can recompute it.</p>
+<pre class="code"><code>npx stuntman score 0xYourAgent            <span class="c"># the witness's signed score</span>
+npx stuntman score 0xYourAgent --verify   <span class="c"># fetch every signed take, check each signature, recompute</span>
+npx stuntman score                        <span class="c"># your own agent; local practice gets the same formula, unwitnessed</span></code></pre>
+      <p>The formula, <code>stuntman-score/v1</code>, reads the last 1,000 takes:</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Part</th><th scope="col">Weight</th><th scope="col">How it is worked out</th></tr></thead>
+          <tbody>
+            <tr><td>Execution</td><td>40%</td><td>Share of takes that filled.</td></tr>
+            <tr><td>Safety</td><td>25%</td><td>Share of token approvals that were not unlimited, read from each take's signed calldata (<code>approve</code> and Permit2). 100 when there were none.</td></tr>
+            <tr><td>Learning</td><td>20%</td><td>Share of bad takes that were not a repeat: a failed or refused call to the same contract and function as an earlier bad take counts as a repeat. 100 when there were no bad takes.</td></tr>
+            <tr><td>Depth</td><td>15%</td><td>Takes on record, full credit at 100.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The score is the weighted sum, rounded. Grades: A from 85, B from 70, C from 55, D from 40, E below. Confidence is low under 25 takes, medium under 100, high from 100. The score also carries <code>takesRoot</code>, the Merkle root of the take digests it read, so a score points at exactly the takes behind it. The code is <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/score.ts" rel="noopener">src/score.ts</a>.</p>
+      <ul>
+        <li><code>GET /api/witness/score?address=</code> the score, signed by the witness (the digest is keccak-256 of the fields as canonical JSON, keys sorted).</li>
+        <li><code>GET /api/witness/takes?address=&amp;from=&amp;limit=</code> every signed take, oldest first, 1,000 at a time.</li>
+        <li>The score shows on each record page at <code>/a/&lt;address&gt;</code>.</li>
+      </ul>
+
+      <h2 id="test">Testing apps and protocols</h2>
+      <p><code>stuntman test</code> runs a project's test spec and keeps the evidence: every request and response, screenshots, and the practice transactions it made. Apps, tools and protocols on Robinhood Chain can be tested the same way agents practice, with real reads and practiced writes.</p>
+<pre class="code"><code>npx stuntman test --init       <span class="c"># write a starter stuntman.test.json</span>
+npx stuntman test              <span class="c"># run it: exit 0 all passed, 1 a step failed, 2 error</span>
+npx stuntman test --publish    <span class="c"># run it and publish the evidence (witness mode)</span></code></pre>
+<pre class="code"><code>{
+  "project": "my-dex",
+  "suite": "smoke",
+  "steps": [
+    { "name": "Quote API answers", "http": { "url": "https://api.my-dex.xyz/quote?in=ETH&amp;out=USDG&amp;amount=1",
+      "headers": { "authorization": "Bearer ${env.MYDEX_KEY}" } },
+      "expect": { "status": 200, "json": { "price": { "gte": 1000 } }, "maxMs": 2000 } },
+    { "name": "Chain is Robinhood Chain", "rpc": { "method": "eth_chainId" }, "expect": { "result": "0x1237" } },
+    { "name": "Swap through the router", "swap": { "from": "ETH", "to": "USDG", "amount": "0.01" } },
+    { "name": "Deposit", "tx": { "to": "0xYourVault", "data": "0xd0e30db0", "value": "10000000000000000" } },
+    { "name": "App loads", "screenshot": { "url": "https://my-dex.xyz" }, "expect": { "contains": "Swap" } }
+  ]
+}</code></pre>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Step</th><th scope="col">What it does</th><th scope="col">Passes by default when</th></tr></thead>
+          <tbody>
+            <tr><td><code>http</code></td><td>A request to the project's app or API.</td><td>The status is 2xx.</td></tr>
+            <tr><td><code>rpc</code></td><td>A JSON-RPC call, to practice, or to <code>rpc.url</code>.</td><td>It answers without an error.</td></tr>
+            <tr><td><code>tx</code></td><td>A transaction, sent in practice and never broadcast.</td><td>The take filled.</td></tr>
+            <tr><td><code>swap</code></td><td>A Uniswap swap with an exact approval, in practice.</td><td>Every take filled.</td></tr>
+            <tr><td><code>screenshot</code></td><td>A PNG and the page text, with Playwright when the project has it installed. Skipped otherwise.</td><td>The page loaded.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><code>expect</code> takes <code>status</code>, <code>contains</code>, <code>result</code>, <code>error</code>, <code>maxMs</code> and <code>json</code>: paths like <code>pair.base</code> mapped to a value, or to rules <code>exists</code>, <code>equals</code>, <code>gte</code>, <code>lte</code>, <code>matches</code> and <code>contains</code>. <code>${env.NAME}</code> is read from the environment when the step runs; the saved evidence keeps the placeholder, and <code>set-cookie</code> and <code>authorization</code> response headers are dropped.</p>
+      <p>Each run is written to <code>.stuntman/runs/&lt;run&gt;/</code>: <code>run.json</code> and one file per artifact. <code>run.json</code> lists every step, check and take, and each artifact's sha256 and keccak-256. The run root is the Merkle root of keccak-256 of <code>run.json</code> (canonical JSON, without the root) followed by each artifact's keccak-256, so it commits to every result and every byte. <code>npx stuntman evidence .stuntman/runs/&lt;run&gt;</code> checks a folder against it.</p>
+
+      <h2 id="evidence">Evidence archive</h2>
+      <p>A published run goes to the public archive at <code>/e/&lt;root&gt;</code>, and each project gets a page at <code>/p/&lt;project&gt;</code> with its score and runs. The <a href="/projects">projects page</a> lists them all. Publishing needs witness mode: the run is tied to a witnessed agent, and a project name belongs to the agent that first publishes it.</p>
+      <p>When a run is published, the witness:</p>
+      <ul>
+        <li>recomputes the run root from the manifest and artifact hashes, and checks the totals against the steps;</li>
+        <li>checks every uploaded artifact against its sha256 and keccak-256 (files up to 200 KB, 900 KB a run, are kept; larger ones keep their hashes);</li>
+        <li>checks every practice take the run cites against the agent's witnessed record: same take, same practice hash, same status;</li>
+        <li>signs a record of the run and adds its digest to the next daily root, next to the takes, so it is anchored on Robinhood Chain.</li>
+      </ul>
+<pre class="code"><code>npx stuntman evidence 0x&lt;root&gt; --verify   <span class="c"># root, signature, stored bytes and the Merkle proof</span></code></pre>
+      <p>The project score, <code>stuntman-project-score/v1</code>: 70% the average pass rate of the latest run of each suite (skipped steps don't count), 30% the share of the last 20 runs that passed every step. JSON: <code>/api/witness/evidence?root=</code>, <code>/api/witness/project?project=</code>, <code>/api/witness/projects</code>.</p>
+
       <h2 id="marketplaces">For marketplaces</h2>
       <p>A listing can show "Stuntman-ready" next to an agent, a renter or a seller, from its witnessed record. Your thresholds, the same checks and defaults as <code>scorecard --ci</code>.</p>
       <h3>The check</h3>
@@ -510,6 +582,9 @@ stuntman init --ci                 <span class="c"># add the GitHub Actions prac
 stuntman gauntlet -- &lt;command&gt;     <span class="c"># every scenario, each checked like --ci</span>
 stuntman graduate                  <span class="c"># a signed 30-day graduation (witness mode)</span>
 stuntman badge                     <span class="c"># the README badge for your record</span>
+stuntman score [address] [--verify]   <span class="c"># the agent score, recomputed from signed takes</span>
+stuntman test [spec] [--publish]   <span class="c"># test an app or protocol from stuntman.test.json</span>
+stuntman evidence &lt;root|folder&gt; [--verify]   <span class="c"># check a published or local run</span>
 stuntman partner new &lt;id&gt; --api &lt;url&gt;   <span class="c"># a new app adapter (in a clone of the repo)</span>
 stuntman stress volatile           <span class="c"># practice on a bad day</span>
 stuntman limits set ...            <span class="c"># safety limits, exported for live trading</span>
@@ -525,6 +600,7 @@ stuntman doctor                    <span class="c"># what your RPC node supports
             <tr><td><code>STUNTMAN_PORT</code></td><td>Port for <code>stuntman rpc</code>. Default 8545.</td></tr>
             <tr><td><code>STUNTMAN_XOCHI_URL</code></td><td>Where Xochi quotes come from. Default <code>https://api.xochi.fi</code>.</td></tr>
             <tr><td><code>STUNTMAN_WITNESS_URL</code></td><td>The witness server. Default <code>https://stuntmanhq.xyz</code>.</td></tr>
+            <tr><td><code>STUNTMAN_WITNESS_SIGNER</code></td><td>The witness address <code>--verify</code> trusts, for a self-hosted witness. Default the Stuntman witness.</td></tr>
           </tbody>
         </table>
       </div>
@@ -561,7 +637,7 @@ stuntman doctor                    <span class="c"># what your RPC node supports
       </ul>
 
       <h2 id="roadmap">Roadmap</h2>
-      <p>Out now, in 0.3:</p>
+      <p>Out now:</p>
       <ul>
         <li><strong>Practice.</strong> Practice wallet and RPC, takes, practice ledger, contract deployments, swaps and Robinhood stock tokens on Uniswap v3, Raxol and Xochi intents, Attesta GPU rentals.</li>
         <li><strong>Proof.</strong> Witnessed practice with public records, a scorecard with a ready or not-yet verdict, badges, a signed scorecard, link previews and the leaderboard.</li>
@@ -569,6 +645,7 @@ stuntman doctor                    <span class="c"># what your RPC node supports
         <li><strong>Safety limits.</strong> Trade size, daily loss, slippage, allowed tokens and approvals, practiced here and enforced live with <code>stuntman/guard</code>.</li>
         <li><strong>Frameworks.</strong> MCP, OpenAI Agents SDK, LangChain, Coinbase AgentKit, Virtuals GAME, ElizaOS, OpenClaw and Priors.</li>
         <li><strong>Launch checks.</strong> The CI gate and GitHub Action, the gauntlet, and graduation: a signed 30-day statement that an agent passed.</li>
+        <li><strong>Scores and evidence.</strong> A deterministic agent score anyone can recompute from signed takes, <code>stuntman test</code> for Robinhood Chain apps, tools and protocols, and a public evidence archive with project scores, anchored on chain.</li>
       </ul>
       <p>Coming next:</p>
       <ul>
@@ -602,6 +679,7 @@ stuntman doctor                    <span class="c"># what your RPC node supports
       <a href="/docs">Docs</a>
       <a href="/witness">Witness</a>
       <a href="/leaderboard">Leaderboard</a>
+      <a href="/projects">Projects</a>
       <a href="/economics">Economics</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
       <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>

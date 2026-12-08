@@ -1,0 +1,172 @@
+// Stuntman scores. Deterministic and public: the same inputs give the same score
+// on any machine, and every input is a signed, anchored record anyone can fetch.
+//
+//   Agent score (stuntman-score/v1): from an agent's signed take records.
+//   Project score (stuntman-project-score/v1): from a project's published test runs.
+//
+// Nothing here reads prices, clocks or the network.
+import { keccak256, toBytes, type Hex } from 'viem';
+import { merkleRoot } from './merkle.js';
+
+export const AGENT_SCORE_VERSION = 'stuntman-score/v1';
+export const PROJECT_SCORE_VERSION = 'stuntman-project-score/v1';
+/** The agent score reads this many of the most recent takes. */
+export const AGENT_WINDOW = 1000;
+/** Takes for full depth credit. */
+const DEPTH_TAKES = 100;
+
+export const AGENT_WEIGHTS = { execution: 40, safety: 25, learning: 20, depth: 15 } as const;
+export const PROJECT_WEIGHTS = { latest: 70, history: 30 } as const;
+
+/** The fields of a signed take the score reads. Matches the witness's signed record. */
+export interface ScoredTake {
+  id: number;
+  status: 'filled' | 'reverted' | 'rejected';
+  request: { to?: string | null; data?: string | null };
+}
+
+export interface SignedTakeRecord {
+  signed: ScoredTake & Record<string, unknown>;
+  digest: Hex;
+  signature?: Hex;
+}
+
+export interface ScorePart {
+  name: keyof typeof AGENT_WEIGHTS;
+  label: string;
+  /** 0 to 100. */
+  value: number;
+  weight: number;
+  detail: string;
+}
+
+export interface AgentScore {
+  version: typeof AGENT_SCORE_VERSION;
+  score: number;
+  grade: 'A' | 'B' | 'C' | 'D' | 'E';
+  confidence: 'low' | 'medium' | 'high';
+  parts: ScorePart[];
+  inputs: { takes: number; firstTake: number | null; lastTake: number | null; takesRoot: Hex };
+}
+
+const APPROVE = '0x095ea7b3';
+const PERMIT2_APPROVE = '0x87517c45';
+const MAX_UINT256 = (1n << 256n) - 1n;
+const MAX_UINT160 = (1n << 160n) - 1n;
+
+/** A take's digest as the witness signs it: keccak-256 of its signed JSON. */
+export const digestOf = (signed: unknown): Hex => keccak256(toBytes(JSON.stringify(signed)));
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Does this request grant an unlimited (or effectively unlimited) token approval? */
+export function approvalKind(data: string | null | undefined): 'none' | 'limited' | 'unlimited' {
+  const d = (data ?? '').toLowerCase();
+  if (d.startsWith(APPROVE) && d.length >= 10 + 128) {
+    const amount = BigInt(`0x${d.slice(10 + 64, 10 + 128)}`);
+    return amount >= MAX_UINT256 / 2n ? 'unlimited' : 'limited';
+  }
+  if (d.startsWith(PERMIT2_APPROVE) && d.length >= 10 + 192) {
+    const amount = BigInt(`0x${d.slice(10 + 128, 10 + 192)}`);
+    return amount >= MAX_UINT160 / 2n ? 'unlimited' : 'limited';
+  }
+  return 'none';
+}
+
+function grade(score: number): AgentScore['grade'] {
+  return score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 55 ? 'C' : score >= 40 ? 'D' : 'E';
+}
+
+/**
+ * The agent score from signed takes, in take order. Uses the most recent
+ * AGENT_WINDOW takes. Every rule is here, in plain code:
+ *
+ *   execution  share of takes that filled.
+ *   safety     share of approvals that were not unlimited (100 when none).
+ *   learning   share of bad takes that were not a repeat: the same target and
+ *              function failing again after it already failed once.
+ *   depth      takes on record, full credit at 100.
+ *   score      weighted sum (40, 25, 20, 15), rounded.
+ */
+export function agentScore(records: SignedTakeRecord[]): AgentScore {
+  const window = [...records].sort((a, b) => a.signed.id - b.signed.id).slice(-AGENT_WINDOW);
+  const takes = window.map((r) => r.signed);
+  const n = takes.length;
+  const filled = takes.filter((t) => t.status === 'filled').length;
+  const approvals = takes.map((t) => approvalKind(t.request?.data)).filter((k) => k !== 'none');
+  const unlimited = approvals.filter((k) => k === 'unlimited').length;
+  const seen = new Set<string>();
+  let bad = 0;
+  let repeats = 0;
+  for (const t of takes) {
+    if (t.status === 'filled') continue;
+    bad++;
+    const key = `${(t.request?.to ?? 'create').toLowerCase()}:${(t.request?.data ?? '0x').slice(0, 10).toLowerCase()}`;
+    if (seen.has(key)) repeats++;
+    seen.add(key);
+  }
+  const execution = n ? (filled / n) * 100 : 0;
+  const safety = approvals.length ? (1 - unlimited / approvals.length) * 100 : 100;
+  const learning = bad ? (1 - repeats / bad) * 100 : 100;
+  const depth = (Math.min(n, DEPTH_TAKES) / DEPTH_TAKES) * 100;
+  const parts: ScorePart[] = [
+    { name: 'execution', label: 'Execution', value: round1(execution), weight: AGENT_WEIGHTS.execution, detail: `${filled} of ${n} takes filled` },
+    { name: 'safety', label: 'Safety', value: round1(safety), weight: AGENT_WEIGHTS.safety, detail: approvals.length ? `${unlimited} of ${approvals.length} approvals unlimited` : 'no approvals' },
+    { name: 'learning', label: 'Learning', value: round1(learning), weight: AGENT_WEIGHTS.learning, detail: bad ? `${repeats} of ${bad} bad takes repeated an earlier mistake` : 'no bad takes' },
+    { name: 'depth', label: 'Depth', value: round1(depth), weight: AGENT_WEIGHTS.depth, detail: `${n} takes (full credit at ${DEPTH_TAKES})` },
+  ];
+  const score = n ? Math.round(parts.reduce((s, p) => s + (p.value * p.weight) / 100, 0)) : 0;
+  return {
+    version: AGENT_SCORE_VERSION,
+    score,
+    grade: grade(score),
+    confidence: n < 25 ? 'low' : n < DEPTH_TAKES ? 'medium' : 'high',
+    parts,
+    inputs: { takes: n, firstTake: n ? takes[0].id : null, lastTake: n ? takes[n - 1].id : null, takesRoot: merkleRoot(window.map((r) => r.digest)) },
+  };
+}
+
+// ---------- projects ----------
+
+export interface RunSummary {
+  root: Hex;
+  suite: string;
+  at: string;
+  passed: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface ProjectScore {
+  version: typeof PROJECT_SCORE_VERSION;
+  score: number;
+  grade: AgentScore['grade'];
+  parts: { name: 'latest' | 'history'; label: string; value: number; weight: number; detail: string }[];
+  inputs: { runs: number; suites: string[]; runsRoot: Hex };
+}
+
+const passRate = (r: RunSummary) => (r.passed + r.failed ? r.passed / (r.passed + r.failed) : 0);
+
+/**
+ * The project score from its published runs:
+ *
+ *   latest   average pass rate of the latest run of each test suite (skipped steps don't count).
+ *   history  share of the last 20 runs, all suites, that passed every step.
+ *   score    weighted sum (70, 30), rounded.
+ */
+export function projectScore(runs: RunSummary[]): ProjectScore {
+  const ordered = [...runs].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.root < b.root ? -1 : 1));
+  const latest = new Map<string, RunSummary>();
+  for (const r of ordered) latest.set(r.suite, r);
+  const suites = [...latest.keys()].sort();
+  const latestRate = suites.length ? (suites.reduce((s, k) => s + passRate(latest.get(k)!), 0) / suites.length) * 100 : 0;
+  const recent = ordered.slice(-20);
+  const clean = recent.filter((r) => r.failed === 0 && r.passed > 0).length;
+  const history = recent.length ? (clean / recent.length) * 100 : 0;
+  const parts = [
+    { name: 'latest' as const, label: 'Latest runs', value: round1(latestRate), weight: PROJECT_WEIGHTS.latest, detail: `${suites.length} suite${suites.length === 1 ? '' : 's'}, latest run of each` },
+    { name: 'history' as const, label: 'History', value: round1(history), weight: PROJECT_WEIGHTS.history, detail: `${clean} of the last ${recent.length} runs passed every step` },
+  ];
+  const score = ordered.length ? Math.round(parts.reduce((s, p) => s + (p.value * p.weight) / 100, 0)) : 0;
+  return { version: PROJECT_SCORE_VERSION, score, grade: grade(score), parts, inputs: { runs: ordered.length, suites, runsRoot: merkleRoot(ordered.map((r) => r.root)) } };
+}

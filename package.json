@@ -79,6 +79,8 @@
     "./guard": "./dist/guard.js",
     "./verify": "./dist/verify.js",
     "./x402": "./dist/x402-client.js",
+    "./score": "./dist/score-verify.js",
+    "./evidence": "./dist/evidence-verify.js",
     "./package.json": "./package.json"
   },
   "peerDependencies": {

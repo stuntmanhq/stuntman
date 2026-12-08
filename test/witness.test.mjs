@@ -17,6 +17,7 @@ import { startAnvil, deployFixtures, setupMarket, chain, freePort } from './help
 const CLI = new URL('../dist/cli.js', import.meta.url).pathname;
 
 const W = await import('../dist/witness.js');
+const E = await import('../dist/evidence-store.js');
 const { memoryKV } = await import('../dist/kv.js');
 const { LAUNCH } = await import('../dist/launch.js');
 const { CREDITS_ABI, CREDITS_BYTECODE } = await import('../dist/credits.generated.js');
@@ -189,7 +190,7 @@ describe('witness mode in the CLI and MCP tools', () => {
 
   const run = (args) =>
     new Promise((resolve) => {
-      const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, STUNTMAN_HOME: home, STUNTMAN_RPC_URL: '', STUNTMAN_WITNESS_URL: base } });
+      const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, STUNTMAN_HOME: home, STUNTMAN_RPC_URL: '', STUNTMAN_WITNESS_URL: base, STUNTMAN_WITNESS_SIGNER: W.witnessAddress(env) } });
       let stdout = '';
       let stderr = '';
       child.stdout.on('data', (d) => (stdout += d));
@@ -215,6 +216,21 @@ describe('witness mode in the CLI and MCP tools', () => {
             const { address, ...query } = Object.fromEntries(new URL(req.url, 'http://x').searchParams);
             out = await W.witnessReady(env, address, query);
             if (!out) return res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'No witnessed agent has this address.' }));
+          } else if (req.url.startsWith('/api/witness/score?')) {
+            out = await W.witnessScore(env, new URL(req.url, 'http://x').searchParams.get('address'));
+          } else if (req.url.startsWith('/api/witness/takes?')) {
+            const q = new URL(req.url, 'http://x').searchParams;
+            out = await W.exportTakes(env, q.get('address'), Number(q.get('from') ?? 0), Number(q.get('limit') ?? 1000));
+          } else if (/^\/w\/[0-9a-f]{48}\/evidence$/.test(req.url)) {
+            out = await E.publishEvidence(env, req.url.split('/')[2], body);
+          } else if (req.url.startsWith('/api/witness/evidence?')) {
+            out = await E.getEvidence(env, new URL(req.url, 'http://x').searchParams.get('root'));
+            if (!out) return res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'No published run has this root.' }));
+          } else if (/^\/e\/0x[0-9a-f]{64}\/a\/\d+$/.test(req.url)) {
+            const [, , root, , i] = req.url.split('/');
+            const a = await E.getArtifact(env, root, Number(i));
+            if (!a) return res.writeHead(404).end();
+            return res.writeHead(200, { 'content-type': a.type }).end(Buffer.from(a.bytes));
           } else if (req.url === '/api/witness/graduate') out = await W.witnessGraduate(env, body);
           else if (req.url.startsWith('/api/witness/graduation?')) {
             out = await W.witnessGraduation(env, new URL(req.url, 'http://x').searchParams.get('address'));
@@ -421,6 +437,99 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.ok(out.result, JSON.stringify(out));
     assert.equal(await env.kv.cmd('GET', `w:prepaid:${account}`), '1');
     await env.kv.cmd('DEL', `w:prepaid:${account}`);
+  });
+
+  it('publishes a signed agent score anyone can recompute from the signed takes', async () => {
+    const { verifyScore } = await import('../dist/score-verify.js');
+    const account = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).account;
+    const signer = W.witnessAddress(env);
+    const check = await verifyScore(base, account, { signer });
+    assert.equal(check.ok, true, check.problems.join('; '));
+    assert.equal(check.published.version, 'stuntman-score/v1');
+    assert.ok(check.checkedTakes > 0);
+    assert.equal(check.recomputed.score, check.published.score);
+    // A changed take no longer verifies.
+    const tampering = async (url, init) => {
+      const res = await fetch(url, init);
+      if (!String(url).includes('/api/witness/takes')) return res;
+      const body = await res.json();
+      body.takes[0].signed.status = body.takes[0].signed.status === 'filled' ? 'reverted' : 'filled';
+      return new Response(JSON.stringify(body), { status: 200 });
+    };
+    const bad = await verifyScore(base, account, { signer, fetcher: tampering });
+    assert.equal(bad.ok, false);
+    assert.match(bad.problems.join(' '), /digest does not match/);
+    const cli = await run(['score', '--verify']);
+    assert.equal(cli.code, 0, cli.stderr);
+    assert.match(cli.stdout, /Verified: \d+ signed takes checked/);
+    assert.equal(await W.witnessScore(env, '0x000000000000000000000000000000000000bEEF'), null);
+  });
+
+  it('tests a project, publishes the evidence, and anchors it in the daily root', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stuntman-test-spec-'));
+    const spec = join(dir, 'stuntman.test.json');
+    writeFileSync(
+      spec,
+      JSON.stringify({
+        project: 'witness-api',
+        suite: 'smoke',
+        steps: [
+          { name: 'Chain id', rpc: { method: 'eth_chainId' }, expect: { result: `0x${chain.id.toString(16)}` } },
+          { name: 'Config answers', http: { url: `${base}/api/witness/config` }, expect: { status: 200, json: { chainId: chain.id } } },
+          { name: 'Send 1 wei', tx: { to: '0x000000000000000000000000000000000000dEaD', value: '1' } },
+          { name: 'Wrong expectation', rpc: { method: 'eth_chainId' }, expect: { result: '0x1' } },
+          { name: 'Picture', screenshot: { url: `${base}/` } },
+        ],
+      }),
+    );
+    const t = await run(['test', spec, '--publish', '--json']);
+    assert.equal(t.code, 1, t.stderr);
+    const m = JSON.parse(t.stdout);
+    assert.deepEqual(m.totals, { passed: 3, failed: 1, skipped: 1 });
+    assert.equal(m.steps[2].takes.length, 1);
+    assert.equal(m.steps[2].takes[0].status, 'filled');
+    assert.equal(m.witnessed, true);
+    assert.match(m.published.url, new RegExp(`/e/${m.root}$`));
+
+    // The archive signed it; anyone can check the root, signature and stored bytes.
+    const { verifyEvidence } = await import('../dist/evidence-verify.js');
+    const signer = W.witnessAddress(env);
+    let check = await verifyEvidence(base, m.root, { signer });
+    assert.equal(check.ok, true, check.problems.join('; '));
+    assert.equal(check.anchored, false);
+    assert.equal(check.artifactsChecked, m.artifacts.length);
+    const cli = await run(['evidence', m.root, '--verify']);
+    assert.equal(cli.code, 0, cli.stderr);
+    assert.match(cli.stdout, /Verified: the root matches/);
+
+    // Publishing again is idempotent; another project's owner can't take the name.
+    const again = await run(['test', spec, '--publish', '--json']);
+    assert.notEqual(JSON.parse(again.stdout).root, m.root, 'a new run has a new root');
+    const project = await E.getProject(env, 'witness-api');
+    assert.equal(project.runs.length, 2);
+    assert.equal(project.score.parts[0].value, 75);
+
+    // The daily settlement anchors the evidence record next to the takes.
+    const settled = await W.settle(env);
+    assert.equal(settled.evidence, 2);
+    check = await verifyEvidence(base, m.root, { signer });
+    assert.equal(check.ok, true, check.problems.join('; '));
+    assert.equal(check.anchored, true);
+    assert.equal((await W.witnessStats(env)).pendingTakes, 0);
+
+    // A changed local artifact no longer matches run.json.
+    const runDir = m.dir;
+    assert.equal((await run(['evidence', runDir])).code, 0);
+    writeFileSync(join(runDir, m.artifacts[0].name), '{}');
+    const tampered = await run(['evidence', runDir]);
+    assert.equal(tampered.code, 1);
+    assert.match(tampered.stdout, /was changed after the run/);
+
+    // A forged manifest is refused.
+    const forged = { ...m, totals: { passed: 5, failed: 0, skipped: 0 } };
+    const key = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).witness.split('/').pop();
+    await assert.rejects(E.publishEvidence(env, key, { manifest: forged }), /totals do not match/);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it('lists witnessed takes in the CLI and refuses a local RPC', async () => {

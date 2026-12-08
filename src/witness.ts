@@ -37,6 +37,8 @@ import { RpcClient } from './rpc.js';
 import { CI_DEFAULTS, CiError, ciFlags, runCi } from './ci.js';
 import { readyDigest, statementDigest, type GraduationFields, type GraduationResponse, type GraduationStatement, type ReadyFields, type ReadyResponse } from './verify.js';
 import { SCENARIOS } from './gauntlet.js';
+import { merkleProof, merkleRoot } from './merkle.js';
+import { AGENT_WINDOW, agentScore, type SignedTakeRecord } from './score.js';
 import { prepaidTakes, saleConfig } from './x402-sale.js';
 import { RemoteError } from './remote.js';
 import './partners/index.js';
@@ -183,39 +185,7 @@ async function witnessTake(env: WitnessEnv, take: Take, charge: bigint): Promise
 
 // ---------- merkle root of a settlement ----------
 
-const pair = (a: Hex, b: Hex): Hex => (BigInt(a) < BigInt(b) ? keccak256(concat([a, b])) : keccak256(concat([b, a])));
-
-export function merkleRoot(leaves: Hex[]): Hex {
-  if (!leaves.length) return `0x${'00'.repeat(32)}`;
-  let level = [...leaves];
-  while (level.length > 1) {
-    const next: Hex[] = [];
-    for (let i = 0; i < level.length; i += 2) next.push(i + 1 < level.length ? pair(level[i], level[i + 1]) : level[i]);
-    level = next;
-  }
-  return level[0];
-}
-
-export function merkleProof(leaves: Hex[], index: number): Hex[] {
-  const proof: Hex[] = [];
-  let level = [...leaves];
-  let i = index;
-  while (level.length > 1) {
-    const sibling = i % 2 === 0 ? i + 1 : i - 1;
-    if (sibling < level.length) proof.push(level[sibling]);
-    const next: Hex[] = [];
-    for (let j = 0; j < level.length; j += 2) next.push(j + 1 < level.length ? pair(level[j], level[j + 1]) : level[j]);
-    level = next;
-    i = Math.floor(i / 2);
-  }
-  return proof;
-}
-
-export function verifyProof(leaf: Hex, proof: Hex[], root: Hex): boolean {
-  let h = leaf;
-  for (const p of proof) h = pair(h, p);
-  return lower(h) === lower(root);
-}
+export { merkleProof, merkleRoot, verifyProof } from './merkle.js';
 
 // ---------- pricing and credit ----------
 
@@ -611,6 +581,8 @@ export interface Settlement {
   at: string;
   root: Hex;
   takes: number;
+  /** Published test-run records anchored in the same root. */
+  evidence?: number;
   accounts: number;
   charged: string;
   txs: Hex[];
@@ -641,7 +613,7 @@ export async function witnessStats(env: WitnessEnv) {
     agents: Number(agents ?? 0),
     takes: { simulated: n('simulated'), filled: n('filled'), reverted: n('reverted'), rejected: n('rejected') },
     charged: (BigInt(stats.charged ?? '0') * microScale((await tokenMeta(env).catch(() => null))?.decimals ?? 18)).toString(),
-    pendingTakes: Number(await env.kv.cmd('LLEN', 'w:leaves')),
+    pendingTakes: Math.max(0, Number(await env.kv.cmd('LLEN', 'w:leaves')) - Number((await env.kv.cmd<string | null>('GET', 'w:evpending')) ?? '0')),
     settlements: Number(count ?? 0),
     lastSettlement: lastRaw?.[0] ? (JSON.parse(lastRaw[0]) as Settlement) : null,
     chain,
@@ -698,8 +670,11 @@ export async function settle(env: WitnessEnv): Promise<Settlement | { skipped: s
   const { kv, launch } = env;
   const unlock = await lock(kv, 'w:lock:settle', 5 * 60_000);
   try {
+    // Read the evidence count first: anything it counts is already in w:leaves.
+    const pendingEvidence = Number((await kv.cmd<string | null>('GET', 'w:evpending')) ?? '0');
     const n = Number(await kv.cmd('LLEN', 'w:leaves'));
     if (n === 0) return { skipped: 'No takes to settle.' };
+    const evidence = Math.max(0, Math.min(n, pendingEvidence));
     const leaves = (await kv.cmd<string[]>('LRANGE', 'w:leaves', 0, n - 1)) as Hex[];
     const root = merkleRoot(leaves);
     const due = Object.entries(hashToObject(await kv.cmd('HGETALL', 'w:due')))
@@ -724,7 +699,7 @@ export async function settle(env: WitnessEnv): Promise<Settlement | { skipped: s
           address: launch.credits,
           abi: CREDITS_ABI,
           functionName: 'settle',
-          args: [root, i === 0 ? BigInt(n) : 0n, chunks[i].map(([a]) => a as Hex), chunks[i].map(([, v]) => v * scale)],
+          args: [root, i === 0 ? BigInt(n - evidence) : 0n, chunks[i].map(([a]) => a as Hex), chunks[i].map(([, v]) => v * scale)],
         });
         for (let tries = 0; ; tries++) {
           const receipt = await rpc.request<{ status: Hex } | null>('eth_getTransactionReceipt', [hash]);
@@ -743,7 +718,8 @@ export async function settle(env: WitnessEnv): Promise<Settlement | { skipped: s
       id,
       at: new Date().toISOString(),
       root,
-      takes: n,
+      takes: n - evidence,
+      ...(evidence ? { evidence } : {}),
       accounts: due.length,
       charged: (due.reduce((s, [, v]) => s + v, 0n) * scale).toString(),
       txs,
@@ -753,6 +729,7 @@ export async function settle(env: WitnessEnv): Promise<Settlement | { skipped: s
     for (let i = 0; i < leaves.length; i += 500) cmds.push(['RPUSH', `w:settlement:${id}:leaves`, ...leaves.slice(i, i + 500)]);
     cmds.push(['RPUSH', 'w:settlements', JSON.stringify(settlement)]);
     cmds.push(['LTRIM', 'w:leaves', n, -1]);
+    if (evidence) cmds.push(['INCRBY', 'w:evpending', -evidence]);
     for (const [a, v] of due) cmds.push(['HINCRBY', 'w:due', a, (-v).toString()]);
     await kv.pipeline(cmds);
     return settlement;
@@ -1022,6 +999,36 @@ export async function witnessGraduation(env: WitnessEnv, address: string): Promi
   if (after.some((t) => t.limitBreach)) return { valid: false, reason: 'limit breach after graduation', statement };
   if (after.some((t) => t.status !== 'filled')) return { valid: false, reason: 'bad take after graduation', statement };
   return { valid: true, statement };
+}
+
+/** Every signed take of an agent, oldest first, for anyone to check and recompute scores from. */
+export async function exportTakes(env: WitnessEnv, address: string, from = 0, limit = 1000) {
+  if (!isAddress(address)) throw new WitnessError(400, 'address must be an address');
+  const a = lower(address);
+  const total = Number(await env.kv.cmd('LLEN', `w:takes:${a}`));
+  const start = Math.max(0, Math.floor(from));
+  const n = Math.max(1, Math.min(1000, Math.floor(limit)));
+  const rows = start < total ? ((await env.kv.cmd<string[]>('LRANGE', `w:takes:${a}`, start, start + n - 1)) ?? []) : [];
+  const takes = rows.map((r) => {
+    const w = (JSON.parse(r) as { witnessed: WitnessedTake }).witnessed;
+    return { signed: w.signed, digest: w.digest, signature: w.signature };
+  });
+  return { address: getAddress(address), witness: witnessAddress(env), total, from: start, next: start + takes.length < total ? start + takes.length : null, takes };
+}
+
+/** The agent's score (stuntman-score/v1) from its signed takes, signed by the witness. */
+export async function witnessScore(env: WitnessEnv, address: string) {
+  if (!isAddress(address)) throw new WitnessError(400, 'address must be an address');
+  const a = lower(address);
+  if (!(await env.kv.cmd<string | null>('HGET', `w:agent:${a}`, 'account'))) return null;
+  const rows = (await env.kv.cmd<string[]>('LRANGE', `w:takes:${a}`, -AGENT_WINDOW, -1)) ?? [];
+  const records = rows.map((r) => {
+    const w = (JSON.parse(r) as { witnessed: WitnessedTake }).witnessed;
+    return { signed: w.signed as unknown as SignedTakeRecord['signed'], digest: w.digest };
+  });
+  const fields = { kind: 'stuntman-agent-score', address: getAddress(address), chainId: env.chainId, at: new Date().toISOString(), ...agentScore(records) };
+  const signer = privateKeyToAccount(env.witnessKey);
+  return { ...fields, signature: await signer.signMessage({ message: { raw: statementDigest(fields) } }), signer: signer.address, takes: `${env.baseUrl}/api/witness/takes?address=${getAddress(address)}` };
 }
 
 // ---------- track record ----------

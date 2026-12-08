@@ -7,6 +7,7 @@ import { formatUnits, getAddress } from 'viem';
 import type { AgentRecord, WitnessedTake } from './witness.js';
 import type { Take } from './store.js';
 import { fmtUsd, type Scorecard } from './scorecard.js';
+import type { AgentScore } from './score.js';
 import { describeLimits } from './limits.js';
 
 export const EXPLORER = 'https://robinhoodchain.blockscout.com';
@@ -115,6 +116,25 @@ export interface RecordPageInput {
   scorecard?: Scorecard | null;
   /** The agent's current graduation, from stuntman graduate. */
   graduation?: { valid: boolean; expiresAt: string; reason?: string } | null;
+  /** The deterministic agent score (stuntman-score/v1). */
+  agentScore?: AgentScore | null;
+}
+
+/** The score parts as bars, shared with project pages. */
+export function scoreParts(parts: { label: string; value: number; weight: number; detail: string }[]): string {
+  return `<ul class="score-parts">${parts
+    .map(
+      (p) => `<li><span class="part-label">${esc(p.label)} <span class="hint">x${p.weight}%</span></span><span class="bar" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, p.value))}%"></span></span><span class="part-value">${esc(p.value)}</span><span class="part-detail hint">${esc(p.detail)}</span></li>`,
+    )
+    .join('')}</ul>`;
+}
+
+function agentScoreBlock(account: string, s: AgentScore): string {
+  return `<section class="panel agent-score" aria-labelledby="agent-score-title">
+      <div class="score-head"><h2 id="agent-score-title">Agent score</h2><span class="score-big">${esc(s.score)}<span class="hint">/100</span></span><span class="chip">Grade ${esc(s.grade)}</span></div>
+      ${scoreParts(s.parts)}
+      <p class="hint">${esc(s.confidence[0].toUpperCase() + s.confidence.slice(1))} confidence, from the last ${n(s.inputs.takes)} signed takes. Same takes, same score: <a href="/docs#score">the formula</a>, the <a href="/api/witness/score?address=${esc(account)}">signed score</a> and the <a href="/api/witness/takes?address=${esc(account)}">takes</a> are public. Check it with <code>npx stuntman score ${esc(account)} --verify</code>.</p>
+    </section>`;
 }
 
 function sparkline(curve: number[]): string {
@@ -220,6 +240,7 @@ export function renderRecordPage(input: RecordPageInput): { status: number; html
       <dt>Safety limits</dt><dd>${rec.limits ? esc(describeLimits(rec.limits)).replace(/\n/g, '<br>') : 'None set'}</dd>
       <dt>Witness</dt><dd><a href="${EXPLORER}/address/${esc(rec.witness)}" rel="noopener">${esc(short(rec.witness))}</a>${old}</dd>
     </dl>
+    ${input.agentScore && input.agentScore.inputs.takes ? agentScoreBlock(account, input.agentScore) : ''}
     ${sc ? scorecardBlock(sc) : ''}
     ${sc ? `<section class="share" aria-labelledby="share-title">
       <h2 id="share-title">Show this record</h2>

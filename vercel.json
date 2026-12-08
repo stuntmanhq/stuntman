@@ -91,6 +91,14 @@
   ],
   "rewrites": [
     {
+      "source": "/api/witness/score",
+      "destination": "/api/witness/agent?kind=score"
+    },
+    {
+      "source": "/api/witness/takes",
+      "destination": "/api/witness/agent?kind=takes"
+    },
+    {
       "source": "/api/witness/buy",
       "destination": "/api/witness/config?kind=buy"
     },
@@ -101,6 +109,22 @@
     {
       "source": "/a/:address/graduation",
       "destination": "/api/witness/graduate?address=:address"
+    },
+    {
+      "source": "/api/witness/evidence",
+      "destination": "/api/witness/proof?kind=evidence"
+    },
+    {
+      "source": "/api/witness/project",
+      "destination": "/api/witness/proof?kind=project"
+    },
+    {
+      "source": "/api/witness/projects",
+      "destination": "/api/witness/proof?kind=projects"
+    },
+    {
+      "source": "/w/:key/evidence",
+      "destination": "/api/witness/proof?kind=evidence&key=:key"
     },
     {
       "source": "/w/:key/:partner/:path*",
@@ -117,6 +141,22 @@
     {
       "source": "/a/:address",
       "destination": "/api/record?address=:address"
+    },
+    {
+      "source": "/e/:root/a/:index",
+      "destination": "/api/record?kind=artifact&root=:root&index=:index"
+    },
+    {
+      "source": "/e/:root",
+      "destination": "/api/record?kind=evidence&root=:root"
+    },
+    {
+      "source": "/p/:project",
+      "destination": "/api/record?kind=project&project=:project"
+    },
+    {
+      "source": "/projects",
+      "destination": "/api/record?kind=projects"
     },
     {
       "source": "/partners",
