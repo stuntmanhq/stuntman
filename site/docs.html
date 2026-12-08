@@ -395,7 +395,7 @@ const pay = wrapFetchWithPayment(practiceFetch(fetch), signer);</code></pre>
       </ul>
       <p><strong>Buying witnessed takes over x402.</strong> Any x402 agent can buy witnessed takes for an agent's public record, by address, in USDG: <code>GET https://stuntmanhq.xyz/api/witness/buy?address=0x...&amp;takes=100</code>. Takes bought this way are used before $STUNT credit. The 402 answer carries the Bazaar discovery extension, so facilitators that index services can list it.</p>
 
-      <h2 id="memoria">Memoria</h2>
+      <h2 id="memoria">Memoria (optional)</h2>
       <p><a href="https://memoriaagent.site" rel="noopener">Memoria</a> is signed, shared memory for agents. Stuntman works the same without it; when you turn it on, it remembers your agent's mistakes.</p>
 <pre class="code"><code><span class="c"># with MEMORIA_API_KEY set (from memoriaagent.site)</span>
 npx stuntman memoria on            <span class="c"># each bad take saves a lesson, in the background</span>

@@ -138,9 +138,9 @@ Robinhood lets agents trade through its Trading MCP server (`https://agent.robin
 
 Paid APIs on Robinhood Chain take USDG over x402. Send your agent's x402 requests through `http://127.0.0.1:8545/x402/<service url>` (or `practiceFetch` from `stuntman/x402`): the service's real price, your agent's real signature, settled with practice USDG through USDG's own `transferWithAuthorization`. Wrong amounts, payees, windows and reused payments are refused with the reason. Try `http://127.0.0.1:8545/x402/demo`. Any x402 agent can also buy witnessed takes in USDG at `https://stuntmanhq.xyz/api/witness/buy?address=0x...&takes=100`.
 
-## Memoria
+## Memoria (optional)
 
-[Memoria](https://memoriaagent.site) is signed memory for agents. With `MEMORIA_API_KEY` set, `npx stuntman memoria on` saves a lesson from each bad take to your Memoria account in the background (the same mistake once a day), and `npx stuntman memoria recall "<question>"` finds them before the next trade. `memoria sync` covers witnessed takes. The practice RPC also serves `/memoria/mcp` to rehearse paying for Memoria credits with $MEMORIA, with no tokens spent.
+[Memoria](https://memoriaagent.site) is signed memory for agents. With `MEMORIA_API_KEY` set, `npx stuntman memoria on` saves a lesson from each bad take to your Memoria account in the background (the same mistake once a day), and `npx stuntman memoria recall "<question>"` finds them before the next trade. `memoria sync` covers witnessed takes. The practice RPC also serves `/memoria/mcp` to rehearse paying for Memoria credits with $MEMORIA, with no tokens spent. Stuntman works the same without any of it.
 
 ## More apps
 
