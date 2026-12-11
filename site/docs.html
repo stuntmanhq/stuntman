@@ -80,6 +80,7 @@
         <li><a href="#score">Agent score</a></li>
         <li><a href="#test">Testing apps and protocols</a></li>
         <li><a href="#evidence">Evidence archive</a></li>
+        <li><a href="#explorer">Explorer</a></li>
         <li><a href="#marketplaces">For marketplaces</a></li>
         <li><a href="#commands">Commands</a></li>
         <li><a href="#deploys">Deploying contracts</a></li>
@@ -527,7 +528,7 @@ npx stuntman test --publish    <span class="c"># run it and publish the evidence
       <p>Each run is written to <code>.stuntman/runs/&lt;run&gt;/</code>: <code>run.json</code> and one file per artifact. <code>run.json</code> lists every step, check and take, and each artifact's sha256 and keccak-256. The run root is the Merkle root of keccak-256 of <code>run.json</code> (canonical JSON, without the root) followed by each artifact's keccak-256, so it commits to every result and every byte. <code>npx stuntman evidence .stuntman/runs/&lt;run&gt;</code> checks a folder against it.</p>
 
       <h2 id="evidence">Evidence archive</h2>
-      <p>A published run goes to the public archive at <code>/e/&lt;root&gt;</code>, and each project gets a page at <code>/p/&lt;project&gt;</code> with its score and runs. The <a href="/projects">projects page</a> lists them all. Publishing needs witness mode: the run is tied to a witnessed agent, and a project name belongs to the agent that first publishes it.</p>
+      <p>A published run goes to the public archive at <code>/e/&lt;root&gt;</code>, and each project gets a page at <code>/p/&lt;project&gt;</code>. The <a href="/explorer">explorer</a> lists them all. Publishing needs witness mode: the run is tied to a witnessed agent, and a project name belongs to the agent that first publishes it.</p>
       <p>When a run is published, the witness:</p>
       <ul>
         <li>recomputes the run root from the manifest and artifact hashes, and checks the totals against the steps;</li>
@@ -536,7 +537,28 @@ npx stuntman test --publish    <span class="c"># run it and publish the evidence
         <li>signs a record of the run and adds its digest to the next daily root, next to the takes, so it is anchored on Robinhood Chain.</li>
       </ul>
 <pre class="code"><code>npx stuntman evidence 0x&lt;root&gt; --verify   <span class="c"># root, signature, stored bytes and the Merkle proof</span></code></pre>
-      <p>The project score, <code>stuntman-project-score/v1</code>: 70% the average pass rate of the latest run of each suite (skipped steps don't count), 30% the share of the last 20 runs that passed every step. JSON: <code>/api/witness/evidence?root=</code>, <code>/api/witness/project?project=</code>, <code>/api/witness/projects</code>.</p>
+      <p>Runs a project publishes itself are kept as evidence, but they never count toward a score or a tier. Only Stuntman's own scheduled runs do (see the explorer, below). JSON: <code>/api/witness/evidence?root=</code>.</p>
+
+      <h2 id="explorer">Explorer</h2>
+      <p>The <a href="/explorer">explorer</a> lists Robinhood Chain apps, tools and protocols that Stuntman tests itself, every day, with a safety assessment and reviews. Every result is signed and anchored on chain, and a status is never kept for free: when a rule stops holding, the project drops a tier.</p>
+<pre class="code"><code>npx stuntman project register      <span class="c"># register stuntman.test.json: Stuntman runs it now, then daily</span>
+npx stuntman project my-dex        <span class="c"># where it stands, rule by rule</span></code></pre>
+      <p>Registering needs witness mode. Stuntman's server then runs the spec itself every day, as your witnessed agent: <code>http</code> and <code>rpc</code> steps against the live endpoints, <code>tx</code> and <code>swap</code> steps in practice. Screenshots run only on your own machine. Scheduled runs have no access to your secrets, so <code>${env.NAME}</code> steps can't be scheduled. Add <code>name</code>, <code>url</code>, <code>description</code> and up to 10 <code>contracts</code> to the spec for the explorer page and the safety assessment.</p>
+      <p>Each scheduled run costs the price of one take in $STUNT credit, plus any takes its steps make. With no credit left, runs stop, and the tier lapses with them.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Tier</th><th scope="col">Rules (stuntman-tiers/v1)</th></tr></thead>
+          <tbody>
+            <tr><td>Listed</td><td>Registered, or published a run.</td></tr>
+            <tr><td>Tested</td><td>Stuntman ran its tests in the last 3 days, and the latest run passed every step.</td></tr>
+            <tr><td>Proven</td><td>Tested, and Stuntman has tested it for at least 30 days, with at least 90% of its runs in the last 30 days passing every step; a safety assessment from the last 7 days with no risk findings; and at least one review, the latest of which passes.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Safety assessment</strong> (<code>stuntman-assess/v1</code>), from chain reads anyone can repeat, for each listed contract: is there code; is the source verified on the explorer; is it an upgradeable proxy (EIP-1967 slots or upgrade functions); who controls it (<code>owner()</code> or the proxy admin) and whether that is a single wallet or a contract; and whether the bytecode carries mint, pause or blocklist functions. Findings are OK, Note, Warning or Risk. Risk means no code, code a single wallet can replace, or a mint function a single wallet controls. The assessment is signed and anchored like a run, and repeated daily.</p>
+      <p><strong>Reviews</strong> come only from approved reviewers, signed with their own keys, and must point at specific run roots or assessment digests for the project. A project can't review itself. The witness countersigns each review and anchors it.</p>
+<pre class="code"><code>npx stuntman review my-dex --verdict pass --text "What I checked and found" --refs 0x&lt;run root&gt;,0x&lt;assessment digest&gt;</code></pre>
+      <p>The score on a project page (<code>stuntman-project-score/v1</code>) comes from Stuntman's runs only: 70% the average pass rate of the latest run of each suite (skipped steps don't count), 30% the share of the last 20 runs that passed every step. The rules are in <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/tiers.ts" rel="noopener">src/tiers.ts</a>, <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/assess.ts" rel="noopener">src/assess.ts</a> and <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/score.ts" rel="noopener">src/score.ts</a>. JSON: <code>/api/witness/project?project=</code>, <code>/api/witness/projects</code>.</p>
 
       <h2 id="marketplaces">For marketplaces</h2>
       <p>A listing can show "Stuntman-ready" next to an agent, a renter or a seller, from its witnessed record. Your thresholds, the same checks and defaults as <code>scorecard --ci</code>.</p>
@@ -585,6 +607,8 @@ stuntman badge                     <span class="c"># the README badge for your r
 stuntman score [address] [--verify]   <span class="c"># the agent score, recomputed from signed takes</span>
 stuntman test [spec] [--publish]   <span class="c"># test an app or protocol from stuntman.test.json</span>
 stuntman evidence &lt;root|folder&gt; [--verify]   <span class="c"># check a published or local run</span>
+stuntman project register [spec]   <span class="c"># put a project in the explorer, tested daily by Stuntman</span>
+stuntman review &lt;project&gt; ...     <span class="c"># approved reviewers: a signed review of specific evidence</span>
 stuntman partner new &lt;id&gt; --api &lt;url&gt;   <span class="c"># a new app adapter (in a clone of the repo)</span>
 stuntman stress volatile           <span class="c"># practice on a bad day</span>
 stuntman limits set ...            <span class="c"># safety limits, exported for live trading</span>
@@ -600,6 +624,7 @@ stuntman doctor                    <span class="c"># what your RPC node supports
             <tr><td><code>STUNTMAN_PORT</code></td><td>Port for <code>stuntman rpc</code>. Default 8545.</td></tr>
             <tr><td><code>STUNTMAN_XOCHI_URL</code></td><td>Where Xochi quotes come from. Default <code>https://api.xochi.fi</code>.</td></tr>
             <tr><td><code>STUNTMAN_WITNESS_URL</code></td><td>The witness server. Default <code>https://stuntmanhq.xyz</code>.</td></tr>
+            <tr><td><code>STUNTMAN_REVIEWER_KEY</code></td><td>The key <code>stuntman review</code> signs with. Default the practice key.</td></tr>
             <tr><td><code>STUNTMAN_WITNESS_SIGNER</code></td><td>The witness address <code>--verify</code> trusts, for a self-hosted witness. Default the Stuntman witness.</td></tr>
           </tbody>
         </table>
@@ -645,7 +670,7 @@ stuntman doctor                    <span class="c"># what your RPC node supports
         <li><strong>Safety limits.</strong> Trade size, daily loss, slippage, allowed tokens and approvals, practiced here and enforced live with <code>stuntman/guard</code>.</li>
         <li><strong>Frameworks.</strong> MCP, OpenAI Agents SDK, LangChain, Coinbase AgentKit, Virtuals GAME, ElizaOS, OpenClaw and Priors.</li>
         <li><strong>Launch checks.</strong> The CI gate and GitHub Action, the gauntlet, and graduation: a signed 30-day statement that an agent passed.</li>
-        <li><strong>Scores and evidence.</strong> A deterministic agent score anyone can recompute from signed takes, <code>stuntman test</code> for Robinhood Chain apps, tools and protocols, and a public evidence archive with project scores, anchored on chain.</li>
+        <li><strong>Scores and evidence.</strong> A deterministic agent score anyone can recompute from signed takes, <code>stuntman test</code> for Robinhood Chain apps, tools and protocols, a public evidence archive anchored on chain, and the explorer: projects Stuntman tests daily, assesses and has reviewed, with tiers that lapse when the tests stop passing.</li>
       </ul>
       <p>Coming next:</p>
       <ul>
@@ -679,7 +704,7 @@ stuntman doctor                    <span class="c"># what your RPC node supports
       <a href="/docs">Docs</a>
       <a href="/witness">Witness</a>
       <a href="/leaderboard">Leaderboard</a>
-      <a href="/projects">Projects</a>
+      <a href="/explorer">Explorer</a>
       <a href="/economics">Economics</a>
       <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
       <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>

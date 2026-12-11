@@ -58,6 +58,12 @@ export interface WitnessEnv {
   priceUsd?: (token: Hex) => Promise<number | null>;
   /** fetch for outside reads such as Priors. Replaceable in tests. */
   fetcher?: typeof fetch;
+  /** Chain reads for safety assessments. Replaceable in tests. */
+  reader?: import('./assess.js').ChainReader;
+  /** Let scheduled project runs reach local addresses. Tests only. */
+  allowLocalFetch?: boolean;
+  /** Addresses allowed to publish project reviews (STUNTMAN_REVIEWERS). */
+  reviewers?: string[];
 }
 
 export class WitnessError extends Error {
@@ -79,6 +85,7 @@ export function witnessEnvFromProcess(kv: KV, env: Record<string, string | undef
     chainId: Number(env.STUNTMAN_CHAIN_ID || DEFAULT_CHAIN_ID),
     launch: launchSettings(env),
     baseUrl: (env.STUNTMAN_BASE_URL || 'https://stuntmanhq.xyz').replace(/\/$/, ''),
+    reviewers: (env.STUNTMAN_REVIEWERS ?? '').split(',').map((a) => a.trim().toLowerCase()).filter((a) => /^0x[0-9a-f]{40}$/.test(a)),
   };
 }
 

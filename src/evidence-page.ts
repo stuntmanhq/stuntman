@@ -1,6 +1,9 @@
 // Public pages for published test runs: /e/<root> (one run and its evidence),
 // /p/<project> (a project's score and runs) and /projects (every project).
-import type { getEvidence, ProjectView } from './evidence-store.js';
+import type { getEvidence } from './evidence-store.js';
+import type { ExplorerRow, ProjectView } from './explorer.js';
+import type { Severity } from './assess.js';
+import type { Tier } from './tiers.js';
 import { esc, EXPLORER, fillTemplate, scoreParts, short, when } from './record-page.js';
 
 type Evidence = NonNullable<Awaited<ReturnType<typeof getEvidence>>>;
@@ -17,7 +20,7 @@ function missing(template: string, base: string, url: string, title: string, tex
     <h1>${esc(title)}</h1>
     <p class="lede">${esc(text)}</p>
   </div>
-  <div class="wrap record"><a class="btn" href="/projects">See every project</a></div>
+  <div class="wrap record"><a class="btn" href="/explorer">See the explorer</a></div>
 </main>`;
   return { status: 404, html: fillTemplate(template, { title: `${title}: Stuntman`, description: text, url: `${base}${url}`, status: 404 }, main) };
 }
@@ -83,59 +86,121 @@ export function renderEvidencePage(template: string, base: string, root: string,
   return { status: 200, html: fillTemplate(template, { title: `${title}: Stuntman`, description, url: `${base}/e/${m.root}`, status: 200 }, main) };
 }
 
+const TIER_LABEL: Record<Tier, string> = { proven: 'Proven', tested: 'Tested', listed: 'Listed' };
+const tierChip = (t: Tier) => `<span class="tier tier-${t}">${TIER_LABEL[t]}</span>`;
+const SEV_LABEL: Record<Severity, string> = { ok: 'OK', note: 'Note', warn: 'Warning', risk: 'Risk' };
+const sev = (s: Severity) => `<span class="sev sev-${s}">${SEV_LABEL[s]}</span>`;
+const track = (runs: boolean[]) =>
+  runs.length ? `<span class="track" aria-label="${runs.filter(Boolean).length} of ${runs.length} Stuntman runs passed every step">${runs.map((ok) => `<i class="${ok ? 'ok' : 'no'}"></i>`).join('')}</span>` : '<span class="hint">No Stuntman runs yet</span>';
+
 export function renderProjectPage(template: string, base: string, slug: string, p: ProjectView | null): Page {
-  if (!p) return missing(template, base, `/p/${slug}`, 'No project here', 'No test runs have been published for this project.');
-  const s = p.score;
+  if (!p) return missing(template, base, `/p/${slug}`, 'No project here', 'No project is registered or published under this name.');
+  const reqs = (tier: 'tested' | 'proven') =>
+    p.tier.requirements
+      .filter((r) => r.tier === tier)
+      .map((r) => `<li class="${r.met ? 'pass' : 'fail'}"><span class="req-mark">${r.met ? 'Met' : 'Not yet'}</span> ${esc(r.label)} <span class="hint">${esc(r.detail)}</span></li>`)
+      .join('');
+  const own = p.runs.filter((r) => r.independent);
   const runs = p.runs
     .slice(0, 50)
-    .map(
-      (r) =>
-        `<tr><td><a class="mono" href="/e/${esc(r.root)}">${esc(r.root.slice(0, 12))}...</a></td><td>${esc(r.suite)}</td><td>${n(r.passed)}</td><td>${n(r.failed)}</td><td>${n(r.skipped)}</td><td>${esc(when(r.at))}</td></tr>`,
-    )
+    .map((r) => `<tr><td><a class="mono" href="/e/${esc(r.root)}">${esc(r.root.slice(0, 12))}...</a></td><td>${r.independent ? 'Stuntman' : 'Project'}</td><td>${esc(r.suite)}</td><td>${n(r.passed)}</td><td>${n(r.failed)}</td><td>${esc(when(r.at))}</td></tr>`)
     .join('\n        ');
+  const a = p.assessment;
+  const assessment = a
+    ? `${a.record.contracts
+        .map(
+          (c) => `<div class="contract"><p class="mono"><a href="${EXPLORER}/address/${esc(c.address)}" rel="noopener">${esc(c.address)}</a></p>
+        <ul class="findings">${c.findings.map((f) => `<li>${sev(f.severity)} ${esc(f.detail)}</li>`).join('')}</ul></div>`,
+        )
+        .join('\n      ')}
+      <p class="hint">Assessed ${esc(when(a.record.at))} from chain reads (${esc(a.record.version)}). Signed by the witness, digest <span class="mono">${esc(short(a.digest))}</span>, anchored in the daily root.</p>`
+    : `<p class="hint">${p.registered ? 'No contracts listed. Add "contracts" to the spec to have them assessed.' : 'Not registered for assessment yet.'}</p>`;
+  const reviews = p.reviews.length
+    ? `<ol class="take-list">${p.reviews
+        .map(
+          (r) => `<li class="take-item">
+        <div class="take-top"><span class="take-id">${esc(short(r.statement.reviewer))}</span><span class="${r.statement.verdict === 'pass' ? 'chip' : 'chip bad'}">${r.statement.verdict === 'pass' ? 'Passes' : 'Concerns'}</span></div>
+        <p>${esc(r.statement.text)}</p>
+        <p class="hint">${esc(when(r.statement.at))}. About ${r.statement.refs.map((x) => `<a class="mono" href="/e/${esc(x)}">${esc(x.slice(0, 10))}...</a>`).join(', ')}. Signed by the reviewer and the witness.</p>
+      </li>`,
+        )
+        .join('')}</ol>`
+    : '<p class="hint">No reviews yet. Reviews come from approved reviewers, signed with their own keys, and must point at specific runs or findings.</p>';
   const main = `<main id="main">
   <div class="wrap page-head">
-    <p class="kicker">Project</p>
-    <h1>${esc(p.project)}</h1>
-    <p class="lede">Test runs published to the Stuntman evidence archive. Each run is signed by the witness and anchored on Robinhood Chain.${p.owner ? ` Published by <a href="/a/${esc(p.owner)}">${esc(short(p.owner))}</a>.` : ''}</p>
+    <p class="kicker"><a href="/explorer">Explorer</a></p>
+    <h1>${esc(p.name)} ${tierChip(p.tier.tier)}</h1>
+    <p class="lede">${p.description ? esc(p.description) : 'A project in the Stuntman explorer.'}${p.url ? ` <a href="${esc(p.url)}" rel="noopener nofollow">${esc(p.url.replace(/^https:\/\//, ''))}</a>` : ''}</p>
   </div>
   <div class="wrap record">
-    <section class="panel project-score" aria-labelledby="project-score-title">
-      <div class="score-head"><h2 id="project-score-title">Project score</h2><span class="score-big">${esc(s.score)}<span class="hint">/100</span></span><span class="chip">Grade ${esc(s.grade)}</span></div>
-      ${scoreParts(s.parts)}
-      <p class="hint">From ${n(s.inputs.runs)} published run${s.inputs.runs === 1 ? '' : 's'}. <a href="/docs#score">The formula</a> is public, and so is <a href="/api/witness/project?project=${esc(p.project)}">every run</a>.</p>
+    <section class="panel" aria-labelledby="tier-title">
+      <h2 id="tier-title">Where it stands</h2>
+      <h3 class="req-head">Tested</h3>
+      <ul class="reqs">${reqs('tested')}</ul>
+      <h3 class="req-head">Proven</h3>
+      <ul class="reqs">${reqs('proven')}</ul>
+      ${p.status ? `<p class="hint">Last scheduled attempt, ${esc(when(p.status.at))}: ${esc(p.status.note)}</p>` : ''}
+      <p class="hint">Only Stuntman's own scheduled runs count. A tier drops as soon as a rule stops holding. <a href="/docs#explorer">The rules</a>.</p>
     </section>
+    <section class="panel project-score" aria-labelledby="project-score-title">
+      ${
+        p.score
+          ? `<div class="score-head"><h2 id="project-score-title">Score</h2><span class="score-big">${esc(p.score.score)}<span class="hint">/100</span></span></div>
+      ${scoreParts(p.score.parts)}`
+          : '<h2 id="project-score-title">Score</h2><p class="hint">No score until Stuntman has run the project\'s tests.</p>'
+      }
+      <p class="track-row">Last ${Math.min(own.length, 30)} Stuntman runs ${track(own.slice(0, 30).reverse().map((r) => r.failed === 0 && r.passed > 0))}</p>
+    </section>
+    <h2 class="takes-title">Safety assessment</h2>
+    ${assessment}
+    <h2 class="takes-title">Reviews</h2>
+    ${reviews}
     <h2 class="takes-title">Runs, newest first</h2>
-    <div class="table-scroll"><table class="leaderboard">
-      <thead><tr><th scope="col">Run</th><th scope="col">Suite</th><th scope="col">Passed</th><th scope="col">Failed</th><th scope="col">Skipped</th><th scope="col">When</th></tr></thead>
+    ${
+      runs
+        ? `<div class="table-scroll"><table class="leaderboard">
+      <thead><tr><th scope="col">Run</th><th scope="col">By</th><th scope="col">Suite</th><th scope="col">Passed</th><th scope="col">Failed</th><th scope="col">When</th></tr></thead>
       <tbody>
         ${runs}
       </tbody>
-    </table></div>
-    ${p.runs.length > 50 ? '<p class="hint">Showing the latest 50 runs.</p>' : ''}
+    </table></div>`
+        : '<p class="hint">No runs yet.</p>'
+    }
+    ${p.owner ? `<p class="hint">Registered by <a href="/a/${esc(p.owner)}">${esc(short(p.owner))}</a>. Raw: <a href="/api/witness/project?project=${esc(p.project)}">JSON</a>.</p>` : ''}
   </div>
 </main>`;
-  return { status: 200, html: fillTemplate(template, { title: `${p.project}: score ${s.score}/100: Stuntman`, description: `${p.project} scores ${s.score}/100 from ${s.inputs.runs} published Stuntman test runs, each signed and anchored on Robinhood Chain.`, url: `${base}/p/${p.project}`, status: 200 }, main) };
+  const title = `${p.name}: ${TIER_LABEL[p.tier.tier]}${p.score ? `, score ${p.score.score}/100` : ''}`;
+  return { status: 200, html: fillTemplate(template, { title: `${title}: Stuntman`, description: `${p.name} in the Stuntman explorer: ${TIER_LABEL[p.tier.tier].toLowerCase()}, with signed, on-chain-anchored test runs, a safety assessment and reviews.`, url: `${base}/p/${p.project}`, status: 200 }, main) };
 }
 
-export function renderProjectsPage(template: string, base: string, rows: { project: string; score: number; runs: number; last: string | null }[]): Page {
+export function renderExplorerPage(template: string, base: string, rows: ExplorerRow[]): Page {
   const body = rows.length
-    ? `<div class="table-scroll"><table class="leaderboard">
-      <thead><tr><th scope="col">Project</th><th scope="col">Score</th><th scope="col">Runs</th><th scope="col">Last run</th></tr></thead>
+    ? `<div class="table-scroll"><table class="leaderboard explorer">
+      <thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Score</th><th scope="col">Stuntman runs</th><th scope="col">Safety</th><th scope="col">Reviews</th></tr></thead>
       <tbody>
-        ${rows.map((r) => `<tr><td><a href="/p/${esc(r.project)}">${esc(r.project)}</a></td><td>${n(r.score)}</td><td>${n(r.runs)}</td><td>${esc(when(r.last))}</td></tr>`).join('\n        ')}
+        ${rows
+          .map(
+            (r) =>
+              `<tr><td><a href="/p/${esc(r.project)}">${esc(r.name)}</a>${r.description ? `<span class="row-desc hint">${esc(r.description)}</span>` : ''}</td><td>${tierChip(r.tier)}</td><td>${r.score === null ? '<span class="hint">None yet</span>' : n(r.score)}</td><td>${track(r.track)}</td><td>${r.worst ? sev(r.worst) : '<span class="hint">Not assessed</span>'}</td><td>${n(r.reviews)}</td></tr>`,
+          )
+          .join('\n        ')}
       </tbody>
     </table></div>`
-    : '<p class="hint">No projects yet. <a href="/docs#test">Publish the first run.</a></p>';
+    : '<p class="hint">No projects yet. <a href="/docs#explorer">Register the first one.</a></p>';
   const main = `<main id="main">
   <div class="wrap page-head">
-    <p class="kicker">Evidence archive</p>
-    <h1>Projects</h1>
-    <p class="lede">Apps, tools and protocols on Robinhood Chain, tested with <code>stuntman test</code>. Every run's results, logs, screenshots and practice transactions are hashed, signed and anchored on chain.</p>
+    <p class="kicker">Explorer</p>
+    <h1>Tested projects</h1>
+    <p class="lede">Apps, tools and protocols on Robinhood Chain, tested by Stuntman on a schedule, assessed for safety and reviewed. Every result is signed and anchored on chain, and a status has to be kept up: it drops when the tests stop passing.</p>
   </div>
   <div class="wrap record">
+    <dl class="rows record-rows tiers-key">
+      <dt>${tierChip('listed')}</dt><dd>Registered or published a run.</dd>
+      <dt>${tierChip('tested')}</dt><dd>Stuntman ran its tests in the last 3 days, and every step passed.</dd>
+      <dt>${tierChip('proven')}</dt><dd>Tested for 30 days with 90% of runs clean, no risk findings, and reviewed with no open concerns.</dd>
+    </dl>
     ${body}
   </div>
 </main>`;
-  return { status: 200, html: fillTemplate(template, { title: 'Projects: Stuntman', description: 'Tested Robinhood Chain apps and protocols, with signed, anchored evidence.', url: `${base}/projects`, status: 200 }, main) };
+  return { status: 200, html: fillTemplate(template, { title: 'Explorer: tested projects: Stuntman', description: 'Robinhood Chain projects tested by Stuntman, with signed, on-chain-anchored evidence, safety assessments and reviews.', url: `${base}/explorer`, status: 200 }, main) };
 }

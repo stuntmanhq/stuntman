@@ -8,6 +8,8 @@ import { fetchScore, verifyScore } from './score-verify.js';
 import { checkSpec, playwrightScreenshot, runTests, runText, SpecError, type Call as TestCall, type RunnerDeps, type RunOutput } from './test-runner.js';
 import { ARTIFACT_MAX_BYTES, ARTIFACTS_MAX, ARTIFACTS_MAX_BYTES } from './evidence.js';
 import { verifyEvidence, verifyRunDir } from './evidence-verify.js';
+import type { ProjectView } from './explorer.js';
+import { statementDigest } from './verify.js';
 import { signedFields } from './witness.js';
 import { MemoriaClient, isBadTake, memoriaSettings, recallLessons, saveLesson } from './memoria.js';
 import { partnerById } from './partners/index.js';
@@ -112,6 +114,9 @@ Watch the takes
   stuntman score [address] [--verify]  The agent score from signed takes; --verify recomputes it
   stuntman test [spec] [--publish]     Test an app, tool or protocol from stuntman.test.json; --init writes one
   stuntman evidence <root> [--verify]  Check a published test run (or a local run folder)
+  stuntman project register [spec]     Put a project in the explorer: Stuntman tests it every day
+  stuntman project [name]              Where a project stands in the explorer
+  stuntman review <project> ...        Approved reviewers: a signed review of specific evidence
   stuntman badge [--style ready|record|graduated] [--format md|html|url]
                                      The README badge for your public record (witness mode)
 
@@ -1062,6 +1067,65 @@ async function cmdEvidence(args: string[], flags: Flags): Promise<void> {
   if (!check.ok) process.exitCode = 1;
 }
 
+/** stuntman project register [spec] | stuntman project [name]: the explorer. */
+async function cmdProject(args: string[], flags: Flags): Promise<void> {
+  const base = witnessBase();
+  if (args[0] === 'register') {
+    const cfg = loadConfig();
+    if (!cfg?.witness) throw new Error('Registering needs witness mode: scheduled runs go through your witnessed agent. Run "npx stuntman witness" first.');
+    const file = resolve(args[1] ?? TEST_SPEC);
+    if (!existsSync(file)) throw new Error(`No ${basename(file)} here. Write one with: npx stuntman test --init`);
+    const spec = checkSpec(JSON.parse(readFileSync(file, 'utf8')));
+    if (!flags.json) out(`Registering ${spec.project}. Stuntman runs its tests now, then every day.`);
+    const res = await fetch(`${cfg.witness.replace(/\/$/, '')}/project`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec }), signal: AbortSignal.timeout(150_000) });
+    const body = (await res.json().catch(() => null)) as { url?: string; run?: { totals?: { passed: number; failed: number; skipped: number }; skipped?: string; root?: string }; assessment?: { worst: string } | null; error?: string } | null;
+    if (!res.ok || !body?.url) throw new Error(`Registering failed: ${body?.error ?? `the witness answered ${res.status}`}`);
+    if (flags.json) return out(JSON.stringify(body, null, 2));
+    const r = body.run;
+    out(r?.totals ? `First Stuntman run: ${r.totals.passed} passed, ${r.totals.failed} failed, ${r.totals.skipped} skipped. ${base}/e/${r.root}` : `First Stuntman run skipped: ${r?.skipped}`);
+    if (body.assessment) out(`Safety assessment: worst finding ${body.assessment.worst}.`);
+    out(`Explorer page: ${body.url}\nEach scheduled run costs the price of one take in $STUNT credit, plus any takes its steps make.`);
+    return;
+  }
+  const slug = args[0] ?? loadSpecName();
+  if (!slug) throw new Error('Usage: stuntman project register [spec]  or  stuntman project <name>');
+  const res = await fetch(`${base}/api/witness/project?project=${encodeURIComponent(slug)}`, { signal: AbortSignal.timeout(20_000) });
+  const p = (await res.json().catch(() => null)) as (ProjectView & { error?: string }) | null;
+  if (!res.ok || !p) throw new Error(p?.error ?? `The explorer answered ${res.status}.`);
+  if (flags.json) return out(JSON.stringify(p, null, 2));
+  out(`${p.name}: ${p.tier.tier}${p.score ? `, score ${p.score.score}/100` : ''}`);
+  for (const r of p.tier.requirements) out(`  ${r.met ? 'met    ' : 'not yet'}  ${r.tier.padEnd(6)} ${r.label}. ${r.detail}`);
+  if (p.status) out(`Last scheduled attempt: ${p.status.note}`);
+  out(`${base}/p/${p.project}`);
+}
+
+function loadSpecName(): string | undefined {
+  try {
+    return (JSON.parse(readFileSync(resolve(TEST_SPEC), 'utf8')) as { project?: string }).project;
+  } catch {
+    return undefined;
+  }
+}
+
+/** stuntman review <project> --verdict pass|concerns --text "..." --refs 0x..,0x.. (approved reviewers). */
+async function cmdReview(args: string[], flags: Flags): Promise<void> {
+  const project = args[0];
+  const verdict = String(flags.verdict ?? '');
+  const text = typeof flags.text === 'string' ? flags.text : '';
+  const refs = String(flags.refs ?? '').split(',').map((r) => r.trim()).filter(Boolean);
+  if (!project || !['pass', 'concerns'].includes(verdict) || !text || !refs.length) throw new Error('Usage: stuntman review <project> --verdict pass|concerns --text "what you checked and found" --refs <run root or assessment digest>,...');
+  const key = (process.env.STUNTMAN_REVIEWER_KEY || loadConfig()?.practiceKey) as Hex | undefined;
+  if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('Set STUNTMAN_REVIEWER_KEY to your reviewer key, or use a practice-key setup.');
+  const signer = privateKeyToAccount(key);
+  const chainId = loadConfig()?.chainId ?? 4663;
+  const statement = { kind: 'stuntman-review', v: 1, chainId, project, reviewer: signer.address, verdict, text, refs, at: new Date().toISOString() };
+  const signature = await signer.signMessage({ message: { raw: statementDigest(statement) } });
+  const res = await fetch(`${witnessBase()}/api/witness/review`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ statement, signature }), signal: AbortSignal.timeout(30_000) });
+  const body = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+  if (!res.ok || !body?.url) throw new Error(`The review was not accepted: ${body?.error ?? `the witness answered ${res.status}`}`);
+  out(`Review stored, signed by you and the witness. ${body.url}`);
+}
+
 /** stuntman badge: the README line for this agent's public record. Exit 2 without one. */
 function cmdBadge(flags: Flags): void {
   try {
@@ -1229,6 +1293,10 @@ async function main(): Promise<void> {
       return cmdTest(args, flags);
     case 'evidence':
       return cmdEvidence(args, flags);
+    case 'project':
+      return cmdProject(args, flags);
+    case 'review':
+      return cmdReview(args, flags);
     case 'gauntlet':
       return cmdGauntlet(flags, rest);
     case 'graduate':

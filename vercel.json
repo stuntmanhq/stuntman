@@ -123,6 +123,14 @@
       "destination": "/api/witness/proof?kind=projects"
     },
     {
+      "source": "/w/:key/project",
+      "destination": "/api/witness/proof?kind=register&key=:key"
+    },
+    {
+      "source": "/api/witness/review",
+      "destination": "/api/witness/proof?kind=review"
+    },
+    {
       "source": "/w/:key/evidence",
       "destination": "/api/witness/proof?kind=evidence&key=:key"
     },
@@ -156,6 +164,10 @@
     },
     {
       "source": "/projects",
+      "destination": "/api/record?kind=projects"
+    },
+    {
+      "source": "/explorer",
       "destination": "/api/record?kind=projects"
     },
     {

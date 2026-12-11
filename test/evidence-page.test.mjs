@@ -2,7 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { renderEvidencePage, renderProjectPage, renderProjectsPage } = await import('../dist/evidence-page.js');
+const { renderEvidencePage, renderProjectPage, renderExplorerPage } = await import('../dist/evidence-page.js');
 const { projectScore } = await import('../dist/score.js');
 const template = '<html><head><!--meta--><!--/meta--></head><body><!--main--><!--/main--></body></html>';
 const root = `0x${'ab'.repeat(32)}`;
@@ -30,14 +30,23 @@ describe('evidence pages', () => {
     assert.equal(renderEvidencePage(template, 'https://x', root, null).status, 404);
   });
 
-  it('renders a project score and the project list', () => {
-    const runs = [{ root, suite: 'smoke', at: '2026-12-08T10:00:00Z', passed: 3, failed: 1, skipped: 0 }];
-    const p = renderProjectPage(template, 'https://x', 'demo', { project: 'demo', owner: acct, score: projectScore(runs), runs });
+  it('renders a project with its tier, requirements, assessment and reviews, and the explorer', async () => {
+    const { tierOf } = await import('../dist/tiers.js');
+    const now = new Date();
+    const runs = [{ root, suite: 'smoke', at: now.toISOString(), passed: 3, failed: 0, skipped: 0, independent: true }];
+    const assessment = { record: { version: 'stuntman-assess/v1', at: now.toISOString(), worst: 'warn', contracts: [{ address: acct, worst: 'warn', findings: [{ check: 'verified', severity: 'warn', detail: 'Source code is not verified on the explorer.' }] }] }, digest: `0x${'02'.repeat(32)}` };
+    const view = { project: 'demo', name: 'Demo <App>', url: 'https://demo.example', description: 'Swaps.', owner: acct, registered: true, tier: tierOf({ runs, assessment: { at: now.toISOString(), worst: 'warn' }, reviews: [], now }), score: projectScore(runs), runs, assessment, reviews: [], status: null };
+    const p = renderProjectPage(template, 'https://x', 'demo', view);
     assert.equal(p.status, 200);
-    assert.match(p.html, /Project score/);
-    assert.match(p.html, /Latest runs/);
+    assert.match(p.html, /Demo &lt;App&gt; <span class="tier tier-tested">Tested<\/span>/);
+    assert.match(p.html, /Not yet<\/span> Tested by Stuntman for 30 days/);
+    assert.match(p.html, /Source code is not verified/);
+    assert.match(p.html, /<td>Stuntman<\/td>/);
+    assert.match(p.html, /No reviews yet/);
     assert.equal(renderProjectPage(template, 'https://x', 'demo', null).status, 404);
-    assert.match(renderProjectsPage(template, 'https://x', [{ project: 'demo', score: 61, runs: 1, last: runs[0].at }]).html, /href="\/p\/demo"/);
-    assert.match(renderProjectsPage(template, 'https://x', []).html, /No projects yet/);
+    const ex = renderExplorerPage(template, 'https://x', [{ project: 'demo', name: 'Demo', description: 'Swaps.', tier: 'tested', score: 100, track: [true, false], worst: 'warn', reviews: 0, last: now.toISOString() }]);
+    assert.match(ex.html, /href="\/p\/demo"/);
+    assert.match(ex.html, /<i class="ok"><\/i><i class="no"><\/i>/);
+    assert.match(renderExplorerPage(template, 'https://x', []).html, /No projects yet/);
   });
 });

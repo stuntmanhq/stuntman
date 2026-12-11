@@ -18,6 +18,7 @@ const CLI = new URL('../dist/cli.js', import.meta.url).pathname;
 
 const W = await import('../dist/witness.js');
 const E = await import('../dist/evidence-store.js');
+const X = await import('../dist/explorer.js');
 const { memoryKV } = await import('../dist/kv.js');
 const { LAUNCH } = await import('../dist/launch.js');
 const { CREDITS_ABI, CREDITS_BYTECODE } = await import('../dist/credits.generated.js');
@@ -223,6 +224,12 @@ describe('witness mode in the CLI and MCP tools', () => {
             out = await W.exportTakes(env, q.get('address'), Number(q.get('from') ?? 0), Number(q.get('limit') ?? 1000));
           } else if (/^\/w\/[0-9a-f]{48}\/evidence$/.test(req.url)) {
             out = await E.publishEvidence(env, req.url.split('/')[2], body);
+          } else if (/^\/w\/[0-9a-f]{48}\/project$/.test(req.url)) {
+            out = await X.registerProject(env, req.url.split('/')[2], body);
+          } else if (req.url === '/api/witness/review') {
+            out = await X.submitReview(env, body);
+          } else if (req.url.startsWith('/api/witness/project?')) {
+            out = await X.getProject(env, new URL(req.url, 'http://x').searchParams.get('project'));
           } else if (req.url.startsWith('/api/witness/evidence?')) {
             out = await E.getEvidence(env, new URL(req.url, 'http://x').searchParams.get('root'));
             if (!out) return res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'No published run has this root.' }));
@@ -505,9 +512,10 @@ describe('witness mode in the CLI and MCP tools', () => {
     // Publishing again is idempotent; another project's owner can't take the name.
     const again = await run(['test', spec, '--publish', '--json']);
     assert.notEqual(JSON.parse(again.stdout).root, m.root, 'a new run has a new root');
-    const project = await E.getProject(env, 'witness-api');
+    const project = await X.getProject(env, 'witness-api');
     assert.equal(project.runs.length, 2);
-    assert.equal(project.score.parts[0].value, 75);
+    assert.equal(project.score, null, 'self-published runs never score');
+    assert.equal(project.tier.tier, 'listed');
 
     // The daily settlement anchors the evidence record next to the takes.
     const settled = await W.settle(env);
@@ -529,6 +537,73 @@ describe('witness mode in the CLI and MCP tools', () => {
     const forged = { ...m, totals: { passed: 5, failed: 0, skipped: 0 } };
     const key = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).witness.split('/').pop();
     await assert.rejects(E.publishEvidence(env, key, { manifest: forged }), /totals do not match/);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('registers a project: Stuntman tests it itself, assesses its contracts, and takes signed reviews', async () => {
+    const { generatePrivateKey, privateKeyToAccount } = await import('viem/accounts');
+    const reviewer = privateKeyToAccount(generatePrivateKey());
+    env.reviewers = [reviewer.address.toLowerCase()];
+    env.allowLocalFetch = true;
+    env.reader = { code: async () => '0x6080', storage: async () => `0x${'0'.repeat(64)}`, call: async () => undefined, verified: async () => true };
+    const dir = mkdtempSync(join(tmpdir(), 'stuntman-register-'));
+    const spec = join(dir, 'stuntman.test.json');
+    writeFileSync(
+      spec,
+      JSON.stringify({
+        project: 'witness-registry',
+        name: 'Witness Registry',
+        description: 'A test project.',
+        contracts: ['0x000000000000000000000000000000000000dEaD'],
+        steps: [
+          { name: 'Config answers', http: { url: `${base}/api/witness/config` } },
+          { name: 'Send 1 wei', tx: { to: '0x000000000000000000000000000000000000dEaD', value: '1' } },
+          { name: 'Picture', screenshot: { url: `${base}/` } },
+        ],
+      }),
+    );
+    const reg = await run(['project', 'register', spec, '--json']);
+    assert.equal(reg.code, 0, reg.stderr);
+    const out = JSON.parse(reg.stdout);
+    assert.deepEqual(out.run.totals, { passed: 2, failed: 0, skipped: 1 });
+    assert.equal(out.assessment.worst, 'ok');
+
+    let p = await X.getProject(env, 'witness-registry');
+    assert.equal(p.registered, true);
+    assert.equal(p.name, 'Witness Registry');
+    assert.equal(p.runs[0].independent, true);
+    assert.equal(p.tier.tier, 'tested');
+    assert.equal(p.score.score, 100);
+    const ev = await E.getEvidence(env, p.runs[0].root);
+    assert.equal(ev.record.independent, true);
+    assert.equal(ev.record.publisher, W.witnessAddress(env));
+    assert.match(ev.manifest.steps[2].reason, /scheduled runs skip them/);
+
+    // Reviews: approved reviewers only, about this project's evidence, never the owner.
+    const statement = { kind: 'stuntman-review', v: 1, chainId: chain.id, project: 'witness-registry', reviewer: reviewer.address, verdict: 'pass', text: 'Ran the steps myself and read the assessment; no issues.', refs: [p.runs[0].root, p.assessment.digest], at: new Date().toISOString() };
+    const { statementDigest } = await import('../dist/verify.js');
+    const sign = (k, st) => k.signMessage({ message: { raw: statementDigest(st) } });
+    const stored = await X.submitReview(env, { statement, signature: await sign(reviewer, statement) });
+    assert.match(stored.url, /\/p\/witness-registry$/);
+    await assert.rejects(X.submitReview(env, { statement, signature: await sign(reviewer, statement) }), /already stored/);
+    const stranger = privateKeyToAccount(generatePrivateKey());
+    const other = { ...statement, reviewer: stranger.address };
+    await assert.rejects(X.submitReview(env, { statement: other, signature: await sign(stranger, other) }), /not an approved reviewer/);
+    const offTopic = { ...statement, refs: [`0x${'ab'.repeat(32)}`], at: new Date(Date.now() + 1000).toISOString() };
+    await assert.rejects(X.submitReview(env, { statement: offTopic, signature: await sign(reviewer, offTopic) }), /not evidence for/);
+    p = await X.getProject(env, 'witness-registry');
+    assert.equal(p.reviews.length, 1);
+    assert.equal(p.tier.requirements.find((r) => /Reviewed/.test(r.label)).met, true);
+    assert.equal(p.tier.tier, 'tested', 'proven takes 30 days');
+
+    // The daily job leaves fresh projects alone, and another account can't take the name.
+    const sched = await X.runScheduled(env);
+    assert.deepEqual(sched.done.find((d) => d.project === 'witness-registry').result, {});
+    const shown = await run(['project', 'witness-registry']);
+    assert.match(shown.stdout, /Witness Registry: tested, score 100\/100/);
+    const rows = await X.listExplorer(env);
+    assert.equal(rows[0].project, 'witness-registry');
+    assert.deepEqual(rows[0].track, [true]);
     rmSync(dir, { recursive: true, force: true });
   });
 

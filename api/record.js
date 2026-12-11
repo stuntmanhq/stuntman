@@ -10,8 +10,9 @@ import { agentRecord, agentTake, leaderboard, witnessAddress, witnessGraduation,
 import { witnessEnv } from './_lib.js';
 import { partnerById, partners } from '../dist/partners/index.js';
 import { renderEmbed, renderPartnersPage } from '../dist/partners-page.js';
-import { getArtifact, getEvidence, getProject, listProjects } from '../dist/evidence-store.js';
-import { renderEvidencePage, renderProjectPage, renderProjectsPage } from '../dist/evidence-page.js';
+import { getArtifact, getEvidence } from '../dist/evidence-store.js';
+import { getProject, listExplorer } from '../dist/explorer.js';
+import { renderEvidencePage, renderExplorerPage, renderProjectPage } from '../dist/evidence-page.js';
 
 const BASE = 'https://stuntmanhq.xyz';
 const FONTS = ['archivo.ttf', 'plex-mono-500.ttf', 'plex-sans-400.ttf'].map((f) => new URL(`../assets/og/${f}`, import.meta.url).pathname);
@@ -146,11 +147,11 @@ async function projectPage(req, res) {
 async function projectsPage(req, res) {
   let rows = [];
   try {
-    rows = await listProjects(witnessEnv());
+    rows = await listExplorer(witnessEnv());
   } catch (err) {
     console.error(err);
   }
-  html(res, renderProjectsPage(template, BASE, rows), 'public, s-maxage=120, stale-while-revalidate=600');
+  html(res, renderExplorerPage(template, BASE, rows), 'public, s-maxage=120, stale-while-revalidate=600');
 }
 
 export default async function handler(req, res) {

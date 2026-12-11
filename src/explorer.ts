@@ -1,0 +1,328 @@
+// The project explorer: registered projects, Stuntman's own scheduled test runs,
+// safety assessments and reviews, and the tier each project holds.
+//
+// KV keys:
+//   w:projspec:<slug>      the registered spec, owner and registration time
+//   w:projstatus:<slug>    the last scheduled attempt and any note about it
+//   w:assess:<slug>        the latest signed safety assessment
+//   w:assessref:<digest>   which project an assessment belongs to
+//   w:reviews:<slug>       signed reviews, oldest first
+//   w:review:<digest>      marks a review as stored
+import { getAddress, isAddress, recoverMessageAddress, type Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { assessContract, ASSESS_VERSION, chainReader, worstOf, type ContractAssessment, type Severity } from './assess.js';
+import { ARTIFACT_MAX_BYTES, ARTIFACTS_MAX, ARTIFACTS_MAX_BYTES, isSlug, type RunManifest } from './evidence.js';
+import { archive } from './evidence-store.js';
+import { practiceActions } from './practice.js';
+import { projectScore, type ProjectScore, type RunSummary } from './score.js';
+import { checkSpec, runTests, SpecError, type TestSpec } from './test-runner.js';
+import { tierOf, type Tier, type TierResult } from './tiers.js';
+import { statementDigest } from './verify.js';
+import { availableCredit, microScale, takePrice, tokenMeta, witnessRpc, WitnessError, type WitnessEnv } from './witness.js';
+
+const EXPLORER = 'https://robinhoodchain.blockscout.com';
+const RESCHEDULE_MS = 20 * 3600_000;
+const SCREENSHOT_SKIP = 'Screenshots run on your own machine with "stuntman test"; Stuntman\'s scheduled runs skip them.';
+
+export interface RegisteredProject {
+  spec: TestSpec;
+  owner: string;
+  registeredAt: string;
+}
+
+export interface SignedAssessment {
+  record: { kind: 'stuntman-assessment'; v: 1; version: string; chainId: number; project: string; at: string; contracts: ContractAssessment[]; worst: Severity };
+  digest: Hex;
+  signature: Hex;
+  signer: string;
+}
+
+export interface ReviewStatement {
+  kind: 'stuntman-review';
+  v: 1;
+  chainId: number;
+  project: string;
+  reviewer: string;
+  verdict: 'pass' | 'concerns';
+  text: string;
+  /** Run roots and assessment digests the review is about. */
+  refs: Hex[];
+  at: string;
+}
+
+export interface StoredReview {
+  statement: ReviewStatement;
+  signature: Hex;
+  digest: Hex;
+  witnessSignature: Hex;
+}
+
+const accountOf = async (env: WitnessEnv, secret: string) => {
+  const a = /^[0-9a-f]{48}$/.test(secret) ? await env.kv.cmd<string | null>('GET', `w:key:${secret}`) : null;
+  if (!a) throw new WitnessError(401, 'Unknown witness endpoint. Run "stuntman witness" to get one first.');
+  return a;
+};
+
+async function loadProject(env: WitnessEnv, slug: string): Promise<RegisteredProject | null> {
+  const raw = isSlug(slug) ? await env.kv.cmd<string | null>('GET', `w:projspec:${slug}`) : null;
+  return raw ? (JSON.parse(raw) as RegisteredProject) : null;
+}
+
+/** Scheduled runs reach only public https hosts, never the server's own network. */
+export function publicFetch(env: WitnessEnv): typeof fetch {
+  const f = env.fetcher ?? fetch;
+  if (env.allowLocalFetch) return f;
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const u = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    const privateHost =
+      h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || /^(127|10|0)\./.test(h) || /^169\.254\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h) || h === '::1' || /^f[cd]/.test(h) || /^fe80/.test(h) || !h.includes('.') && !h.includes(':');
+    if (u.protocol !== 'https:' || privateHost) throw new Error(`Scheduled runs only reach public https addresses (not ${u.protocol}//${u.hostname}).`);
+    return f(input, { ...init, redirect: 'error' });
+  }) as typeof fetch;
+}
+
+const note = (env: WitnessEnv, slug: string, text: string) => env.kv.cmd('SET', `w:projstatus:${slug}`, JSON.stringify({ at: new Date().toISOString(), note: text }));
+
+/** Register (or update) a project for scheduled testing. Its first run and assessment happen now. */
+export async function registerProject(env: WitnessEnv, secret: string, body: unknown) {
+  const account = await accountOf(env, secret);
+  let spec: TestSpec;
+  try {
+    spec = checkSpec((body as { spec?: unknown } | null)?.spec);
+  } catch (e) {
+    throw new WitnessError(400, (e as Error).message);
+  }
+  await env.kv.cmd('SET', `w:project:${spec.project}:owner`, account, 'NX');
+  const owner = await env.kv.cmd<string | null>('GET', `w:project:${spec.project}:owner`);
+  if (owner && owner.toLowerCase() !== account.toLowerCase()) throw new WitnessError(403, `The project "${spec.project}" belongs to ${getAddress(owner)}. Pick another project name.`);
+  const prev = await loadProject(env, spec.project);
+  const reg: RegisteredProject = { spec, owner: getAddress(account), registeredAt: prev?.registeredAt ?? new Date().toISOString() };
+  await env.kv.pipeline([
+    ['SET', `w:projspec:${spec.project}`, JSON.stringify(reg)],
+    ['SADD', 'w:projects', spec.project],
+  ]);
+  const assessment = spec.contracts?.length ? await assessProject(env, spec.project) : null;
+  const run = await runIndependent(env, spec.project);
+  return { project: spec.project, url: `${env.baseUrl}/p/${spec.project}`, assessment: assessment?.record ?? null, run };
+}
+
+/** Stuntman runs a registered project's tests itself, as the owner's witnessed agent, and archives the run. */
+export async function runIndependent(env: WitnessEnv, slug: string): Promise<{ root: Hex; totals: RunManifest['totals'] } | { skipped: string }> {
+  const reg = await loadProject(env, slug);
+  if (!reg) throw new WitnessError(404, 'This project is not registered.');
+  const owner = reg.owner.toLowerCase();
+  const secret = await env.kv.cmd<string | null>('HGET', `w:agent:${owner}`, 'key');
+  if (!secret) {
+    await note(env, slug, 'The owner has no witness endpoint any more.');
+    return { skipped: 'The owner has no witness endpoint any more.' };
+  }
+  // A scheduled run costs the price of one take, paid from the owner's $STUNT credit.
+  const price = await takePrice(env);
+  if (price.units > 0n && env.launch.credits && (await availableCredit(env, owner)) < price.units) {
+    await note(env, slug, 'Not enough $STUNT credit for a scheduled run. Top up with "stuntman credits".');
+    return { skipped: 'Not enough $STUNT credit for a scheduled run.' };
+  }
+  let n = 0;
+  const call = async <T,>(method: string, params: unknown[] = []): Promise<T> => {
+    const res = (await witnessRpc(env, secret, { jsonrpc: '2.0', id: ++n, method, params })) as { result?: T; error?: { message: string } };
+    if (res.error) throw new Error(res.error.message);
+    return res.result as T;
+  };
+  const actions = practiceActions('local', call);
+  let out;
+  try {
+    out = await runTests(reg.spec, null, {
+      practice: { call, account: reg.owner, chainId: env.chainId, witnessed: true, send: (to, data, value) => actions.send(to, data, value), swap: (f, t, a, sl) => actions.swap(f, t, a, sl) },
+      screenshot: null,
+      screenshotSkip: SCREENSHOT_SKIP,
+      fetcher: publicFetch(env),
+      env: {},
+      runner: 'stuntman-witness',
+    });
+  } catch (e) {
+    const why = e instanceof SpecError && /env\./.test(e.message) ? 'The spec needs secrets (${env.NAME}), which scheduled runs do not have. Use public endpoints for scheduled steps.' : (e as Error).message;
+    await note(env, slug, why);
+    return { skipped: why };
+  }
+  let total = 0;
+  const stored = out.files
+    .map((f, i) => ({ f, i: out.manifest.artifacts.findIndex((a) => a.name === f.name) }))
+    .filter(({ f }) => {
+      if (f.bytes.length > ARTIFACT_MAX_BYTES || total + f.bytes.length > ARTIFACTS_MAX_BYTES) return false;
+      total += f.bytes.length;
+      return true;
+    })
+    .slice(0, ARTIFACTS_MAX)
+    .map(({ f, i }) => ({ i, b64: Buffer.from(f.bytes).toString('base64') }));
+  const takes = out.manifest.steps.reduce((s, st) => s + st.takes.length, 0);
+  await archive(env, out.manifest, stored, privateKeyToAccount(env.witnessKey).address, true, takes);
+  if (price.units > 0n) {
+    const meta = await tokenMeta(env);
+    const micro = (price.units / microScale(meta?.decimals ?? 18)).toString();
+    await env.kv.pipeline([
+      ['HINCRBY', 'w:due', owner, micro],
+      ['HINCRBY', `w:agent:${owner}`, 'charged', micro],
+      ['HINCRBY', 'w:stats', 'charged', micro],
+    ]);
+  }
+  await note(env, slug, '');
+  return { root: out.manifest.root, totals: out.manifest.totals };
+}
+
+/** Assess the project's contracts from chain reads; signed and anchored like a run. */
+export async function assessProject(env: WitnessEnv, slug: string): Promise<SignedAssessment | null> {
+  const reg = await loadProject(env, slug);
+  const list = reg?.spec.contracts ?? [];
+  if (!list.length) return null;
+  const reader = env.reader ?? chainReader(env.rpcUrl, EXPLORER, env.fetcher);
+  const contracts: ContractAssessment[] = [];
+  for (const c of list) contracts.push(await assessContract(reader, c));
+  const record: SignedAssessment['record'] = { kind: 'stuntman-assessment', v: 1, version: ASSESS_VERSION, chainId: env.chainId, project: slug, at: new Date().toISOString(), contracts, worst: worstOf(contracts) };
+  const digest = statementDigest(record);
+  const signer = privateKeyToAccount(env.witnessKey);
+  const signed: SignedAssessment = { record, digest, signature: await signer.signMessage({ message: { raw: digest } }), signer: signer.address };
+  await env.kv.pipeline([
+    ['SET', `w:assess:${slug}`, JSON.stringify(signed)],
+    ['SET', `w:assessref:${digest}`, slug],
+    ['RPUSH', 'w:leaves', digest],
+    ['INCRBY', 'w:evpending', 1],
+  ]);
+  return signed;
+}
+
+/** A review from an approved reviewer, signed with their own key, about specific evidence. */
+export async function submitReview(env: WitnessEnv, body: unknown): Promise<StoredReview & { url: string }> {
+  const { statement: st, signature } = (body ?? {}) as { statement?: ReviewStatement; signature?: Hex };
+  if (!st || st.kind !== 'stuntman-review' || st.v !== 1 || typeof signature !== 'string') throw new WitnessError(400, 'Send { statement, signature } with a stuntman-review statement.');
+  if (st.chainId !== env.chainId) throw new WitnessError(400, `Reviews here are for chain ${env.chainId}.`);
+  if (!isAddress(st.reviewer)) throw new WitnessError(400, 'reviewer must be an address.');
+  const who = await recoverMessageAddress({ message: { raw: statementDigest(st) }, signature }).catch(() => null);
+  if (!who || who.toLowerCase() !== st.reviewer.toLowerCase()) throw new WitnessError(401, 'The signature is not the reviewer\'s.');
+  if (!(env.reviewers ?? []).includes(who.toLowerCase())) throw new WitnessError(403, 'This address is not an approved reviewer.');
+  const reg = await loadProject(env, st.project);
+  if (!reg) throw new WitnessError(404, 'This project is not registered.');
+  if (reg.owner.toLowerCase() === who.toLowerCase()) throw new WitnessError(403, 'Projects cannot review themselves.');
+  if (st.verdict !== 'pass' && st.verdict !== 'concerns') throw new WitnessError(400, 'verdict must be pass or concerns.');
+  if (typeof st.text !== 'string' || st.text.trim().length < 20 || st.text.length > 1000) throw new WitnessError(400, 'text must be 20 to 1000 characters.');
+  const age = Date.now() - Date.parse(st.at);
+  if (Number.isNaN(age) || age < -5 * 60_000 || age > 24 * 3600_000) throw new WitnessError(400, 'Submit a review within a day of signing it.');
+  if (!Array.isArray(st.refs) || st.refs.length < 1 || st.refs.length > 10) throw new WitnessError(400, 'A review points at 1 to 10 run roots or assessment digests.');
+  for (const ref of st.refs) {
+    const r = String(ref).toLowerCase();
+    if (!/^0x[0-9a-f]{64}$/.test(r)) throw new WitnessError(400, `${ref} is not a run root or assessment digest.`);
+    const run = await env.kv.cmd<string | null>('GET', `w:ev:${r}`);
+    const assessed = run ? null : await env.kv.cmd<string | null>('GET', `w:assessref:${r}`);
+    const of = run ? (JSON.parse(run) as { manifest: RunManifest }).manifest.project : assessed;
+    if (of !== st.project) throw new WitnessError(400, `${ref} is not evidence for ${st.project}.`);
+  }
+  const digest = statementDigest(st);
+  if (!(await env.kv.cmd('SET', `w:review:${digest}`, '1', 'NX'))) throw new WitnessError(409, 'This review is already stored.');
+  const witnessSignature = await privateKeyToAccount(env.witnessKey).signMessage({ message: { raw: digest } });
+  const stored: StoredReview = { statement: { ...st, reviewer: getAddress(st.reviewer) }, signature, digest, witnessSignature };
+  await env.kv.pipeline([
+    ['RPUSH', `w:reviews:${st.project}`, JSON.stringify(stored)],
+    ['RPUSH', 'w:leaves', digest],
+    ['INCRBY', 'w:evpending', 1],
+  ]);
+  return { ...stored, url: `${env.baseUrl}/p/${st.project}` };
+}
+
+/** The daily job: rerun and reassess every registered project that is due, within a time budget. */
+export async function runScheduled(env: WitnessEnv, budgetMs = 180_000) {
+  const started = Date.now();
+  const slugs = ((await env.kv.cmd<string[]>('SMEMBERS', 'w:projects')) ?? []).sort();
+  const done: { project: string; result: unknown }[] = [];
+  for (const slug of slugs) {
+    if (Date.now() - started > budgetMs) break;
+    const reg = await loadProject(env, slug);
+    if (!reg) continue;
+    try {
+      const view = await getProject(env, slug);
+      const lastOwn = view?.runs.find((r) => r.independent);
+      const result: Record<string, unknown> = {};
+      if (!lastOwn || Date.now() - Date.parse(lastOwn.at) >= RESCHEDULE_MS) result.run = await runIndependent(env, slug);
+      if (reg.spec.contracts?.length && (!view?.assessment || Date.now() - Date.parse(view.assessment.record.at) >= RESCHEDULE_MS)) result.assessed = !!(await assessProject(env, slug));
+      done.push({ project: slug, result });
+    } catch (e) {
+      done.push({ project: slug, result: { error: (e as Error).message } });
+    }
+  }
+  return { projects: slugs.length, done };
+}
+
+export interface ProjectView {
+  project: string;
+  name: string;
+  url: string | null;
+  description: string | null;
+  owner: string | null;
+  registered: boolean;
+  tier: TierResult;
+  /** From Stuntman's own runs only; null until there is one. */
+  score: ProjectScore | null;
+  runs: RunSummary[];
+  assessment: SignedAssessment | null;
+  reviews: StoredReview[];
+  status: { at: string; note: string } | null;
+}
+
+export async function getProject(env: WitnessEnv, slug: string, now = new Date()): Promise<ProjectView | null> {
+  if (!isSlug(slug)) return null;
+  const [rows, owner, spec, assess, reviews, status] = (await env.kv.pipeline([
+    ['LRANGE', `w:project:${slug}`, -500, -1],
+    ['GET', `w:project:${slug}:owner`],
+    ['GET', `w:projspec:${slug}`],
+    ['GET', `w:assess:${slug}`],
+    ['LRANGE', `w:reviews:${slug}`, 0, -1],
+    ['GET', `w:projstatus:${slug}`],
+  ])) as [string[] | null, string | null, string | null, string | null, string[] | null, string | null];
+  if (!rows?.length && !spec) return null;
+  const runs = (rows ?? []).map((r) => JSON.parse(r) as RunSummary);
+  const reg = spec ? (JSON.parse(spec) as RegisteredProject) : null;
+  const assessment = assess ? (JSON.parse(assess) as SignedAssessment) : null;
+  const revs = (reviews ?? []).map((r) => JSON.parse(r) as StoredReview);
+  const own = runs.filter((r) => r.independent);
+  const st = status ? (JSON.parse(status) as { at: string; note: string }) : null;
+  return {
+    project: slug,
+    name: reg?.spec.name ?? slug,
+    url: reg?.spec.url ?? null,
+    description: reg?.spec.description ?? null,
+    owner: owner && isAddress(owner) ? getAddress(owner) : null,
+    registered: !!reg,
+    tier: tierOf({ runs, assessment: assessment ? { at: assessment.record.at, worst: assessment.record.worst } : null, reviews: revs.map((r) => ({ at: r.statement.at, verdict: r.statement.verdict })), now }),
+    score: own.length ? projectScore(own) : null,
+    runs: [...runs].reverse(),
+    assessment,
+    reviews: [...revs].reverse(),
+    status: st && st.note ? st : null,
+  };
+}
+
+export interface ExplorerRow {
+  project: string;
+  name: string;
+  description: string | null;
+  tier: Tier;
+  score: number | null;
+  /** Stuntman's last 30 runs, oldest first: true when every step passed. */
+  track: boolean[];
+  worst: Severity | null;
+  reviews: number;
+  last: string | null;
+}
+
+const TIER_RANK: Record<Tier, number> = { proven: 2, tested: 1, listed: 0 };
+
+export async function listExplorer(env: WitnessEnv, now = new Date()): Promise<ExplorerRow[]> {
+  const slugs = ((await env.kv.cmd<string[]>('SMEMBERS', 'w:projects')) ?? []).slice(0, 500);
+  const out: ExplorerRow[] = [];
+  for (const s of slugs) {
+    const p = await getProject(env, s, now);
+    if (!p) continue;
+    const own = p.runs.filter((r) => r.independent).slice(0, 30).reverse();
+    out.push({ project: s, name: p.name, description: p.description, tier: p.tier.tier, score: p.score?.score ?? null, track: own.map((r) => r.failed === 0 && r.passed > 0), worst: p.assessment?.record.worst ?? null, reviews: p.reviews.length, last: p.runs[0]?.at ?? null });
+  }
+  return out.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier] || (b.score ?? -1) - (a.score ?? -1) || (b.last ?? '').localeCompare(a.last ?? ''));
+}

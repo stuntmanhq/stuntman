@@ -171,7 +171,17 @@ Each run lands in `.stuntman/runs/<run>/`: `run.json` with every step, check, ta
 
 ## Evidence archive
 
-`npx stuntman test --publish` (witness mode) sends a run to the public archive. The witness recomputes the root, checks every uploaded file against its hashes and every cited take against the witnessed record, signs a record of the run and anchors it in the next daily root on Robinhood Chain. Runs show at `stuntmanhq.xyz/e/<root>`, projects at `stuntmanhq.xyz/p/<project>` with a project score (70% latest run of each suite, 30% clean runs among the last 20), and all of them at [stuntmanhq.xyz/projects](https://stuntmanhq.xyz/projects). `npx stuntman evidence <root> --verify` checks a published run, including its Merkle proof; `npx stuntman evidence <run folder>` checks a local one.
+`npx stuntman test --publish` (witness mode) sends a run to the public archive. The witness recomputes the root, checks every uploaded file against its hashes and every cited take against the witnessed record, signs a record of the run and anchors it in the next daily root on Robinhood Chain. Runs show at `stuntmanhq.xyz/e/<root>`. `npx stuntman evidence <root> --verify` checks a published run, including its Merkle proof; `npx stuntman evidence <run folder>` checks a local one. Self-published runs stay as evidence but never count toward a score or tier.
+
+## Explorer
+
+[stuntmanhq.xyz/explorer](https://stuntmanhq.xyz/explorer) lists projects Stuntman tests itself. `npx stuntman project register` registers a spec: Stuntman's server runs it now and then every day, as your witnessed agent, and assesses the contracts the spec lists. Each scheduled run costs one take in $STUNT credit.
+
+- **Listed:** registered or published a run.
+- **Tested:** Stuntman ran its tests in the last 3 days and the latest run passed every step.
+- **Proven:** tested for 30 days with 90% of runs clean, a recent safety assessment with no risk findings, and a passing review from an approved reviewer.
+
+A tier drops as soon as a rule stops holding. The safety assessment (`stuntman-assess/v1`) reads the chain: code, source verification, upgradeability, who controls the contract, and mint, pause and blocklist powers. Reviews are signed by approved reviewers and must point at specific runs or findings (`npx stuntman review`). Rules: [`src/tiers.ts`](src/tiers.ts), [`src/assess.ts`](src/assess.ts), [`src/score.ts`](src/score.ts).
 
 ## Badge and marketplace check
 
@@ -294,6 +304,8 @@ stuntman witness [off]           Witnessed practice on Stuntman's server
 stuntman score [address] [--verify]   The agent score, recomputed from signed takes
 stuntman test [spec] [--publish]      Test an app or protocol; --init writes a spec
 stuntman evidence <root|folder> [--verify]   Check a published or local run
+stuntman project register [spec]      Put a project in the explorer, tested daily by Stuntman
+stuntman review <project> ...         Approved reviewers: a signed review of specific evidence
 stuntman send --to <address> [--value <eth>] [--data 0x...]
 stuntman reset --yes
 stuntman doctor                  What your RPC supports
@@ -327,7 +339,7 @@ Deployments are simulated on the latest block at the address a real deployment w
 
 ## Roadmap
 
-Out now: practice wallet and RPC, swaps and stock tokens, contract deployments, witnessed records with signed scorecards and the leaderboard, a deterministic agent score anyone can recompute, `stuntman test` for apps and protocols with a public evidence archive anchored on chain, gauntlet and graduation, bad-day stress testing, safety limits enforced live with `stuntman/guard`, app adapters (Xochi, Attesta, Robinhood Agentic Trading, Memoria, x402) and the framework integrations above.
+Out now: practice wallet and RPC, swaps and stock tokens, contract deployments, witnessed records with signed scorecards and the leaderboard, a deterministic agent score anyone can recompute, `stuntman test` for apps and protocols with a public evidence archive anchored on chain, the explorer of projects Stuntman tests daily, gauntlet and graduation, bad-day stress testing, safety limits enforced live with `stuntman/guard`, app adapters (Xochi, Attesta, Robinhood Agentic Trading, Memoria, x402) and the framework integrations above.
 
 Next:
 

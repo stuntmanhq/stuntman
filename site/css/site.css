@@ -1742,6 +1742,110 @@ a.take-id,
   color: var(--red);
 }
 
+/* Explorer */
+.tier {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: 999px;
+  vertical-align: middle;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+}
+h1 .tier {
+  font-size: 0.8rem;
+  margin-left: 8px;
+}
+.tier-tested {
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--yellow);
+}
+.tier-proven {
+  background: var(--yellow);
+  color: #000;
+  box-shadow: none;
+}
+.track {
+  display: inline-flex;
+  gap: 3px;
+  vertical-align: middle;
+}
+.track i {
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--yellow);
+}
+.track i.no {
+  background: var(--red);
+}
+.track-row {
+  margin-top: 16px;
+}
+.sev {
+  display: inline-block;
+  min-width: 4.5em;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.sev-warn {
+  color: var(--yellow);
+}
+.sev-risk {
+  color: var(--red);
+}
+.reqs,
+.findings {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 20px;
+  display: grid;
+  gap: 10px;
+}
+.reqs .hint {
+  display: block;
+  font-size: 0.875rem;
+}
+.req-mark {
+  display: inline-block;
+  min-width: 4.5em;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.reqs .pass .req-mark {
+  color: var(--yellow);
+}
+.reqs .fail .req-mark {
+  color: var(--dim);
+}
+.req-head {
+  margin: 20px 0 0;
+  font-size: 0.95rem;
+}
+.contract {
+  margin: 0 0 20px;
+}
+.contract p {
+  overflow-wrap: anywhere;
+}
+.row-desc {
+  display: block;
+  font-size: 0.85rem;
+  max-width: 38ch;
+}
+.tiers-key dt {
+  display: flex;
+  align-items: center;
+}
+
 /* Reckless agent demo */
 .blowup .blowup-out {
   margin-top: 20px;

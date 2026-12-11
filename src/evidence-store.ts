@@ -22,7 +22,7 @@ import {
   sha256Of,
   type RunManifest,
 } from './evidence.js';
-import { projectScore, type ProjectScore, type RunSummary } from './score.js';
+import type { RunSummary } from './score.js';
 import { statementDigest } from './verify.js';
 import { agentTake, proofFor, WitnessError, type WitnessEnv } from './witness.js';
 
@@ -45,6 +45,8 @@ export interface EvidenceRecord {
   takes: { checked: number; witnessed: boolean };
   /** Artifacts whose bytes the archive keeps (the rest keep their hashes only). */
   stored: number[];
+  /** Run by Stuntman itself on its schedule, not by the project. Only these count toward a tier. */
+  independent?: true;
 }
 
 export interface StoredEvidence {
@@ -55,7 +57,7 @@ export interface StoredEvidence {
   manifest: RunManifest;
 }
 
-const summaryOf = (m: RunManifest): RunSummary => ({ root: m.root, suite: m.suite, at: m.at, ...m.totals });
+export const summaryOf = (m: RunManifest): RunSummary => ({ root: m.root, suite: m.suite, at: m.at, ...m.totals });
 
 /** Publish a test run from a witnessed agent (its witness key is the secret). */
 export async function publishEvidence(env: WitnessEnv, secret: string, body: unknown): Promise<StoredEvidence & { url: string; existing: boolean }> {
@@ -108,6 +110,12 @@ export async function publishEvidence(env: WitnessEnv, secret: string, body: unk
     stored.push({ i, b64: f.base64 });
   }
 
+  const out = await archive(env, m, stored, getAddress(account), false, m.witnessed ? cited.length : 0);
+  return { ...out, url, existing: false };
+}
+
+/** Signs a run record, stores it with its artifacts and queues its digest for the daily root. */
+export async function archive(env: WitnessEnv, m: RunManifest, stored: { i: number; b64: string }[], publisher: string, independent: boolean, takesChecked: number): Promise<StoredEvidence> {
   const record: EvidenceRecord = {
     kind: EVIDENCE_KIND,
     v: 1,
@@ -117,10 +125,11 @@ export async function publishEvidence(env: WitnessEnv, secret: string, body: unk
     suite: m.suite,
     at: m.at,
     publishedAt: new Date().toISOString(),
-    publisher: getAddress(account),
+    publisher,
     totals: m.totals,
-    takes: { checked: m.witnessed ? cited.length : 0, witnessed: m.witnessed },
+    takes: { checked: takesChecked, witnessed: m.witnessed },
     stored: stored.map((s) => s.i).sort((a, b) => a - b),
+    ...(independent ? { independent: true as const } : {}),
   };
   const digest = statementDigest(record);
   const signer = privateKeyToAccount(env.witnessKey);
@@ -128,12 +137,12 @@ export async function publishEvidence(env: WitnessEnv, secret: string, body: unk
   await env.kv.pipeline([
     ['SET', `w:ev:${m.root}`, JSON.stringify(out)],
     ...stored.map((s) => ['SET', `w:evart:${m.root}:${s.i}`, s.b64]),
-    ['RPUSH', `w:project:${m.project}`, JSON.stringify(summaryOf(m))],
+    ['RPUSH', `w:project:${m.project}`, JSON.stringify({ ...summaryOf(m), ...(independent ? { independent: true } : {}) })],
     ['SADD', 'w:projects', m.project],
     ['RPUSH', 'w:leaves', digest],
     ['INCRBY', 'w:evpending', 1],
   ]);
-  return { ...out, url, existing: false };
+  return out;
 }
 
 /** A published run, with where its record sits in the daily roots. */
@@ -160,33 +169,4 @@ export async function getArtifact(env: WitnessEnv, root: string, index: number):
   if (!raw || !b64) return null;
   const ref = (JSON.parse(raw) as StoredEvidence).manifest.artifacts[index];
   return ref ? { bytes: base64ToBytes(b64), type: ref.type, name: ref.name } : null;
-}
-
-export interface ProjectView {
-  project: string;
-  owner: string | null;
-  score: ProjectScore;
-  runs: RunSummary[];
-}
-
-/** A project's published runs, newest first, and its score. */
-export async function getProject(env: WitnessEnv, slug: string): Promise<ProjectView | null> {
-  if (!isSlug(slug)) return null;
-  const [rows, owner] = (await env.kv.pipeline([
-    ['LRANGE', `w:project:${slug}`, -500, -1],
-    ['GET', `w:project:${slug}:owner`],
-  ])) as [string[] | null, string | null];
-  if (!rows?.length) return null;
-  const runs = rows.map((r) => JSON.parse(r) as RunSummary);
-  return { project: slug, owner: owner && isAddress(owner) ? getAddress(owner) : null, score: projectScore(runs), runs: [...runs].reverse() };
-}
-
-export async function listProjects(env: WitnessEnv): Promise<{ project: string; score: number; runs: number; last: string | null }[]> {
-  const slugs = (((await env.kv.cmd<string[]>('SMEMBERS', 'w:projects')) ?? []) as string[]).slice(0, 500);
-  const out = [];
-  for (const s of slugs) {
-    const p = await getProject(env, s);
-    if (p) out.push({ project: s, score: p.score.score, runs: p.score.inputs.runs, last: p.runs[0]?.at ?? null });
-  }
-  return out.sort((a, b) => b.score - a.score || (b.last ?? '').localeCompare(a.last ?? ''));
 }

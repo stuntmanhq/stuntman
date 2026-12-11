@@ -48,6 +48,11 @@ export interface StepSpec {
 export interface TestSpec {
   project: string;
   suite?: string;
+  /** For the explorer: the project's name, site, a line about it and its contracts. */
+  name?: string;
+  url?: string;
+  description?: string;
+  contracts?: string[];
   steps: StepSpec[];
 }
 
@@ -64,6 +69,8 @@ export interface RunnerDeps {
     send(to: string | undefined, data: string | undefined, value: string | undefined): Promise<{ ok: boolean; text: string }>;
     swap(from: string, to: string, amount: string, slippage?: number): Promise<{ ok: boolean; text: string }>;
   };
+  /** Why screenshot steps are skipped when there is no screenshot function. */
+  screenshotSkip?: string;
   /** Takes a screenshot; null when Playwright is not installed. */
   screenshot?: ((url: string, opts: { waitMs: number; fullPage: boolean }) => Promise<{ png: Uint8Array; text: string; status: number | null }>) | null;
   env?: Record<string, string | undefined>;
@@ -84,6 +91,10 @@ export function checkSpec(spec: unknown): TestSpec {
   if (!s || typeof s !== 'object') throw new SpecError('The test spec must be a JSON object.');
   if (!isSlug(s.project)) throw new SpecError('"project" must be a slug: lowercase letters, digits and dashes, for example "my-dex".');
   if (s.suite !== undefined && !isSlug(s.suite)) throw new SpecError('"suite" must be a slug: lowercase letters, digits and dashes.');
+  if (s.name !== undefined && (typeof s.name !== 'string' || !s.name.trim() || s.name.length > 60)) throw new SpecError('"name" must be text, up to 60 characters.');
+  if (s.url !== undefined && !/^https:\/\/[^\s]{3,200}$/.test(String(s.url))) throw new SpecError('"url" must start with https://.');
+  if (s.description !== undefined && (typeof s.description !== 'string' || s.description.length > 280)) throw new SpecError('"description" must be text, up to 280 characters.');
+  if (s.contracts !== undefined && (!Array.isArray(s.contracts) || s.contracts.length > 10 || s.contracts.some((c) => !isAddress(c)))) throw new SpecError('"contracts" must list up to 10 contract addresses.');
   if (!Array.isArray(s.steps) || s.steps.length === 0) throw new SpecError('"steps" must list at least one step.');
   if (s.steps.length > 50) throw new SpecError('A run has at most 50 steps.');
   s.steps.forEach((st, i) => {
@@ -173,8 +184,8 @@ export interface RunOutput {
   files: { name: string; bytes: Uint8Array }[];
 }
 
-/** Runs every step in order. A failing step does not stop the run. */
-export async function runTests(spec: TestSpec, outRoot: string, deps: RunnerDeps): Promise<RunOutput> {
+/** Runs every step in order. A failing step does not stop the run. With outRoot null, nothing is written. */
+export async function runTests(spec: TestSpec, outRoot: string | null, deps: RunnerDeps): Promise<RunOutput> {
   checkSpec(spec);
   const fetcher = deps.fetcher ?? fetch;
   const env = deps.env ?? process.env;
@@ -261,7 +272,7 @@ export async function runTests(spec: TestSpec, outRoot: string, deps: RunnerDeps
       } else if (type === 'screenshot') {
         if (!deps.screenshot) {
           r.status = 'skipped';
-          r.reason = 'Playwright is not installed. Run "npm i -D playwright && npx playwright install chromium" to capture screenshots.';
+          r.reason = deps.screenshotSkip ?? 'Playwright is not installed. Run "npm i -D playwright && npx playwright install chromium" to capture screenshots.';
         } else {
           const s = st.screenshot!;
           const shot = await deps.screenshot(fillEnv(s.url, env), { waitMs: s.waitMs ?? 1000, fullPage: s.fullPage ?? false });
@@ -302,6 +313,7 @@ export async function runTests(spec: TestSpec, outRoot: string, deps: RunnerDeps
     totals,
   };
   const manifest: RunManifest = { ...body, root: runRoot(body) };
+  if (outRoot === null) return { manifest, dir: '', files };
   const dir = join(outRoot, `${at.replace(/[:.]/g, '-')}-${manifest.root.slice(2, 10)}`);
   mkdirSync(dir, { recursive: true });
   for (const f of files) writeFileSync(join(dir, f.name), f.bytes);

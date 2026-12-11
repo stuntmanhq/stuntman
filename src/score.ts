@@ -135,6 +135,8 @@ export interface RunSummary {
   passed: number;
   failed: number;
   skipped: number;
+  /** Run by Stuntman on its schedule. */
+  independent?: boolean;
 }
 
 export interface ProjectScore {
