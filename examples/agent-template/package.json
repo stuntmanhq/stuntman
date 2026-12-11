@@ -9,6 +9,6 @@
     "viem": "^2.21.0"
   },
   "devDependencies": {
-    "stuntman": "^0.7.0"
+    "stuntman": "^0.8.0"
   }
 }
