@@ -558,6 +558,13 @@ npx stuntman project my-dex        <span class="c"># where it stands, rule by ru
       <p><strong>Safety assessment</strong> (<code>stuntman-assess/v1</code>), from chain reads anyone can repeat, for each listed contract: is there code; is the source verified on the explorer; is it an upgradeable proxy (EIP-1967 slots or upgrade functions); who controls it (<code>owner()</code> or the proxy admin) and whether that is a single wallet or a contract; and whether the bytecode carries mint, pause or blocklist functions. Findings are OK, Note, Warning or Risk. Risk means no code, code a single wallet can replace, or a mint function a single wallet controls. The assessment is signed and anchored like a run, and repeated daily.</p>
       <p><strong>Reviews</strong> come only from approved reviewers, signed with their own keys, and must point at specific run roots or assessment digests for the project. A project can't review itself. The witness countersigns each review and anchors it.</p>
 <pre class="code"><code>npx stuntman review my-dex --verdict pass --text "What I checked and found" --refs 0x&lt;run root&gt;,0x&lt;assessment digest&gt;</code></pre>
+      <h3 id="claim">Projects Stuntman added</h3>
+      <p>Stuntman also adds projects itself, testing them only through their public pages, APIs and contracts. Their pages say so: added by Stuntman, not run by the project's team. Stuntman pays for their runs, and Stuntman's own accounts never review.</p>
+      <p>A team can claim its page by signing from the wallet that controls one of the listed contracts (its <code>owner()</code>, or the proxy admin; smart accounts sign through EIP-1271). The page, its spec and its history move to the team's witnessed agent, which pays for runs from then on. The claim is signed by the witness and anchored.</p>
+<pre class="code"><code>npx stuntman project claim my-dex --contract 0xListedContract --claimant 0xOwnerWallet
+<span class="c"># sign the printed message with the owner wallet, then:</span>
+npx stuntman project claim my-dex --contract 0xListedContract --claimant 0xOwnerWallet --at &lt;time&gt; --signature 0x...</code></pre>
+      <p>A contract nobody controls on chain can't prove a claim; contact Stuntman instead.</p>
       <p>The score on a project page (<code>stuntman-project-score/v1</code>) comes from Stuntman's runs only: 70% the average pass rate of the latest run of each suite (skipped steps don't count), 30% the share of the last 20 runs that passed every step. The rules are in <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/tiers.ts" rel="noopener">src/tiers.ts</a>, <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/assess.ts" rel="noopener">src/assess.ts</a> and <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/score.ts" rel="noopener">src/score.ts</a>. JSON: <code>/api/witness/project?project=</code>, <code>/api/witness/projects</code>.</p>
 
       <h2 id="marketplaces">For marketplaces</h2>
@@ -609,6 +616,7 @@ stuntman test [spec] [--publish]   <span class="c"># test an app or protocol fro
 stuntman evidence &lt;root|folder&gt; [--verify]   <span class="c"># check a published or local run</span>
 stuntman project register [spec]   <span class="c"># put a project in the explorer, tested daily by Stuntman</span>
 stuntman review &lt;project&gt; ...     <span class="c"># approved reviewers: a signed review of specific evidence</span>
+stuntman project claim &lt;name&gt; ... <span class="c"># a team takes over a project Stuntman added</span>
 stuntman partner new &lt;id&gt; --api &lt;url&gt;   <span class="c"># a new app adapter (in a clone of the repo)</span>
 stuntman stress volatile           <span class="c"># practice on a bad day</span>
 stuntman limits set ...            <span class="c"># safety limits, exported for live trading</span>

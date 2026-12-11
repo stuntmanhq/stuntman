@@ -10,7 +10,7 @@
 //   w:review:<digest>      marks a review as stored
 import { getAddress, isAddress, recoverMessageAddress, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { assessContract, ASSESS_VERSION, chainReader, worstOf, type ContractAssessment, type Severity } from './assess.js';
+import { assessContract, ASSESS_VERSION, chainReader, controllerOf, worstOf, type ContractAssessment, type Severity } from './assess.js';
 import { ARTIFACT_MAX_BYTES, ARTIFACTS_MAX, ARTIFACTS_MAX_BYTES, isSlug, type RunManifest } from './evidence.js';
 import { archive } from './evidence-store.js';
 import { practiceActions } from './practice.js';
@@ -28,7 +28,25 @@ export interface RegisteredProject {
   spec: TestSpec;
   owner: string;
   registeredAt: string;
+  /** Set when the project's team took over a project Stuntman added. */
+  claimed?: { by: string; contract: string; at: string; digest: Hex };
 }
+
+export interface ClaimStatement {
+  kind: 'stuntman-claim';
+  v: 1;
+  chainId: number;
+  project: string;
+  /** One of the project's listed contracts. */
+  contract: string;
+  /** The wallet that controls that contract (owner or proxy admin), which signs. */
+  claimant: string;
+  /** The witnessed agent that will own the project from now on. */
+  newOwner: string;
+  at: string;
+}
+
+const isHouse = (env: WitnessEnv, a: string | null | undefined) => !!a && (env.house ?? []).includes(a.toLowerCase());
 
 export interface SignedAssessment {
   record: { kind: 'stuntman-assessment'; v: 1; version: string; chainId: number; project: string; at: string; contracts: ContractAssessment[]; worst: Severity };
@@ -97,7 +115,7 @@ export async function registerProject(env: WitnessEnv, secret: string, body: unk
   const owner = await env.kv.cmd<string | null>('GET', `w:project:${spec.project}:owner`);
   if (owner && owner.toLowerCase() !== account.toLowerCase()) throw new WitnessError(403, `The project "${spec.project}" belongs to ${getAddress(owner)}. Pick another project name.`);
   const prev = await loadProject(env, spec.project);
-  const reg: RegisteredProject = { spec, owner: getAddress(account), registeredAt: prev?.registeredAt ?? new Date().toISOString() };
+  const reg: RegisteredProject = { spec, owner: getAddress(account), registeredAt: prev?.registeredAt ?? new Date().toISOString(), ...(prev?.claimed ? { claimed: prev.claimed } : {}) };
   await env.kv.pipeline([
     ['SET', `w:projspec:${spec.project}`, JSON.stringify(reg)],
     ['SADD', 'w:projects', spec.project],
@@ -202,7 +220,7 @@ export async function submitReview(env: WitnessEnv, body: unknown): Promise<Stor
   if (!(env.reviewers ?? []).includes(who.toLowerCase())) throw new WitnessError(403, 'This address is not an approved reviewer.');
   const reg = await loadProject(env, st.project);
   if (!reg) throw new WitnessError(404, 'This project is not registered.');
-  if (reg.owner.toLowerCase() === who.toLowerCase()) throw new WitnessError(403, 'Projects cannot review themselves.');
+  if (reg.owner.toLowerCase() === who.toLowerCase() || isHouse(env, who)) throw new WitnessError(403, 'Projects cannot review themselves, and Stuntman\'s own accounts do not review.');
   if (st.verdict !== 'pass' && st.verdict !== 'concerns') throw new WitnessError(400, 'verdict must be pass or concerns.');
   if (typeof st.text !== 'string' || st.text.trim().length < 20 || st.text.length > 1000) throw new WitnessError(400, 'text must be 20 to 1000 characters.');
   const age = Date.now() - Date.parse(st.at);
@@ -226,6 +244,45 @@ export async function submitReview(env: WitnessEnv, body: unknown): Promise<Stor
     ['INCRBY', 'w:evpending', 1],
   ]);
   return { ...stored, url: `${env.baseUrl}/p/${st.project}` };
+}
+
+/**
+ * The team takes over a project Stuntman added: the wallet that controls one of
+ * its listed contracts signs a claim naming the witnessed agent that will own it.
+ */
+export async function claimProject(env: WitnessEnv, body: unknown) {
+  const { statement: st, signature } = (body ?? {}) as { statement?: ClaimStatement; signature?: Hex };
+  if (!st || st.kind !== 'stuntman-claim' || st.v !== 1 || typeof signature !== 'string') throw new WitnessError(400, 'Send { statement, signature } with a stuntman-claim statement.');
+  if (st.chainId !== env.chainId) throw new WitnessError(400, `Claims here are for chain ${env.chainId}.`);
+  if (!isAddress(st.contract) || !isAddress(st.claimant) || !isAddress(st.newOwner)) throw new WitnessError(400, 'contract, claimant and newOwner must be addresses.');
+  const age = Date.now() - Date.parse(st.at);
+  if (Number.isNaN(age) || age < -5 * 60_000 || age > 24 * 3600_000) throw new WitnessError(400, 'Submit a claim within a day of signing it.');
+  const reg = await loadProject(env, st.project);
+  if (!reg) throw new WitnessError(404, 'This project is not registered.');
+  if (!isHouse(env, reg.owner)) throw new WitnessError(403, 'Only projects Stuntman added can be claimed. This one is already run by its owner.');
+  if (!(reg.spec.contracts ?? []).some((c) => c.toLowerCase() === st.contract.toLowerCase())) throw new WitnessError(400, 'That contract is not listed for this project.');
+  const reader = env.reader ?? chainReader(env.rpcUrl, EXPLORER, env.fetcher);
+  const controller = await controllerOf(reader, st.contract);
+  if (!controller) throw new WitnessError(403, 'Nobody controls that contract on chain (no owner or admin), so it cannot prove a claim. Contact Stuntman.');
+  if (controller.toLowerCase() !== st.claimant.toLowerCase()) throw new WitnessError(403, `That contract is controlled by ${controller}, so the claim must be signed by it.`);
+  const digest = statementDigest(st);
+  const ok = reader.verifySignature
+    ? await reader.verifySignature(getAddress(st.claimant), digest, signature)
+    : ((await recoverMessageAddress({ message: { raw: digest }, signature }).catch(() => null)) ?? '').toLowerCase() === st.claimant.toLowerCase();
+  if (!ok) throw new WitnessError(401, 'The signature is not from the contract\'s controller.');
+  const newOwner = st.newOwner.toLowerCase();
+  if (!(await env.kv.cmd<string | null>('HGET', `w:agent:${newOwner}`, 'key'))) throw new WitnessError(400, 'newOwner must be a witnessed agent: run "stuntman witness" with it first, since scheduled runs go through it.');
+  const at = new Date().toISOString();
+  const witnessSignature = await privateKeyToAccount(env.witnessKey).signMessage({ message: { raw: digest } });
+  const next: RegisteredProject = { ...reg, owner: getAddress(newOwner), claimed: { by: getAddress(st.claimant), contract: getAddress(st.contract), at, digest } };
+  await env.kv.pipeline([
+    ['SET', `w:projspec:${st.project}`, JSON.stringify(next)],
+    ['SET', `w:project:${st.project}:owner`, newOwner],
+    ['RPUSH', `w:claims:${st.project}`, JSON.stringify({ statement: st, signature, digest, witnessSignature })],
+    ['RPUSH', 'w:leaves', digest],
+    ['INCRBY', 'w:evpending', 1],
+  ]);
+  return { project: st.project, owner: getAddress(newOwner), url: `${env.baseUrl}/p/${st.project}` };
 }
 
 /** The daily job: rerun and reassess every registered project that is due, within a time budget. */
@@ -258,6 +315,9 @@ export interface ProjectView {
   description: string | null;
   owner: string | null;
   registered: boolean;
+  /** Stuntman added it from public endpoints and contracts; the team hasn't taken it over. */
+  addedByStuntman: boolean;
+  claimed: RegisteredProject['claimed'] | null;
   tier: TierResult;
   /** From Stuntman's own runs only; null until there is one. */
   score: ProjectScore | null;
@@ -291,6 +351,8 @@ export async function getProject(env: WitnessEnv, slug: string, now = new Date()
     description: reg?.spec.description ?? null,
     owner: owner && isAddress(owner) ? getAddress(owner) : null,
     registered: !!reg,
+    addedByStuntman: !!reg && isHouse(env, reg.owner),
+    claimed: reg?.claimed ?? null,
     tier: tierOf({ runs, assessment: assessment ? { at: assessment.record.at, worst: assessment.record.worst } : null, reviews: revs.map((r) => ({ at: r.statement.at, verdict: r.statement.verdict })), now }),
     score: own.length ? projectScore(own) : null,
     runs: [...runs].reverse(),
@@ -311,6 +373,7 @@ export interface ExplorerRow {
   worst: Severity | null;
   reviews: number;
   last: string | null;
+  addedByStuntman: boolean;
 }
 
 const TIER_RANK: Record<Tier, number> = { proven: 2, tested: 1, listed: 0 };
@@ -322,7 +385,7 @@ export async function listExplorer(env: WitnessEnv, now = new Date()): Promise<E
     const p = await getProject(env, s, now);
     if (!p) continue;
     const own = p.runs.filter((r) => r.independent).slice(0, 30).reverse();
-    out.push({ project: s, name: p.name, description: p.description, tier: p.tier.tier, score: p.score?.score ?? null, track: own.map((r) => r.failed === 0 && r.passed > 0), worst: p.assessment?.record.worst ?? null, reviews: p.reviews.length, last: p.runs[0]?.at ?? null });
+    out.push({ project: s, name: p.name, description: p.description, tier: p.tier.tier, score: p.score?.score ?? null, track: own.map((r) => r.failed === 0 && r.passed > 0), worst: p.assessment?.record.worst ?? null, reviews: p.reviews.length, last: p.runs[0]?.at ?? null, addedByStuntman: p.addedByStuntman });
   }
   return out.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier] || (b.score ?? -1) - (a.score ?? -1) || (b.last ?? '').localeCompare(a.last ?? ''));
 }

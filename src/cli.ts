@@ -116,6 +116,7 @@ Watch the takes
   stuntman evidence <root> [--verify]  Check a published test run (or a local run folder)
   stuntman project register [spec]     Put a project in the explorer: Stuntman tests it every day
   stuntman project [name]              Where a project stands in the explorer
+  stuntman project claim <name> ...    Take over a project Stuntman added (its contract's owner signs)
   stuntman review <project> ...        Approved reviewers: a signed review of specific evidence
   stuntman badge [--style ready|record|graduated] [--format md|html|url]
                                      The README badge for your public record (witness mode)
@@ -1087,6 +1088,7 @@ async function cmdProject(args: string[], flags: Flags): Promise<void> {
     out(`Explorer page: ${body.url}\nEach scheduled run costs the price of one take in $STUNT credit, plus any takes its steps make.`);
     return;
   }
+  if (args[0] === 'claim') return cmdClaim(args.slice(1), flags);
   const slug = args[0] ?? loadSpecName();
   if (!slug) throw new Error('Usage: stuntman project register [spec]  or  stuntman project <name>');
   const res = await fetch(`${base}/api/witness/project?project=${encodeURIComponent(slug)}`, { signal: AbortSignal.timeout(20_000) });
@@ -1097,6 +1099,37 @@ async function cmdProject(args: string[], flags: Flags): Promise<void> {
   for (const r of p.tier.requirements) out(`  ${r.met ? 'met    ' : 'not yet'}  ${r.tier.padEnd(6)} ${r.label}. ${r.detail}`);
   if (p.status) out(`Last scheduled attempt: ${p.status.note}`);
   out(`${base}/p/${p.project}`);
+}
+
+/**
+ * stuntman project claim <name> --contract 0x..: take over a project Stuntman added.
+ * Prints a message for the contract's controlling wallet to sign; run again with
+ * --at and --signature to send it. The project moves to this witnessed agent.
+ */
+async function cmdClaim(args: string[], flags: Flags): Promise<void> {
+  const project = args[0];
+  const contract = String(flags.contract ?? '');
+  if (!project || !isAddress(contract)) throw new Error('Usage: stuntman project claim <name> --contract <one of its contracts>');
+  const cfg = loadConfig();
+  if (!cfg?.witness) throw new Error('Claiming moves the project to your witnessed agent. Run "npx stuntman witness" first.');
+  const base = witnessBase();
+  const view = (await (await fetch(`${base}/api/witness/project?project=${encodeURIComponent(project)}`, { signal: AbortSignal.timeout(20_000) })).json().catch(() => null)) as ProjectView | null;
+  if (!view?.registered) throw new Error(`${project} is not registered.`);
+  if (!view.addedByStuntman) throw new Error(`${project} is already run by its owner; only projects Stuntman added can be claimed.`);
+  const claimant = typeof flags.claimant === 'string' ? flags.claimant : undefined;
+  const at = typeof flags.at === 'string' ? flags.at : new Date().toISOString();
+  if (!claimant || !isAddress(claimant)) throw new Error('Add --claimant <the wallet that owns or administers the contract>.');
+  const statement = { kind: 'stuntman-claim', v: 1, chainId: cfg.chainId, project, contract: getAddress(contract), claimant: getAddress(claimant), newOwner: getAddress(cfg.account), at };
+  const digest = statementDigest(statement);
+  if (typeof flags.signature !== 'string') {
+    out(`Sign this message with ${getAddress(claimant)} (personal_sign of the 32 bytes, as hex):\n\n  ${digest}\n`);
+    out(`Then send it within a day:\n  npx stuntman project claim ${project} --contract ${getAddress(contract)} --claimant ${getAddress(claimant)} --at ${at} --signature <signature>`);
+    return;
+  }
+  const res = await fetch(`${base}/api/witness/claim`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ statement, signature: flags.signature }), signal: AbortSignal.timeout(30_000) });
+  const body = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+  if (!res.ok || !body?.url) throw new Error(`The claim was not accepted: ${body?.error ?? `the witness answered ${res.status}`}`);
+  out(`Claimed. ${project} now belongs to ${getAddress(cfg.account)}; scheduled runs are paid from its credit. ${body.url}`);
 }
 
 function loadSpecName(): string | undefined {

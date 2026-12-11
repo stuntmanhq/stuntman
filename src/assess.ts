@@ -27,6 +27,18 @@ export interface ChainReader {
   call(address: Hex, data: Hex): Promise<Hex | undefined>;
   /** true verified, false not verified, null unknown. */
   verified(address: Hex): Promise<boolean | null>;
+  /** Checks a signature by a wallet or a smart account (EIP-1271). */
+  verifySignature?(address: Hex, digest: Hex, signature: Hex): Promise<boolean>;
+}
+
+const OWNER_SELECTOR = '0x8da5cb5b';
+
+/** Who controls a contract: owner(), else the EIP-1967 proxy admin. Null when nobody does. */
+export async function controllerOf(read: ChainReader, address: string): Promise<Hex | null> {
+  const a = getAddress(address);
+  const raw = await read.call(a, OWNER_SELECTOR).catch(() => undefined);
+  const owner = raw && raw.length >= 66 ? slotAddress(raw) : null;
+  return owner ?? slotAddress(await read.storage(a, ADMIN_SLOT));
 }
 
 const IMPL_SLOT = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc';
@@ -112,6 +124,7 @@ export function chainReader(rpcUrl: string, explorer: string, fetcher: typeof fe
     code: (address) => client.getCode({ address }),
     storage: (address, slot) => client.getStorageAt({ address, slot }),
     call: async (address, data) => (await client.call({ to: address, data }).catch(() => ({ data: undefined }))).data,
+    verifySignature: (address, digest, signature) => client.verifyMessage({ address, message: { raw: digest }, signature }).catch(() => false),
     async verified(address) {
       const res = await fetcher(`${explorer}/api/v2/smart-contracts/${address}`, { signal: AbortSignal.timeout(10_000) });
       if (res.status === 404) return false;

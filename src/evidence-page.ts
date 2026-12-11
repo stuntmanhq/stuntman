@@ -131,6 +131,13 @@ export function renderProjectPage(template: string, base: string, slug: string, 
     <p class="kicker"><a href="/explorer">Explorer</a></p>
     <h1>${esc(p.name)} ${tierChip(p.tier.tier)}</h1>
     <p class="lede">${p.description ? esc(p.description) : 'A project in the Stuntman explorer.'}${p.url ? ` <a href="${esc(p.url)}" rel="noopener nofollow">${esc(p.url.replace(/^https:\/\//, ''))}</a>` : ''}</p>
+    ${
+      p.addedByStuntman
+        ? `<p class="added-note">Added by Stuntman. Not run by this project's team: Stuntman tests it from its public pages, APIs and contracts. Are you the team? <a href="/docs#claim">Claim this page</a>.</p>`
+        : p.claimed
+          ? `<p class="added-note">Claimed by the project's team on ${esc(when(p.claimed.at))}, proven by ${esc(short(p.claimed.by))}, which controls <span class="mono">${esc(short(p.claimed.contract))}</span>.</p>`
+          : ''
+    }
   </div>
   <div class="wrap record">
     <section class="panel" aria-labelledby="tier-title">
@@ -166,7 +173,7 @@ export function renderProjectPage(template: string, base: string, slug: string, 
     </table></div>`
         : '<p class="hint">No runs yet.</p>'
     }
-    ${p.owner ? `<p class="hint">Registered by <a href="/a/${esc(p.owner)}">${esc(short(p.owner))}</a>. Raw: <a href="/api/witness/project?project=${esc(p.project)}">JSON</a>.</p>` : ''}
+    ${p.owner ? `<p class="hint">${p.addedByStuntman ? 'Added by Stuntman' : 'Registered by'} <a href="/a/${esc(p.owner)}">${esc(short(p.owner))}</a>. Raw: <a href="/api/witness/project?project=${esc(p.project)}">JSON</a>.</p>` : ''}
   </div>
 </main>`;
   const title = `${p.name}: ${TIER_LABEL[p.tier.tier]}${p.score ? `, score ${p.score.score}/100` : ''}`;
@@ -181,7 +188,7 @@ export function renderExplorerPage(template: string, base: string, rows: Explore
         ${rows
           .map(
             (r) =>
-              `<tr><td><a href="/p/${esc(r.project)}">${esc(r.name)}</a>${r.description ? `<span class="row-desc hint">${esc(r.description)}</span>` : ''}</td><td>${tierChip(r.tier)}</td><td>${r.score === null ? '<span class="hint">None yet</span>' : n(r.score)}</td><td>${track(r.track)}</td><td>${r.worst ? sev(r.worst) : '<span class="hint">Not assessed</span>'}</td><td>${n(r.reviews)}</td></tr>`,
+              `<tr><td><a href="/p/${esc(r.project)}">${esc(r.name)}</a>${r.description ? `<span class="row-desc hint">${esc(r.description)}</span>` : ''}${r.addedByStuntman ? '<span class="row-desc hint">Added by Stuntman, not the team</span>' : ''}</td><td>${tierChip(r.tier)}</td><td>${r.score === null ? '<span class="hint">None yet</span>' : n(r.score)}</td><td>${track(r.track)}</td><td>${r.worst ? sev(r.worst) : '<span class="hint">Not assessed</span>'}</td><td>${n(r.reviews)}</td></tr>`,
           )
           .join('\n        ')}
       </tbody>
@@ -199,6 +206,7 @@ export function renderExplorerPage(template: string, base: string, rows: Explore
       <dt>${tierChip('tested')}</dt><dd>Stuntman ran its tests in the last 3 days, and every step passed.</dd>
       <dt>${tierChip('proven')}</dt><dd>Tested for 30 days with 90% of runs clean, no risk findings, and reviewed with no open concerns.</dd>
     </dl>
+    <p class="hint">Some projects are added by Stuntman itself and tested from their public pages, APIs and contracts; they say so. Their teams can claim them.</p>
     ${body}
   </div>
 </main>`;

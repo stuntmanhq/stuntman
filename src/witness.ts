@@ -60,6 +60,8 @@ export interface WitnessEnv {
   fetcher?: typeof fetch;
   /** Chain reads for safety assessments. Replaceable in tests. */
   reader?: import('./assess.js').ChainReader;
+  /** Stuntman's own accounts (STUNTMAN_HOUSE): projects they register are labelled as added by Stuntman, and can be claimed. */
+  house?: string[];
   /** Let scheduled project runs reach local addresses. Tests only. */
   allowLocalFetch?: boolean;
   /** Addresses allowed to publish project reviews (STUNTMAN_REVIEWERS). */
@@ -85,6 +87,7 @@ export function witnessEnvFromProcess(kv: KV, env: Record<string, string | undef
     chainId: Number(env.STUNTMAN_CHAIN_ID || DEFAULT_CHAIN_ID),
     launch: launchSettings(env),
     baseUrl: (env.STUNTMAN_BASE_URL || 'https://stuntmanhq.xyz').replace(/\/$/, ''),
+    house: (env.STUNTMAN_HOUSE ?? '').split(',').map((a) => a.trim().toLowerCase()).filter((a) => /^0x[0-9a-f]{40}$/.test(a)),
     reviewers: (env.STUNTMAN_REVIEWERS ?? '').split(',').map((a) => a.trim().toLowerCase()).filter((a) => /^0x[0-9a-f]{40}$/.test(a)),
   };
 }

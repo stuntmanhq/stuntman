@@ -1841,6 +1841,13 @@ h1 .tier {
   font-size: 0.85rem;
   max-width: 38ch;
 }
+.added-note {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-left: 2px solid var(--yellow);
+  color: var(--muted);
+  max-width: 70ch;
+}
 .tiers-key dt {
   display: flex;
   align-items: center;

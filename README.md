@@ -181,7 +181,7 @@ Each run lands in `.stuntman/runs/<run>/`: `run.json` with every step, check, ta
 - **Tested:** Stuntman ran its tests in the last 3 days and the latest run passed every step.
 - **Proven:** tested for 30 days with 90% of runs clean, a recent safety assessment with no risk findings, and a passing review from an approved reviewer.
 
-A tier drops as soon as a rule stops holding. The safety assessment (`stuntman-assess/v1`) reads the chain: code, source verification, upgradeability, who controls the contract, and mint, pause and blocklist powers. Reviews are signed by approved reviewers and must point at specific runs or findings (`npx stuntman review`). Rules: [`src/tiers.ts`](src/tiers.ts), [`src/assess.ts`](src/assess.ts), [`src/score.ts`](src/score.ts).
+Stuntman also adds projects itself, tested only through their public pages, APIs and contracts; their pages say "Added by Stuntman", and the team can take one over by signing from the wallet that controls a listed contract (`npx stuntman project claim`). A tier drops as soon as a rule stops holding. The safety assessment (`stuntman-assess/v1`) reads the chain: code, source verification, upgradeability, who controls the contract, and mint, pause and blocklist powers. Reviews are signed by approved reviewers and must point at specific runs or findings (`npx stuntman review`). Rules: [`src/tiers.ts`](src/tiers.ts), [`src/assess.ts`](src/assess.ts), [`src/score.ts`](src/score.ts).
 
 ## Badge and marketplace check
 
@@ -306,6 +306,7 @@ stuntman test [spec] [--publish]      Test an app or protocol; --init writes a s
 stuntman evidence <root|folder> [--verify]   Check a published or local run
 stuntman project register [spec]      Put a project in the explorer, tested daily by Stuntman
 stuntman review <project> ...         Approved reviewers: a signed review of specific evidence
+stuntman project claim <name> ...     A team takes over a project Stuntman added
 stuntman send --to <address> [--value <eth>] [--data 0x...]
 stuntman reset --yes
 stuntman doctor                  What your RPC supports

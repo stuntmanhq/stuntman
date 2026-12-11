@@ -127,6 +127,10 @@
       "destination": "/api/witness/proof?kind=register&key=:key"
     },
     {
+      "source": "/api/witness/claim",
+      "destination": "/api/witness/proof?kind=claim"
+    },
+    {
       "source": "/api/witness/review",
       "destination": "/api/witness/proof?kind=review"
     },

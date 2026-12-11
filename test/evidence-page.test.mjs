@@ -35,7 +35,7 @@ describe('evidence pages', () => {
     const now = new Date();
     const runs = [{ root, suite: 'smoke', at: now.toISOString(), passed: 3, failed: 0, skipped: 0, independent: true }];
     const assessment = { record: { version: 'stuntman-assess/v1', at: now.toISOString(), worst: 'warn', contracts: [{ address: acct, worst: 'warn', findings: [{ check: 'verified', severity: 'warn', detail: 'Source code is not verified on the explorer.' }] }] }, digest: `0x${'02'.repeat(32)}` };
-    const view = { project: 'demo', name: 'Demo <App>', url: 'https://demo.example', description: 'Swaps.', owner: acct, registered: true, tier: tierOf({ runs, assessment: { at: now.toISOString(), worst: 'warn' }, reviews: [], now }), score: projectScore(runs), runs, assessment, reviews: [], status: null };
+    const view = { project: 'demo', name: 'Demo <App>', url: 'https://demo.example', description: 'Swaps.', owner: acct, registered: true, addedByStuntman: true, claimed: null, tier: tierOf({ runs, assessment: { at: now.toISOString(), worst: 'warn' }, reviews: [], now }), score: projectScore(runs), runs, assessment, reviews: [], status: null };
     const p = renderProjectPage(template, 'https://x', 'demo', view);
     assert.equal(p.status, 200);
     assert.match(p.html, /Demo &lt;App&gt; <span class="tier tier-tested">Tested<\/span>/);
@@ -43,6 +43,7 @@ describe('evidence pages', () => {
     assert.match(p.html, /Source code is not verified/);
     assert.match(p.html, /<td>Stuntman<\/td>/);
     assert.match(p.html, /No reviews yet/);
+    assert.match(p.html, /Added by Stuntman. Not run by this project's team/);
     assert.equal(renderProjectPage(template, 'https://x', 'demo', null).status, 404);
     const ex = renderExplorerPage(template, 'https://x', [{ project: 'demo', name: 'Demo', description: 'Swaps.', tier: 'tested', score: 100, track: [true, false], worst: 'warn', reviews: 0, last: now.toISOString() }]);
     assert.match(ex.html, /href="\/p\/demo"/);

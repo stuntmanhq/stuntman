@@ -4,7 +4,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createPublicClient, createWalletClient, http as viemHttp, parseEther, parseAbi, recoverMessageAddress } from 'viem';
+import { createPublicClient, getAddress, createWalletClient, http as viemHttp, parseEther, parseAbi, recoverMessageAddress } from 'viem';
 import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -226,6 +226,8 @@ describe('witness mode in the CLI and MCP tools', () => {
             out = await E.publishEvidence(env, req.url.split('/')[2], body);
           } else if (/^\/w\/[0-9a-f]{48}\/project$/.test(req.url)) {
             out = await X.registerProject(env, req.url.split('/')[2], body);
+          } else if (req.url === '/api/witness/claim') {
+            out = await X.claimProject(env, body);
           } else if (req.url === '/api/witness/review') {
             out = await X.submitReview(env, body);
           } else if (req.url.startsWith('/api/witness/project?')) {
@@ -604,6 +606,28 @@ describe('witness mode in the CLI and MCP tools', () => {
     const rows = await X.listExplorer(env);
     assert.equal(rows[0].project, 'witness-registry');
     assert.deepEqual(rows[0].track, [true]);
+
+    // Added by Stuntman: labelled, and the team can take it over by signing from the contract's owner wallet.
+    const cliAccount = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).account;
+    env.house = [cliAccount.toLowerCase()];
+    p = await X.getProject(env, 'witness-registry');
+    assert.equal(p.addedByStuntman, true);
+    const teamWallet = privateKeyToAccount(generatePrivateKey());
+    const teamAgent = getAddress('0x00000000000000000000000000000000000fee11');
+    await env.kv.cmd('HSET', `w:agent:${teamAgent.toLowerCase()}`, 'account', teamAgent.toLowerCase(), 'key', 'cd'.repeat(24));
+    env.reader = { ...env.reader, call: async (_a, data) => (data === '0x8da5cb5b' ? `0x${'0'.repeat(24)}${teamWallet.address.slice(2).toLowerCase()}` : undefined) };
+    const claim = { kind: 'stuntman-claim', v: 1, chainId: chain.id, project: 'witness-registry', contract: '0x000000000000000000000000000000000000dEaD', claimant: teamWallet.address, newOwner: teamAgent, at: new Date().toISOString() };
+    await assert.rejects(X.claimProject(env, { statement: claim, signature: await sign(stranger, claim) }), /not from the contract/);
+    const wrong = { ...claim, claimant: stranger.address };
+    await assert.rejects(X.claimProject(env, { statement: wrong, signature: await sign(stranger, wrong) }), /controlled by/);
+    const done = await X.claimProject(env, { statement: claim, signature: await sign(teamWallet, claim) });
+    assert.equal(done.owner, teamAgent);
+    p = await X.getProject(env, 'witness-registry');
+    assert.equal(p.addedByStuntman, false);
+    assert.equal(p.claimed.by, teamWallet.address);
+    assert.equal(p.owner, teamAgent);
+    await assert.rejects(X.claimProject(env, { statement: claim, signature: await sign(teamWallet, claim) }), /already run by its owner/);
+    env.house = [];
     rmSync(dir, { recursive: true, force: true });
   });
 
