@@ -16,3 +16,12 @@ for (const file of ['../site/docs.html', '../README.md']) {
   const after = before.replace(/stuntman connect \[[a-z|]+\]/g, connectLine);
   if (after !== before) writeFileSync(url, after);
 }
+
+// Projects Stuntman adds to the explorer itself: their test files live in explorer/, in public.
+import { readdirSync } from 'node:fs';
+const houseDir = new URL('../explorer/', import.meta.url);
+const house = readdirSync(houseDir)
+  .filter((f) => f.endsWith('.json'))
+  .sort()
+  .map((f) => JSON.parse(readFileSync(new URL(f, houseDir), 'utf8')));
+writeFileSync(new URL('../dist/house-projects.js', import.meta.url), `// Generated from explorer/*.json by scripts/postbuild.mjs.\nexport default ${JSON.stringify(house)};\n`);

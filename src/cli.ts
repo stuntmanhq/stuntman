@@ -116,7 +116,7 @@ Watch the takes
   stuntman score [address] [--verify]  The agent score from signed takes; --verify recomputes it
   stuntman test [spec] [--publish]     Test an app, tool or protocol from stuntman.test.json; --init writes one
   stuntman evidence <root> [--verify]  Check a published test run (or a local run folder)
-  stuntman project register [spec]     Put a project in the explorer: Stuntman tests it every day
+  stuntman project register [spec]     Put a project in the explorer: Stuntman tests it every day (--dry-run first)
   stuntman project [name]              Where a project stands in the explorer
   stuntman project claim <name> ...    Take over a project Stuntman added (its contract's owner signs)
   stuntman review <project> ...        Approved reviewers: a signed review of specific evidence
@@ -1089,8 +1089,21 @@ async function cmdProject(args: string[], flags: Flags): Promise<void> {
     const file = resolve(args[1] ?? TEST_SPEC);
     if (!existsSync(file)) throw new Error(`No ${basename(file)} here. Write one with: npx stuntman test --init`);
     const spec = checkSpec(JSON.parse(readFileSync(file, 'utf8')));
-    if (!flags.json) out(`Registering ${spec.project}. Stuntman runs its tests now, then every day.`);
-    const res = await fetch(`${cfg.witness.replace(/\/$/, '')}/project`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec }), signal: AbortSignal.timeout(150_000) });
+    const dryRun = !!flags['dry-run'];
+    if (!flags.json) out(dryRun ? `Dry run of ${spec.project}: Stuntman runs it the way its schedule would, and stores nothing.` : `Registering ${spec.project}. Stuntman runs its tests now, then every day.`);
+    const res = await fetch(`${cfg.witness.replace(/\/$/, '')}/project`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec, ...(dryRun ? { dryRun: true } : {}) }), signal: AbortSignal.timeout(150_000) });
+    if (dryRun) {
+      const dry = (await res.json().catch(() => null)) as { totals?: { passed: number; failed: number; skipped: number }; steps?: { name: string; status: string; reason?: string; failed: string[] }[]; error?: string } | null;
+      if (!res.ok || !dry?.totals) throw new Error(`The dry run failed: ${dry?.error ?? `the witness answered ${res.status}`}`);
+      if (flags.json) return out(JSON.stringify(dry, null, 2));
+      out(`${dry.totals.passed} passed, ${dry.totals.failed} failed, ${dry.totals.skipped} skipped.`);
+      for (const st of dry.steps ?? []) {
+        if (st.status === 'passed') continue;
+        out(`  ${st.status === 'skipped' ? 'SKIP' : 'FAIL'}  ${st.name}${st.reason ? `: ${st.reason}` : ''}`);
+        for (const f of st.failed) out(`        ${f}`);
+      }
+      return;
+    }
     const body = (await res.json().catch(() => null)) as { url?: string; run?: { totals?: { passed: number; failed: number; skipped: number }; skipped?: string; root?: string }; assessment?: { worst: string } | null; error?: string } | null;
     if (!res.ok || !body?.url) throw new Error(`Registering failed: ${body?.error ?? `the witness answered ${res.status}`}`);
     if (flags.json) return out(JSON.stringify(body, null, 2));

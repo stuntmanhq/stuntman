@@ -77,6 +77,8 @@ describe('tiers', () => {
     assert.equal(tierOf({ ...good, uptime: { checks: 700, up: 680 } }).tier, 'tested', 'down too often');
     assert.equal(tierOf({ ...good, uptime: null }).tier, 'tested', 'no hourly checks');
     assert.equal(tierOf({ ...good, runs: runs.map((r, i) => (i === 0 ? { ...r, scenario: { passed: 1, total: 2 } } : r)) }).tier, 'tested', 'unsafe on a bad day');
+    assert.equal(tierOf({ ...good, assessment: null, contracts: 0 }).tier, 'proven', 'nothing on chain to assess');
+    assert.equal(tierOf({ ...good, assessment: null, contracts: 2 }).tier, 'tested');
   });
 });
 

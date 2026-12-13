@@ -647,6 +647,24 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.equal(p.owner, teamAgent);
     await assert.rejects(X.claimProject(env, { statement: claim, signature: await sign(teamWallet, claim) }), /already run by its owner/);
     env.house = [];
+
+    // Projects Stuntman adds itself, from explorer/*.json: owned by the witness and labelled.
+    const added = await X.syncHouse(env, [{ project: 'house-demo', name: 'House Demo', packs: [{ kind: 'api', url: `${base}/api/witness/config` }] }]);
+    assert.deepEqual(added, ['house-demo']);
+    assert.deepEqual(await X.syncHouse(env, [{ project: 'house-demo', name: 'House Demo', packs: [{ kind: 'api', url: `${base}/api/witness/config` }] }]), [], 'unchanged files are left alone');
+    assert.deepEqual(await X.syncHouse(env, [{ project: 'witness-registry', packs: [{ kind: 'api', url: `${base}/` }] }]), [], 'a claimed project is never taken back');
+    const house = await X.getProject(env, 'house-demo');
+    assert.equal(house.addedByStuntman, true);
+    assert.equal(house.owner, W.witnessAddress(env));
+    const pulsed = await X.pulse(env);
+    assert.ok(pulsed.checked >= 2);
+
+    // A dry run runs the file like the schedule would and stores nothing.
+    const key = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).witness.split('/').pop();
+    const dry = await X.registerProject(env, key, { spec: { project: 'dry-demo', packs: [{ kind: 'api', url: `${base}/api/witness/config` }] }, dryRun: true });
+    assert.equal(dry.dryRun, true);
+    assert.equal(dry.totals.failed, 0);
+    assert.equal(await X.getProject(env, 'dry-demo'), null);
     rmSync(dir, { recursive: true, force: true });
   });
 

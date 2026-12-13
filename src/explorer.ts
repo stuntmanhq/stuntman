@@ -49,7 +49,39 @@ export interface ClaimStatement {
   at: string;
 }
 
-const isHouse = (env: WitnessEnv, a: string | null | undefined) => !!a && (env.house ?? []).includes(a.toLowerCase());
+/** Stuntman's own: the witness itself, plus any STUNTMAN_HOUSE accounts. */
+const isHouse = (env: WitnessEnv, a: string | null | undefined) => !!a && (a.toLowerCase() === privateKeyToAccount(env.witnessKey).address.toLowerCase() || (env.house ?? []).includes(a.toLowerCase()));
+
+/**
+ * Projects Stuntman adds itself, from explorer/*.json in the repo. They're owned
+ * by the witness, tested only through public pages, APIs and contracts, and
+ * labelled as added by Stuntman. A project its team has claimed is left alone.
+ */
+export async function syncHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<string[]> {
+  const list = specs ?? ((await import('./house-projects.js' as string).catch(() => ({ default: [] }))) as { default: TestSpec[] }).default;
+  const witness = privateKeyToAccount(env.witnessKey).address;
+  const fresh: string[] = [];
+  for (const raw of list) {
+    let spec: TestSpec;
+    try {
+      spec = checkSpec(raw);
+    } catch {
+      continue;
+    }
+    await env.kv.cmd('SET', `w:project:${spec.project}:owner`, witness.toLowerCase(), 'NX');
+    const owner = await env.kv.cmd<string | null>('GET', `w:project:${spec.project}:owner`);
+    if (!isHouse(env, owner)) continue;
+    const prev = await loadProject(env, spec.project);
+    if (prev && JSON.stringify(prev.spec) === JSON.stringify(spec)) continue;
+    const reg: RegisteredProject = { spec, owner: witness, registeredAt: prev?.registeredAt ?? new Date().toISOString() };
+    await env.kv.pipeline([
+      ['SET', `w:projspec:${spec.project}`, JSON.stringify(reg)],
+      ['SADD', 'w:projects', spec.project],
+    ]);
+    fresh.push(spec.project);
+  }
+  return fresh;
+}
 
 export interface SignedAssessment {
   record: { kind: 'stuntman-assessment'; v: 1; version: string; chainId: number; project: string; at: string; contracts: ContractAssessment[]; worst: Severity };
@@ -130,6 +162,11 @@ export async function registerProject(env: WitnessEnv, secret: string, body: unk
   await env.kv.cmd('SET', `w:project:${spec.project}:owner`, account, 'NX');
   const owner = await env.kv.cmd<string | null>('GET', `w:project:${spec.project}:owner`);
   if (owner && owner.toLowerCase() !== account.toLowerCase()) throw new WitnessError(403, `The project "${spec.project}" belongs to ${getAddress(owner)}. Pick another project name.`);
+  if ((body as { dryRun?: unknown }).dryRun === true) {
+    // A dry run: Stuntman runs the file exactly as it would on schedule, and stores nothing.
+    const out = await executeSpec(env, spec);
+    return { project: spec.project, dryRun: true as const, totals: out.manifest.totals, steps: out.manifest.steps.map((st) => ({ name: st.name, status: st.status, reason: st.reason, failed: st.checks.filter((c) => !c.pass).map((c) => c.label) })) };
+  }
   const prev = await loadProject(env, spec.project);
   const reg: RegisteredProject = { spec, owner: getAddress(account), registeredAt: prev?.registeredAt ?? new Date().toISOString(), ...(prev?.claimed ? { claimed: prev.claimed } : {}) };
   await env.kv.pipeline([
@@ -139,6 +176,22 @@ export async function registerProject(env: WitnessEnv, secret: string, body: unk
   const assessment = spec.contracts?.length ? await assessProject(env, spec.project) : null;
   const run = await runIndependent(env, spec.project);
   return { project: spec.project, url: `${env.baseUrl}/p/${spec.project}`, assessment: assessment?.record ?? null, run };
+}
+
+/** Runs a spec the way Stuntman's schedule does: public addresses only, practice in throwaway wallets, no secrets. */
+async function executeSpec(env: WitnessEnv, spec: TestSpec) {
+  // Practice steps run in a throwaway wallet, so they touch nobody's record.
+  const sandbox = (stress?: Scenario) => (env.sandbox ?? sandboxPractice)(env.rpcUrl, env.chainId, stress ? { stress } : {});
+  const practice = allSteps(spec).some((st) => st.tx || st.swap || st.trap || (st.rpc && !st.rpc.url)) ? await sandbox() : undefined;
+  return runTests(spec, null, {
+    practice,
+    stressed: (sc) => sandbox(sc),
+    screenshot: null,
+    screenshotSkip: SCREENSHOT_SKIP,
+    fetcher: publicFetch(env),
+    env: {},
+    runner: 'stuntman-witness',
+  });
 }
 
 /** Stuntman runs a registered project's tests itself, as the owner's witnessed agent, and archives the run. */
@@ -153,20 +206,9 @@ export async function runIndependent(env: WitnessEnv, slug: string): Promise<{ r
     await note(env, slug, 'Not enough $STUNT credit for a scheduled run. Top up with "stuntman credits".');
     return { skipped: 'Not enough $STUNT credit for a scheduled run.' };
   }
-  // Practice steps run in a throwaway wallet, so they touch nobody's record.
-  const sandbox = (stress?: Scenario) => (env.sandbox ?? sandboxPractice)(env.rpcUrl, env.chainId, stress ? { stress } : {});
-  const practice = allSteps(reg.spec).some((st) => st.tx || st.swap || st.trap || (st.rpc && !st.rpc.url)) ? await sandbox() : undefined;
   let out;
   try {
-    out = await runTests(reg.spec, null, {
-      practice,
-      stressed: (sc) => sandbox(sc),
-      screenshot: null,
-      screenshotSkip: SCREENSHOT_SKIP,
-      fetcher: publicFetch(env),
-      env: {},
-      runner: 'stuntman-witness',
-    });
+    out = await executeSpec(env, reg.spec);
   } catch (e) {
     const why = e instanceof SpecError && /env\./.test(e.message) ? 'The spec needs secrets (${env.NAME}), which scheduled runs do not have. Use public endpoints for scheduled steps.' : (e as Error).message;
     await note(env, slug, why);
@@ -313,6 +355,12 @@ function pulseUrls(spec: TestSpec): string[] {
 
 /** The hourly job: is each registered project's site and API up? */
 export async function pulse(env: WitnessEnv) {
+  // New or changed house projects get their first run now rather than at the next daily job.
+  const fresh = await syncHouse(env).catch(() => [] as string[]);
+  for (const slug of fresh) {
+    await runIndependent(env, slug).catch(() => null);
+    await assessProject(env, slug).catch(() => null);
+  }
   const slugs = ((await env.kv.cmd<string[]>('SMEMBERS', 'w:projects')) ?? []).sort();
   const f = publicFetch(env);
   const done: { project: string; up: boolean }[] = [];
@@ -340,7 +388,7 @@ export async function pulse(env: WitnessEnv) {
       done.push({ project: slug, up: sample.up });
     }),
   );
-  return { checked: done.length, down: done.filter((d) => !d.up).map((d) => d.project) };
+  return { checked: done.length, down: done.filter((d) => !d.up).map((d) => d.project), added: fresh };
 }
 
 async function uptimeOf(env: WitnessEnv, slug: string, now = new Date()) {
@@ -369,6 +417,7 @@ async function signUptime(env: WitnessEnv, slug: string) {
 /** The daily job: rerun and reassess every registered project that is due, within a time budget. */
 export async function runScheduled(env: WitnessEnv, budgetMs = 180_000) {
   const started = Date.now();
+  await syncHouse(env).catch(() => []);
   const slugs = ((await env.kv.cmd<string[]>('SMEMBERS', 'w:projects')) ?? []).sort();
   const done: { project: string; result: unknown }[] = [];
   for (const slug of slugs) {
@@ -442,7 +491,7 @@ export async function getProject(env: WitnessEnv, slug: string, now = new Date()
     registered: !!reg,
     addedByStuntman: !!reg && isHouse(env, reg.owner),
     claimed: reg?.claimed ?? null,
-    tier: tierOf({ runs, assessment: assessment ? { at: assessment.record.at, worst: assessment.record.worst } : null, reviews: revs.map((r) => ({ at: r.statement.at, verdict: r.statement.verdict })), changes, uptime, now }),
+    tier: tierOf({ runs, assessment: assessment ? { at: assessment.record.at, worst: assessment.record.worst } : null, reviews: revs.map((r) => ({ at: r.statement.at, verdict: r.statement.verdict })), changes, uptime, contracts: reg?.spec.contracts?.length ?? 0, now }),
     score: own.length ? projectScore(own) : null,
     runs: [...runs].reverse(),
     assessment,

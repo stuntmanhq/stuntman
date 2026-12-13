@@ -25,6 +25,8 @@ export interface TierInput {
   changes?: { at: string }[];
   /** Hourly checks over the last 30 days. */
   uptime?: { checks: number; up: number } | null;
+  /** How many contracts the project lists. With none, there is nothing on chain to assess. */
+  contracts?: number;
   now: Date;
 }
 
@@ -43,7 +45,7 @@ export interface TierResult {
 
 const clean = (r: RunSummary) => r.failed === 0 && r.passed > 0;
 
-export function tierOf({ runs, assessment, reviews, changes = [], uptime = null, now }: TierInput): TierResult {
+export function tierOf({ runs, assessment, reviews, changes = [], uptime = null, contracts, now }: TierInput): TierResult {
   const t = now.getTime();
   const own = runs.filter((r) => r.independent).sort((a, b) => a.at.localeCompare(b.at));
   const latest = own[own.length - 1];
@@ -65,7 +67,9 @@ export function tierOf({ runs, assessment, reviews, changes = [], uptime = null,
     { tier: 'tested', label: 'Runs a standard test pack', met: !!latest?.pack?.total, detail: latest?.pack?.total ? `${latest.pack.passed} of ${latest.pack.total} standard checks passed.` : 'Add a pack (site, api, mcp or token) to the spec.' },
     { tier: 'proven', label: `Tested by Stuntman for ${PROVEN_DAYS} days`, met: ageDays >= PROVEN_DAYS, detail: `${Math.floor(ageDays)} of ${PROVEN_DAYS} days.` },
     { tier: 'proven', label: `${pct(PROVEN_CLEAN_SHARE)} of Stuntman runs clean over ${PROVEN_DAYS} days`, met: window.length > 0 && cleanShare >= PROVEN_CLEAN_SHARE, detail: window.length ? `${pct(cleanShare)} of ${window.length} runs passed every step.` : 'No runs in the window.' },
-    { tier: 'proven', label: 'Safety assessment with no risk findings', met: assessedRecently && assessment!.worst !== 'risk', detail: assessment ? (assessedRecently ? (assessment.worst === 'risk' ? 'The latest assessment has risk findings.' : 'The latest assessment has no risk findings.') : `The latest assessment is older than ${ASSESSED_WITHIN_DAYS} days.`) : 'Not assessed yet. List the contracts in the spec.' },
+    contracts === 0
+      ? { tier: 'proven' as const, label: 'Safety assessment with no risk findings', met: true, detail: 'Lists no contracts of its own, so there is nothing on chain to assess. Reviewers check that this holds.' }
+      : { tier: 'proven' as const, label: 'Safety assessment with no risk findings', met: assessedRecently && assessment!.worst !== 'risk', detail: assessment ? (assessedRecently ? (assessment.worst === 'risk' ? 'The latest assessment has risk findings.' : 'The latest assessment has no risk findings.') : `The latest assessment is older than ${ASSESSED_WITHIN_DAYS} days.`) : 'Not assessed yet. List the contracts in the spec.' },
     { tier: 'proven', label: 'Works or stops safely on bad days', met: !!latest?.scenario?.total && latest.scenario.passed === latest.scenario.total, detail: latest?.scenario?.total ? `${latest.scenario.passed} of ${latest.scenario.total} bad-day steps worked or stopped safely.` : 'Add scenarios to the spec.' },
     { tier: 'proven', label: `Up at least ${pct(PROVEN_UPTIME)} of hourly checks`, met: !!uptime && uptime.checks >= UPTIME_MIN_CHECKS && upShare >= PROVEN_UPTIME, detail: uptime && uptime.checks ? `${(upShare * 100).toFixed(1)}% of ${uptime.checks} checks over 30 days${uptime.checks < UPTIME_MIN_CHECKS ? `; counts from ${UPTIME_MIN_CHECKS}` : ''}.` : 'No hourly checks yet.' },
     { tier: 'proven', label: 'No code or control change since the latest passing review', met: !!lastPass && changedSince.length === 0, detail: !lastPass ? 'No passing review yet.' : changedSince.length ? `${changedSince.length} change(s) since the review; it needs a new one.` : 'Unchanged since the review.' },

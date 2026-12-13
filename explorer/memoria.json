@@ -1,0 +1,29 @@
+{
+  "project": "memoria",
+  "name": "Memoria",
+  "url": "https://www.memoriaagent.site",
+  "description": "Shared, permissioned memory for AI agents over MCP, with memories signed for the agent that saved them.",
+  "suite": "public",
+  "contracts": ["0xc84b411cae3b86eec20e9699256be7c43b17bd35"],
+  "packs": [
+    { "kind": "site", "url": "https://www.memoriaagent.site" },
+    { "kind": "api", "url": "https://memoria-production-586fcd68.up.railway.app/health" }
+  ],
+  "steps": [
+    {
+      "name": "Server reports ok",
+      "http": { "url": "https://memoria-production-586fcd68.up.railway.app/health" },
+      "expect": { "json": { "status": "ok" } }
+    },
+    {
+      "name": "MCP server refuses requests without an API key",
+      "http": { "url": "https://www.memoriaagent.site/mcp", "method": "POST", "headers": { "content-type": "application/json", "accept": "application/json, text/event-stream" }, "body": { "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} } },
+      "expect": { "status": "4xx" }
+    },
+    {
+      "name": "Docs load",
+      "http": { "url": "https://www.memoriaagent.site/docs.html" },
+      "expect": { "status": "2xx", "maxMs": 3000 }
+    }
+  ]
+}

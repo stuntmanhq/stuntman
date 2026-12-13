@@ -1,0 +1,29 @@
+{
+  "project": "attesta",
+  "name": "Attesta",
+  "url": "https://attestagpu.xyz",
+  "description": "GPU rentals for AI agents on Robinhood Chain, billed in 15-minute intervals and paid in USDG through Bull streams.",
+  "suite": "public",
+  "contracts": ["0x2a0296d585fc878ff7f64134ef49223702e1b468"],
+  "packs": [
+    { "kind": "site", "url": "https://attestagpu.xyz" },
+    { "kind": "api", "url": "https://api.attestagpu.xyz/v1/health" }
+  ],
+  "steps": [
+    {
+      "name": "Health check reports ok on Robinhood Chain",
+      "http": { "url": "https://api.attestagpu.xyz/v1/health" },
+      "expect": { "json": { "status": "ok", "chainId": 4663 } }
+    },
+    {
+      "name": "GPU catalog lists its machines",
+      "http": { "url": "https://api.attestagpu.xyz/v1/skus" },
+      "expect": { "json": { "skus.0.gpus_min": { "exists": true } }, "maxMs": 3000 }
+    },
+    {
+      "name": "Offers list answers",
+      "http": { "url": "https://api.attestagpu.xyz/v1/offers" },
+      "expect": { "json": { "offers": { "exists": true } }, "maxMs": 3000 }
+    }
+  ]
+}

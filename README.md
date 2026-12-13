@@ -181,7 +181,7 @@ Each run lands in `.stuntman/runs/<run>/`: `run.json` with every step, check, ta
 
 ## Explorer
 
-[stuntmanhq.xyz/explorer](https://stuntmanhq.xyz/explorer) lists projects Stuntman tests itself. `npx stuntman project register` registers a test file: Stuntman's server runs it now and every day (practice steps in a throwaway wallet), checks its site and endpoints every hour, and assesses the contracts it lists. Each scheduled run costs one take in $STUNT credit. Stuntman also adds projects itself, tested only through their public pages, APIs and contracts; their pages say "Added by Stuntman", and the team can take one over by signing from the wallet that controls a listed contract (`npx stuntman project claim`).
+[stuntmanhq.xyz/explorer](https://stuntmanhq.xyz/explorer) lists projects Stuntman tests itself. `npx stuntman project register` registers a test file: Stuntman's server runs it now and every day (practice steps in a throwaway wallet), checks its site and endpoints every hour, and assesses the contracts it lists. Each scheduled run costs one take in $STUNT credit. `--dry-run` runs it the way the schedule would and stores nothing. Stuntman also adds projects itself (test files in [`explorer/`](explorer)), tested only through their public pages, APIs and contracts; their pages say "Added by Stuntman", and the team can take one over by signing from the wallet that controls a listed contract (`npx stuntman project claim`).
 
 - **Listed:** registered or published a run.
 - **Tested:** Stuntman ran its tests in the last 3 days, the latest run passed every step, and it includes a standard pack.
