@@ -14,6 +14,13 @@ import { getEvidence, publishEvidence } from '../../dist/evidence-store.js';
 import { claimProject, getProject, listExplorer, registerProject, submitReview } from '../../dist/explorer.js';
 import { claimSignIn, claimStart, claimVerify } from '../../dist/claim-web.js';
 import { allow, body, run, witnessEnv } from '../_lib.js';
+import { dangerouslyDeleteByTag } from '@vercel/functions';
+
+// After a claim, drop the cached project page and explorer so the change shows at once.
+const fresh = async (out) => {
+  if (out?.project) await dangerouslyDeleteByTag([`project-${out.project}`, 'projects']).catch((err) => console.error(err));
+  return out;
+};
 
 // Registering runs the project's first test, so it can take a while.
 export const config = { maxDuration: 120 };
@@ -27,8 +34,8 @@ export default async function handler(req, res) {
     const env = witnessEnv();
     if (b.step === 'start') return run(res, () => claimStart(env, String(b.project ?? ''), b.address));
     if (b.step === 'signin') return run(res, () => claimSignIn(env, b));
-    if (b.step === 'verify') return run(res, () => claimVerify(env, b));
-    return run(res, () => claimProject(env, b));
+    if (b.step === 'verify') return run(res, () => claimVerify(env, b).then(fresh));
+    return run(res, () => claimProject(env, b).then(fresh));
   }
   if (kind === 'evidence' && req.method === 'POST') {
     return run(res, () => publishEvidence(witnessEnv(), String(req.query.key ?? ''), body(req)));

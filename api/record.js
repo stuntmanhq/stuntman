@@ -8,6 +8,7 @@ import { badgeStyle, renderBadge, renderLeaderboard, renderRecordPage } from '..
 import { recordPreviewSvg } from '../dist/og-image.js';
 import { agentRecord, agentTake, leaderboard, witnessAddress, witnessGraduation, witnessScore, witnessScorecard } from '../dist/witness.js';
 import { witnessEnv } from './_lib.js';
+import { addCacheTag } from '@vercel/functions';
 import { partnerById, partners } from '../dist/partners/index.js';
 import { renderEmbed, renderPartnersPage } from '../dist/partners-page.js';
 import { getArtifact, getEvidence } from '../dist/evidence-store.js';
@@ -145,11 +146,15 @@ async function artifact(req, res) {
   }
 }
 
+// Project pages are tagged so a claim can clear the cached copy at once.
+const tag = (t) => addCacheTag(t).catch(() => {});
+
 async function projectPage(req, res) {
   const slug = String(req.query.project ?? '');
   try {
     const env = witnessEnv();
     inBackground(env);
+    await tag([`project-${slug}`, 'projects']);
     html(res, renderProjectPage(template, BASE, slug, await getProject(env, slug)), 'public, s-maxage=30, stale-while-revalidate=86400');
   } catch (err) {
     console.error(err);
@@ -163,6 +168,7 @@ async function projectsPage(req, res) {
     const env = witnessEnv();
     // New project files from a deploy get their first run on the first view after it.
     inBackground(env);
+    await tag('projects');
     rows = await listExplorer(env);
   } catch (err) {
     console.error(err);
