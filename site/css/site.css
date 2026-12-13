@@ -1988,15 +1988,32 @@ tr.void td {
 .score-parts li.na .part-label {
   color: var(--dim);
 }
-.verified-note {
-  margin-top: 12px;
-  padding: 10px 14px;
-  border-left: 2px solid var(--yellow);
-  color: var(--text);
-  max-width: 70ch;
+.vcheck {
+  display: inline-block;
+  width: 0.62em;
+  height: 0.62em;
+  margin-left: 0.12em;
+  vertical-align: 0.02em;
+  fill: var(--yellow);
+  stroke: var(--yellow-ink);
 }
-.xp-tag.verified {
-  color: var(--yellow);
+.vcheck.small {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  vertical-align: -3px;
+  flex: none;
+}
+.xp-name + .vcheck.small {
+  margin-left: 8px;
+}
+.verified-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 0.95rem;
 }
 .xp-search {
   display: block;

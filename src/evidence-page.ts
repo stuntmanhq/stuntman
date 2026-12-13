@@ -90,6 +90,10 @@ export function renderEvidencePage(template: string, base: string, root: string,
 }
 
 const TIER_LABEL: Record<Tier, string> = { proven: 'Proven', tested: 'Tested', listed: 'Listed' };
+// The verified check: a filled mark next to a project's name once its team has claimed the page.
+const vcheck = (cls = 'vcheck') =>
+  `<svg class="${cls}" viewBox="0 0 20 20" role="img" aria-label="Verified by the team"><title>Verified by the team</title><circle cx="10" cy="10" r="10"/><path d="M5.8 10.4l2.7 2.7 5.7-5.9" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const dayText = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const tierChip = (t: Tier) => `<span class="tier tier-${t}">${TIER_LABEL[t]}</span>`;
 const SEV_LABEL: Record<Severity, string> = { ok: 'OK', note: 'Note', warn: 'Warning', risk: 'Risk' };
 const sev = (s: Severity) => `<span class="sev sev-${s}">${SEV_LABEL[s]}</span>`;
@@ -147,17 +151,19 @@ export function renderProjectPage(template: string, base: string, slug: string, 
   const main = `<main id="main">
   <div class="wrap page-head">
     <p class="kicker"><a href="/explorer">Explorer</a></p>
-    <h1>${esc(p.name)} ${tierChip(p.tier.tier)}</h1>
+    <h1>${esc(p.name)}${p.claimed ? ` ${vcheck()}` : ''} ${tierChip(p.tier.tier)}</h1>
     <p class="lede">${p.description ? esc(p.description) : 'A project in the Stuntman explorer.'}${p.url ? ` <a href="${esc(p.url)}" rel="noopener nofollow">${esc(p.url.replace(/^https:\/\//, ''))}</a>` : ''}</p>
     ${
       p.addedByStuntman
         ? `<p class="added-note">Added by Stuntman and tested through public pages, APIs and contracts.${p.url ? ' Your project? <a href="#claim">Claim this page</a>.' : ''}</p>`
         : p.claimed
-          ? `<p class="verified-note">Verified by the team${
+          ? `<p class="verified-line" title="Claimed by ${esc(p.claimed.by)}">${vcheck('vcheck small')}<span>Verified by the team${
               p.claimed.method === 'website' && p.claimed.site
-                ? ` through ${esc(p.claimed.site.replace(/^https:\/\//, ''))}, claimed by ${esc(short(p.claimed.by))}`
-                : ` with ${esc(short(p.claimed.by))}${p.claimed.contract ? `, which controls <span class="mono">${esc(short(p.claimed.contract))}</span>` : ''}`
-            }, ${esc(when(p.claimed.at).slice(0, 10))}.</p>`
+                ? ` at ${esc(new URL(p.claimed.site).host.replace(/^www\./, ''))}`
+                : p.claimed.contract
+                  ? ` that controls <span class="mono">${esc(short(p.claimed.contract))}</span>`
+                  : ''
+            } on ${esc(dayText(p.claimed.at))}</span></p>`
           : ''
     }
   </div>
@@ -233,7 +239,7 @@ export function renderExplorerPage(template: string, base: string, rows: Explore
     .map(
       (r) => `<li class="xp-item" data-search="${esc(`${r.name} ${r.project} ${r.description ?? ''}`.toLowerCase())}">
         <div class="xp-main">
-          <a class="xp-name" href="/p/${esc(r.project)}">${esc(r.name)}</a>${r.verified ? '<span class="xp-tag verified">Verified by the team</span>' : r.addedByStuntman ? '<span class="xp-tag">Added by Stuntman</span>' : ''}
+          <a class="xp-name" href="/p/${esc(r.project)}">${esc(r.name)}</a>${r.verified ? ` ${vcheck('vcheck small')}` : r.addedByStuntman ? '<span class="xp-tag">Added by Stuntman</span>' : ''}
           ${r.description ? `<p class="xp-desc">${esc(r.description)}</p>` : ''}
         </div>
         <div class="xp-score">
