@@ -147,7 +147,13 @@ async function artifact(req, res) {
 }
 
 // Project pages are tagged so a claim can clear the cached copy at once.
-const tag = (t) => addCacheTag(t).catch(() => {});
+const tag = async (t) => {
+  try {
+    await addCacheTag(t);
+  } catch (err) {
+    console.error('cache tag', err?.message ?? err);
+  }
+};
 
 async function projectPage(req, res) {
   const slug = String(req.query.project ?? '');

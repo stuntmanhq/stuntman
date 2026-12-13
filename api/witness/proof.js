@@ -18,7 +18,11 @@ import { dangerouslyDeleteByTag } from '@vercel/functions';
 
 // After a claim, drop the cached project page and explorer so the change shows at once.
 const fresh = async (out) => {
-  if (out?.project) await dangerouslyDeleteByTag([`project-${out.project}`, 'projects']).catch((err) => console.error(err));
+  try {
+    if (out?.project) await dangerouslyDeleteByTag([`project-${out.project}`, 'projects']);
+  } catch (err) {
+    console.error('cache purge', err?.message ?? err);
+  }
   return out;
 };
 
