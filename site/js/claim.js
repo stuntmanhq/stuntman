@@ -174,6 +174,8 @@ if (box) {
 
   const reset = () => {
     attempt += 1;
+    drop(ready);
+    ready = null;
     closeWc();
     panel.hidden = true;
     panel.replaceChildren();
@@ -212,17 +214,31 @@ if (box) {
     }
   };
 
-  // No wallet in this browser: connect a wallet app with WalletConnect. On a phone the
-  // buttons jump to the wallet and back; on a computer, scan the code with a phone.
-  const signInWithWalletConnect = async () => {
-    const mine = ++attempt;
-    start.hidden = true;
-    panel.hidden = false;
-    panel.replaceChildren(el('p', 'hint', 'Getting your wallet link ready...'));
-    try {
-      await closeWc();
-      const { EthereumProvider, qrcode } = await import('./vendor/walletconnect.js');
-      const provider = await EthereumProvider.init({
+  // The wallet link is made ahead of the tap: the code loads and the link is set up while the
+  // visitor scrolls toward this section, so "Sign in to claim" shows the wallets at once.
+  // A link lasts five minutes, so one older than four is replaced.
+  const LINK_TTL = 4 * 60_000;
+  let ready = null;
+  const drop = (r) => {
+    if (!r) return;
+    r.stale = true;
+    r.provider
+      .then((p) => {
+        try {
+          p.signer?.abortPairingAttempt?.();
+        } catch {
+          /* nothing pending */
+        }
+      })
+      .catch(() => {});
+  };
+  const prepare = () => {
+    if (ready && !ready.stale && Date.now() - ready.at < LINK_TTL) return ready;
+    drop(ready);
+    const r = { at: Date.now(), stale: false, qrcode: null };
+    r.provider = import('./vendor/walletconnect.js').then(async ({ EthereumProvider, qrcode }) => {
+      r.qrcode = qrcode;
+      return EthereumProvider.init({
         projectId: WC_PROJECT,
         optionalChains: [1, 4663],
         rpcMap: { 4663: 'https://rpc.mainnet.chain.robinhood.com' },
@@ -237,10 +253,39 @@ if (box) {
           redirect: { universal: location.href },
         },
       });
+    });
+    r.uri = new Promise((resolve, reject) => {
+      r.connected = r.provider.then((p) => {
+        p.on('display_uri', resolve);
+        return p.connect();
+      });
+      r.connected.catch((err) => {
+        r.stale = true;
+        reject(err);
+      });
+    });
+    r.uri.catch(() => {});
+    ready = r;
+    return r;
+  };
+
+  // No wallet in this browser: connect a wallet app with WalletConnect. On a phone the
+  // buttons jump to the wallet and back; on a computer, scan the code with a phone.
+  const signInWithWalletConnect = async () => {
+    const mine = ++attempt;
+    start.hidden = true;
+    panel.hidden = false;
+    panel.replaceChildren();
+    const r = prepare();
+    const waiting = setTimeout(() => mine === attempt && !wc && panel.replaceChildren(el('p', 'hint', 'Getting your wallet link ready...'), backRow()), 200);
+    try {
+      const [uri, provider] = await Promise.all([r.uri, r.provider]);
+      clearTimeout(waiting);
       if (mine !== attempt) return;
       wc = provider;
-      provider.on('display_uri', (uri) => mine === attempt && showConnect(uri, qrcode));
-      await provider.connect();
+      showConnect(uri, r.qrcode);
+      await r.connected;
+      if (ready === r) ready = null;
       if (mine !== attempt) return;
       const address = provider.accounts[0];
       if (!address) throw new Error('The wallet did not share an account.');
@@ -267,7 +312,9 @@ if (box) {
       actions.append(go);
       panel.replaceChildren(el('p', 'hint', `Connected as ${short(address)}. One more step: sign in to show it is you.`), actions, status);
     } catch (err) {
+      clearTimeout(waiting);
       if (mine !== attempt) return;
+      if (ready === r) ready = null;
       closeWc();
       fail(err);
     }
@@ -336,6 +383,19 @@ if (box) {
   start.addEventListener('click', signIn);
   const s = saved();
   if (s?.token) showCode(s);
+  else if (!window.ethereum) {
+    // Get the wallet link ready before the tap.
+    start.addEventListener('pointerdown', prepare, { once: true });
+    if ('IntersectionObserver' in window) {
+      const seen = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          seen.disconnect();
+          prepare();
+        }
+      }, { rootMargin: '800px 0px' });
+      seen.observe(box);
+    }
+  }
   else if (new URLSearchParams(location.search).get('claim') === '1' && window.ethereum) {
     box.scrollIntoView({ block: 'start' });
     signIn();
