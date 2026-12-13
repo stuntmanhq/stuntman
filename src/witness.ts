@@ -66,6 +66,8 @@ export interface WitnessEnv {
   house?: string[];
   /** A Blockscout API key (STUNTMAN_BLOCKSCOUT_KEY), for checking source verification. */
   blockscoutKey?: string;
+  /** The projects Stuntman adds itself; defaults to explorer/*.json. Replaceable in tests. */
+  houseSpecs?: import('./test-runner.js').TestSpec[];
   /** Let scheduled project runs reach local addresses. Tests only. */
   allowLocalFetch?: boolean;
   /** Addresses allowed to publish project reviews (STUNTMAN_REVIEWERS). */

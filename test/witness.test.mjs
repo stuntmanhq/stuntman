@@ -555,6 +555,7 @@ describe('witness mode in the CLI and MCP tools', () => {
     const reviewer = privateKeyToAccount(generatePrivateKey());
     env.reviewers = [reviewer.address.toLowerCase()];
     env.allowLocalFetch = true;
+    env.houseSpecs = [];
     const fakeFetch = env.fetcher;
     env.fetcher = globalThis.fetch;
     env.reader = { code: async () => '0x6080', storage: async () => `0x${'0'.repeat(64)}`, call: async () => undefined, verified: async () => true };

@@ -97,7 +97,8 @@ async function applyWaivers(env: WitnessEnv, runs: RunSummary[], waivers: Waiver
   );
 }
 
-const houseSpecs = async (): Promise<TestSpec[]> => ((await import('./house-projects.js' as string).catch(() => ({ default: [] }))) as { default: TestSpec[] }).default;
+const houseSpecs = async (env?: WitnessEnv): Promise<TestSpec[]> =>
+  env?.houseSpecs ?? ((await import('./house-projects.js' as string).catch(() => ({ default: [] }))) as { default: TestSpec[] }).default;
 
 /**
  * The first page view after each deploy syncs the house project files and runs
@@ -105,7 +106,7 @@ const houseSpecs = async (): Promise<TestSpec[]> => ((await import('./house-proj
  * or to how Stuntman tests take effect at once. Once per deploy and set of files.
  */
 export async function ensureHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<string[]> {
-  const list = specs ?? (await houseSpecs());
+  const list = specs ?? (await houseSpecs(env));
   if (!list.length) return [];
   const tag = keccak256(toBytes(JSON.stringify([process.env.VERCEL_DEPLOYMENT_ID ?? '', list])));
   if (!(await env.kv.cmd('SET', `w:housesync:${tag}`, new Date().toISOString(), 'NX', 'EX', 30 * 86400))) return [];
@@ -123,7 +124,7 @@ export async function ensureHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<
 }
 
 export async function syncHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<string[]> {
-  const list = specs ?? (await houseSpecs());
+  const list = specs ?? (await houseSpecs(env));
   const witness = privateKeyToAccount(env.witnessKey).address;
   const fresh: string[] = [];
   for (const raw of list) {
