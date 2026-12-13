@@ -9,7 +9,7 @@
 //   GET  /api/witness/projects         every project
 import { WitnessError, proofFor } from '../../dist/witness.js';
 import { getEvidence, publishEvidence } from '../../dist/evidence-store.js';
-import { claimProject, getProject, listExplorer, registerProject, submitReview } from '../../dist/explorer.js';
+import { claimProject, ensureHouse, getProject, listExplorer, registerProject, submitReview } from '../../dist/explorer.js';
 import { allow, body, run, witnessEnv } from '../_lib.js';
 
 // Registering runs the project's first test, so it can take a while.
@@ -47,7 +47,16 @@ export default async function handler(req, res) {
       'public, s-maxage=60',
     );
   }
-  if (kind === 'projects') return run(res, () => listExplorer(witnessEnv()), 'public, s-maxage=120');
+  if (kind === 'projects')
+    return run(
+      res,
+      async () => {
+        const env = witnessEnv();
+        await ensureHouse(env).catch(() => []);
+        return listExplorer(env);
+      },
+      'public, s-maxage=15',
+    );
   return run(
     res,
     async () => {

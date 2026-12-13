@@ -11,7 +11,7 @@ import { witnessEnv } from './_lib.js';
 import { partnerById, partners } from '../dist/partners/index.js';
 import { renderEmbed, renderPartnersPage } from '../dist/partners-page.js';
 import { getArtifact, getEvidence } from '../dist/evidence-store.js';
-import { getProject, listExplorer } from '../dist/explorer.js';
+import { ensureHouse, getProject, listExplorer } from '../dist/explorer.js';
 import { renderEvidencePage, renderExplorerPage, renderProjectPage } from '../dist/evidence-page.js';
 
 const BASE = 'https://stuntmanhq.xyz';
@@ -137,7 +137,9 @@ async function artifact(req, res) {
 async function projectPage(req, res) {
   const slug = String(req.query.project ?? '');
   try {
-    html(res, renderProjectPage(template, BASE, slug, await getProject(witnessEnv(), slug)), 'public, s-maxage=60, stale-while-revalidate=300');
+    const env = witnessEnv();
+    await ensureHouse(env).catch((err) => console.error(err));
+    html(res, renderProjectPage(template, BASE, slug, await getProject(env, slug)), 'public, s-maxage=15, stale-while-revalidate=60');
   } catch (err) {
     console.error(err);
     send(res, 503, 'text/plain; charset=utf-8', 'Projects could not be read right now. Try again in a minute.', 'no-store');
@@ -147,12 +149,18 @@ async function projectPage(req, res) {
 async function projectsPage(req, res) {
   let rows = [];
   try {
-    rows = await listExplorer(witnessEnv());
+    const env = witnessEnv();
+    // New project files from a deploy get their first run on the first view after it.
+    await ensureHouse(env).catch((err) => console.error(err));
+    rows = await listExplorer(env);
   } catch (err) {
     console.error(err);
   }
-  html(res, renderExplorerPage(template, BASE, rows), 'public, s-maxage=120, stale-while-revalidate=600');
+  html(res, renderExplorerPage(template, BASE, rows), 'public, s-maxage=15, stale-while-revalidate=60');
 }
+
+// A first view after a deploy can run new projects' first tests.
+export const config = { maxDuration: 120 };
 
 export default async function handler(req, res) {
   const kind = String(req.query.kind ?? 'record');

@@ -11,7 +11,7 @@
 //   w:changes:<slug>       code, implementation and control changes found, oldest first
 //   w:pulse:<slug>         hourly up checks, oldest first (about 33 days kept)
 //   w:uptime:<slug>        the latest signed uptime summary
-import { getAddress, isAddress, recoverMessageAddress, type Hex } from 'viem';
+import { getAddress, isAddress, keccak256, recoverMessageAddress, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { assessContract, ASSESS_VERSION, chainReader, changesBetween, controllerOf, worstOf, type ContractAssessment, type ContractChange, type Severity } from './assess.js';
 import { ARTIFACT_MAX_BYTES, ARTIFACTS_MAX, ARTIFACTS_MAX_BYTES, isSlug, type RunManifest } from './evidence.js';
@@ -57,8 +57,28 @@ const isHouse = (env: WitnessEnv, a: string | null | undefined) => !!a && (a.toL
  * by the witness, tested only through public pages, APIs and contracts, and
  * labelled as added by Stuntman. A project its team has claimed is left alone.
  */
+const houseSpecs = async (): Promise<TestSpec[]> => ((await import('./house-projects.js' as string).catch(() => ({ default: [] }))) as { default: TestSpec[] }).default;
+
+/**
+ * Runs as soon as a deploy brings new or changed house project files: the first
+ * page view after the deploy syncs them and gives each new one its first run, so
+ * a project appears right away. Once per set of files.
+ */
+export async function ensureHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<string[]> {
+  const list = specs ?? (await houseSpecs());
+  if (!list.length) return [];
+  const tag = keccak256(toBytes(JSON.stringify(list)));
+  if (!(await env.kv.cmd('SET', `w:housesync:${tag}`, new Date().toISOString(), 'NX', 'EX', 30 * 86400))) return [];
+  const fresh = await syncHouse(env, list);
+  for (const slug of fresh) {
+    await runIndependent(env, slug).catch(() => null);
+    await assessProject(env, slug).catch(() => null);
+  }
+  return fresh;
+}
+
 export async function syncHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<string[]> {
-  const list = specs ?? ((await import('./house-projects.js' as string).catch(() => ({ default: [] }))) as { default: TestSpec[] }).default;
+  const list = specs ?? (await houseSpecs());
   const witness = privateKeyToAccount(env.witnessKey).address;
   const fresh: string[] = [];
   for (const raw of list) {
