@@ -53,22 +53,32 @@ describe('agent score', () => {
 });
 
 describe('project score', () => {
-  it('weights latest runs, history, the standard baseline and bad days', () => {
-    const runs = [
-      { root: '0x01', suite: 'swaps', at: '2026-12-01T00:00:00Z', passed: 2, failed: 2, skipped: 0 },
-      { root: '0x02', suite: 'swaps', at: '2026-12-02T00:00:00Z', passed: 4, failed: 0, skipped: 1, pack: { passed: 3, total: 4 }, scenario: { passed: 2, total: 2 } },
-      { root: '0x03', suite: 'api', at: '2026-12-03T00:00:00Z', passed: 1, failed: 1, skipped: 0 },
-    ];
-    const s = projectScore(runs);
-    const v = Object.fromEntries(s.parts.map((p) => [p.name, p.value]));
-    assert.equal(v.latest, 75, 'latest: (100 + 50) / 2');
-    assert.equal(v.history, 33.3, '1 of 3 runs clean');
-    assert.equal(v.baseline, 75);
-    assert.equal(v.badDays, 100);
-    assert.equal(s.score, Math.round(75 * 0.45 + 33.3 * 0.2 + 75 * 0.2 + 100 * 0.15));
-    assert.equal(s.version, 'stuntman-project-score/v2');
-    assert.deepEqual(projectScore([...runs].reverse()), s);
-    assert.equal(projectScore(runs.map(({ pack, scenario, ...r }) => r)).parts.find((p) => p.name === 'baseline').value, 0, 'no pack, no baseline points');
+  const now = new Date('2026-12-31T12:00:00Z');
+  const day = (d) => new Date(now.getTime() - d * 86400_000).toISOString();
+  const clean = (d, extra = {}) => ({ root: `0x${d}a`, suite: 's', at: day(d), passed: 5, failed: 0, skipped: 0, pack: { passed: 3, total: 3 }, latency: 200, ...extra });
+
+  it('takes a month of clean runs, uptime, speed, safety and a review to reach 100', () => {
+    const month = Array.from({ length: 30 }, (_, i) => clean(i));
+    const full = { uptime: { checks: 720, up: 720 }, safety: { warnings: 0, risks: 0 }, contracts: 1, review: 'pass', practiceSteps: 0, now };
+    const best = projectScore(month, full);
+    assert.equal(best.score, 100);
+    assert.equal(best.version, 'stuntman-project-score/v3');
+    assert.equal(best.parts.find((p) => p.name === 'badDays').applies, false, 'no transaction steps: bad days do not apply');
+    // A new project with every check passing is far from 100.
+    const fresh = projectScore([clean(0)], { practiceSteps: 0, contracts: 0, now });
+    assert.ok(fresh.score < 60, `fresh project scored ${fresh.score}`);
+    // Each missing piece costs.
+    assert.ok(projectScore(month, { ...full, review: null }).score <= 90);
+    assert.ok(projectScore(month, { ...full, uptime: { checks: 720, up: 705 } }).score < 100);
+    assert.ok(projectScore(month, { ...full, safety: { warnings: 2, risks: 0 } }).score < 100);
+    assert.ok(projectScore(month.map((r) => ({ ...r, latency: 2500 })), full).score < 100);
+    assert.ok(projectScore(month, { ...full, practiceSteps: 2 }).score < 100, 'bad days apply with transaction steps');
+    // Failing days count against the record; void runs don't count at all.
+    const withBad = [...month.slice(0, 25), ...Array.from({ length: 5 }, (_, i) => clean(25 + i, { failed: 1 }))];
+    assert.equal(projectScore(withBad, full).parts.find((p) => p.name === 'record').value, Math.round(((25 - 5) / 30) * 1000) / 10);
+    const voided = [...month.slice(0, 25), ...Array.from({ length: 5 }, (_, i) => clean(25 + i, { failed: 1, void: 'our fault' }))];
+    assert.equal(projectScore(voided, full).parts.find((p) => p.name === 'record').value, Math.round((25 / 30) * 1000) / 10);
+    assert.deepEqual(projectScore([...month].reverse(), full), best, 'order does not matter');
     assert.equal(projectScore([]).score, 0);
   });
 });

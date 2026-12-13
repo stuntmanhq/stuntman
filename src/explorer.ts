@@ -57,6 +57,10 @@ const isHouse = (env: WitnessEnv, a: string | null | undefined) => !!a && (a.toL
  * by the witness, tested only through public pages, APIs and contracts, and
  * labelled as added by Stuntman. A project its team has claimed is left alone.
  */
+/** Runs declared void, with why (explorer/voided.json): for example a fault on Stuntman's side. */
+const voidedRuns = async (): Promise<Record<string, string>> =>
+  Object.fromEntries((((await import('./voided.js' as string).catch(() => ({ default: [] }))) as { default: { root: string; reason: string }[] }).default).map((v) => [v.root.toLowerCase(), v.reason]));
+
 const houseSpecs = async (): Promise<TestSpec[]> => ((await import('./house-projects.js' as string).catch(() => ({ default: [] }))) as { default: TestSpec[] }).default;
 
 /**
@@ -159,7 +163,7 @@ async function loadProject(env: WitnessEnv, slug: string): Promise<RegisteredPro
   return raw ? (JSON.parse(raw) as RegisteredProject) : null;
 }
 
-/** Scheduled runs reach only public https hosts, never the server's own network. */
+/** Scheduled runs reach only public hosts, never the server's own network. */
 export function publicFetch(env: WitnessEnv): typeof fetch {
   const f = env.fetcher ?? fetch;
   if (env.allowLocalFetch) return f;
@@ -168,7 +172,7 @@ export function publicFetch(env: WitnessEnv): typeof fetch {
     const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     const privateHost =
       h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || /^(127|10|0)\./.test(h) || /^169\.254\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h) || h === '::1' || /^f[cd]/.test(h) || /^fe80/.test(h) || (!h.includes('.') && !h.includes(':'));
-    if (u.protocol !== 'https:' || privateHost) throw new Error(`Scheduled runs only reach public https addresses (not ${u.protocol}//${u.hostname}).`);
+    if (!/^https?:$/.test(u.protocol) || privateHost) throw new Error(`Scheduled runs only reach public addresses (not ${u.protocol}//${u.hostname}).`);
   };
   return (async (input: string | URL | Request, init?: RequestInit) => {
     let url = typeof input === 'string' || input instanceof URL ? String(input) : input.url;
@@ -177,6 +181,7 @@ export function publicFetch(env: WitnessEnv): typeof fetch {
     for (let hop = 0; ; hop++) {
       check(url);
       const res = await f(url, { ...opts, redirect: 'manual' });
+      if (init?.redirect === 'manual') return res;
       const to = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
       if (!to || hop >= 5) return res;
       await res.arrayBuffer().catch(() => null);
@@ -517,14 +522,19 @@ export async function getProject(env: WitnessEnv, slug: string, now = new Date()
     ['LRANGE', `w:changes:${slug}`, -50, -1],
   ])) as [string[] | null, string | null, string | null, string | null, string[] | null, string | null, string[] | null];
   if (!rows?.length && !spec) return null;
-  const runs = (rows ?? []).map((r) => JSON.parse(r) as RunSummary);
+  const voided = await voidedRuns();
+  const runs = (rows ?? []).map((r) => JSON.parse(r) as RunSummary).map((r) => (voided[r.root.toLowerCase()] ? { ...r, void: voided[r.root.toLowerCase()] } : r));
   const reg = spec ? (JSON.parse(spec) as RegisteredProject) : null;
   const assessment = assess ? (JSON.parse(assess) as SignedAssessment) : null;
   const revs = (reviews ?? []).map((r) => JSON.parse(r) as StoredReview);
-  const own = runs.filter((r) => r.independent);
+  const own = runs.filter((r) => r.independent && !r.void);
   const st = status ? (JSON.parse(status) as { at: string; note: string }) : null;
   const changes = (changeRows ?? []).map((r) => JSON.parse(r) as ContractChange);
   const uptime = reg ? await uptimeOf(env, slug, now) : null;
+  const practiceSteps = reg ? allSteps(reg.spec).filter((x) => x.tx || x.swap).length : 0;
+  const contracts = reg?.spec.contracts?.length ?? 0;
+  const lastReview = revs.length ? revs[revs.length - 1].statement.verdict : null;
+  const safety = assessment ? { warnings: assessment.record.contracts.reduce((n, c) => n + c.findings.filter((f) => f.severity === 'warn').length, 0), risks: assessment.record.contracts.reduce((n, c) => n + c.findings.filter((f) => f.severity === 'risk').length, 0) } : null;
   return {
     project: slug,
     name: reg?.spec.name ?? slug,
@@ -534,8 +544,8 @@ export async function getProject(env: WitnessEnv, slug: string, now = new Date()
     registered: !!reg,
     addedByStuntman: !!reg && isHouse(env, reg.owner),
     claimed: reg?.claimed ?? null,
-    tier: tierOf({ runs, assessment: assessment ? { at: assessment.record.at, worst: assessment.record.worst } : null, reviews: revs.map((r) => ({ at: r.statement.at, verdict: r.statement.verdict })), changes, uptime, contracts: reg?.spec.contracts?.length ?? 0, now }),
-    score: own.length ? projectScore(own) : null,
+    tier: tierOf({ runs, assessment: assessment ? { at: assessment.record.at, worst: assessment.record.worst } : null, reviews: revs.map((r) => ({ at: r.statement.at, verdict: r.statement.verdict })), changes, uptime, contracts, practiceSteps, now }),
+    score: own.length ? projectScore(own, { uptime, safety, contracts, review: lastReview, practiceSteps, now }) : null,
     runs: [...runs].reverse(),
     assessment,
     reviews: [...revs].reverse(),
@@ -570,7 +580,7 @@ export async function listExplorer(env: WitnessEnv, now = new Date()): Promise<E
   for (const s of slugs) {
     const p = await getProject(env, s, now);
     if (!p) continue;
-    const own = p.runs.filter((r) => r.independent).slice(0, 30).reverse();
+    const own = p.runs.filter((r) => r.independent && !r.void).slice(0, 30).reverse();
     out.push({ project: s, name: p.name, description: p.description, tier: p.tier.tier, score: p.score?.score ?? null, track: own.map((r) => r.failed === 0 && r.passed > 0), worst: p.assessment?.record.worst ?? null, reviews: p.reviews.length, last: p.runs[0]?.at ?? null, addedByStuntman: p.addedByStuntman, uptime: p.uptime ? p.uptime.up / p.uptime.checks : null });
   }
   return out.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier] || (b.score ?? -1) - (a.score ?? -1) || (b.last ?? '').localeCompare(a.last ?? ''));

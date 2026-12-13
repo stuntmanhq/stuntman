@@ -105,10 +105,10 @@ export function renderProjectPage(template: string, base: string, slug: string, 
       .filter((r) => r.tier === tier)
       .map((r) => `<li class="${r.met ? 'pass' : 'fail'}"><span class="req-mark">${r.met ? 'Met' : 'Not yet'}</span> ${esc(r.label)} <span class="hint">${esc(r.detail)}</span></li>`)
       .join('');
-  const own = p.runs.filter((r) => r.independent);
+  const own = p.runs.filter((r) => r.independent && !r.void);
   const runs = p.runs
     .slice(0, 30)
-    .map((r) => `<tr><td><a class="mono" href="/e/${esc(r.root)}">${esc(r.root.slice(0, 12))}...</a></td><td>${r.independent ? 'Stuntman' : 'Project'}</td><td>${n(r.passed)}</td><td>${n(r.failed)}</td><td>${esc(when(r.at))}</td></tr>`)
+    .map((r) => `<tr${r.void ? ' class="void"' : ''}><td><a class="mono" href="/e/${esc(r.root)}">${esc(r.root.slice(0, 12))}...</a>${r.void ? `<span class="row-desc hint">Void: ${esc(r.void)}</span>` : ''}</td><td>${r.independent ? 'Stuntman' : 'Project'}</td><td>${n(r.passed)}</td><td>${n(r.failed)}</td><td>${esc(when(r.at))}</td></tr>`)
     .join('\n        ');
   const a = p.assessment;
   const recentChanges = p.changes.filter((c) => Date.now() - Date.parse(c.at) < 90 * 86400_000);

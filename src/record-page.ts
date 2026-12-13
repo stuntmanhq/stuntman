@@ -121,10 +121,12 @@ export interface RecordPageInput {
 }
 
 /** The score parts as bars, shared with project pages. */
-export function scoreParts(parts: { label: string; value: number; weight: number; detail: string }[]): string {
+export function scoreParts(parts: { label: string; value: number; weight: number; detail: string; applies?: boolean }[]): string {
   return `<ul class="score-parts">${parts
-    .map(
-      (p) => `<li><span class="part-label">${esc(p.label)} <span class="hint">x${p.weight}%</span></span><span class="bar" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, p.value))}%"></span></span><span class="part-value">${esc(p.value)}</span><span class="part-detail hint">${esc(p.detail)}</span></li>`,
+    .map((p) =>
+      p.applies === false
+        ? `<li class="na"><span class="part-label">${esc(p.label)}</span><span class="bar" aria-hidden="true"></span><span class="part-value hint">n/a</span><span class="part-detail hint">${esc(p.detail)}</span></li>`
+        : `<li><span class="part-label">${esc(p.label)} <span class="hint">x${p.weight}%</span></span><span class="bar" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, p.value))}%"></span></span><span class="part-value">${esc(p.value)}</span><span class="part-detail hint">${esc(p.detail)}</span></li>`,
     )
     .join('')}</ul>`;
 }

@@ -66,10 +66,12 @@ describe('stuntman test', () => {
   it('expands standard packs into the same baseline steps every time', async () => {
     const { packSteps, allSteps } = await import('../dist/test-runner.js');
     const token = '0x00000000000000000000000000000000000000aa';
-    assert.deepEqual(packSteps({ kind: 'site', url: 'https://a.example' }).map((s) => s.pack), ['site', 'site', 'site']);
+    assert.equal(packSteps({ kind: 'site', url: 'https://a.example' }).length, 8);
+    assert.ok(packSteps({ kind: 'site', url: 'https://a.example' }).every((s) => s.pack === 'site'));
+    assert.equal(packSteps({ kind: 'site', url: 'https://a.example' })[1].http.url, 'http://a.example', 'checks the plain http redirect');
     assert.equal(packSteps({ kind: 'token', token }).at(-1).trap.token.toLowerCase(), token);
     const steps = allSteps({ project: 'x', packs: [{ kind: 'api', url: 'https://a.example/v1' }], steps: [{ name: 'mine', http: { url: 'https://a.example' } }] });
-    assert.deepEqual(steps.map((s) => s.name.slice(0, 10)), ['API answer', 'API refuse', 'mine']);
+    assert.deepEqual(steps.map((s) => s.name.slice(0, 10)), ['API answer', 'API refuse', 'API answer', 'mine']);
     assert.throws(() => checkSpec({ project: 'x', packs: [{ kind: 'token' }] }), /token pack needs/);
     assert.throws(() => checkSpec({ project: 'x', scenarios: ['sunny'], steps: [{ name: 'a', http: { url: 'https://a' } }] }), /scenarios/);
   });

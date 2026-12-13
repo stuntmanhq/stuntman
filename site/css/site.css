@@ -1841,6 +1841,12 @@ h1 .tier {
   font-size: 0.85rem;
   max-width: 38ch;
 }
+tr.void td {
+  opacity: 0.55;
+}
+.score-parts li.na .part-label {
+  color: var(--dim);
+}
 .added-note {
   margin-top: 12px;
   padding: 10px 14px;

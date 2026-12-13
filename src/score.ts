@@ -9,14 +9,14 @@ import { keccak256, toBytes, type Hex } from 'viem';
 import { merkleRoot } from './merkle.js';
 
 export const AGENT_SCORE_VERSION = 'stuntman-score/v1';
-export const PROJECT_SCORE_VERSION = 'stuntman-project-score/v2';
+export const PROJECT_SCORE_VERSION = 'stuntman-project-score/v3';
 /** The agent score reads this many of the most recent takes. */
 export const AGENT_WINDOW = 1000;
 /** Takes for full depth credit. */
 const DEPTH_TAKES = 100;
 
 export const AGENT_WEIGHTS = { execution: 40, safety: 25, learning: 20, depth: 15 } as const;
-export const PROJECT_WEIGHTS = { latest: 45, history: 20, baseline: 20, badDays: 15 } as const;
+export const PROJECT_WEIGHTS = { latest: 20, record: 20, baseline: 15, uptime: 10, speed: 5, safety: 10, badDays: 10, review: 10 } as const;
 
 /** The fields of a signed take the score reads. Matches the witness's signed record. */
 export interface ScoredTake {
@@ -141,50 +141,102 @@ export interface RunSummary {
   pack?: { passed: number; total: number };
   /** Steps repeated on bad days. */
   scenario?: { passed: number; total: number };
+  /** Median answer time of the project's http and mcp steps, in ms. */
+  latency?: number;
+  /** Set when a run is void (for example a fault on Stuntman's side), with why. Void runs don't count. */
+  void?: string;
 }
 
 export interface ProjectScore {
   version: typeof PROJECT_SCORE_VERSION;
   score: number;
   grade: AgentScore['grade'];
-  parts: { name: keyof typeof PROJECT_WEIGHTS; label: string; value: number; weight: number; detail: string }[];
+  parts: { name: keyof typeof PROJECT_WEIGHTS; label: string; value: number; weight: number; detail: string; applies: boolean }[];
   inputs: { runs: number; suites: string[]; runsRoot: Hex };
 }
 
+export interface ProjectExtras {
+  /** Hourly checks over 30 days. */
+  uptime?: { checks: number; up: number } | null;
+  /** The latest safety assessment; null when there are contracts but no assessment yet. */
+  safety?: { warnings: number; risks: number } | null;
+  /** How many contracts the project lists. */
+  contracts?: number;
+  /** The latest review's verdict. */
+  review?: 'pass' | 'concerns' | null;
+  /** Whether the project has transaction steps to repeat on bad days. */
+  practiceSteps?: number;
+  now?: Date;
+}
+
 const passRate = (r: RunSummary) => (r.passed + r.failed ? r.passed / (r.passed + r.failed) : 0);
+const clamp = (x: number) => Math.max(0, Math.min(100, x));
+const DAY_MS = 24 * 3600_000;
+/** Clean daily runs for full record credit. */
+const RECORD_DAYS = 30;
 
 /**
- * The project score from Stuntman's own runs (stuntman-project-score/v2):
+ * The project score from Stuntman's own runs and checks (stuntman-project-score/v3).
+ * 100 takes a month of clean daily runs, near-perfect uptime, fast answers, a clean
+ * safety assessment and a passing outside review, on top of passing every check.
  *
- *   latest     average pass rate of the latest run of each suite (skipped steps don't count)
- *   history    share of the last 20 runs, all suites, that passed every step
- *   baseline   pass rate of standard-pack steps in the latest runs; 0 with no pack
- *   badDays    pass rate of bad-day steps in the latest runs; 0 with no scenarios
- *   score      weighted sum (45, 20, 20, 15), rounded
+ *   latest    20  pass rate of the latest run of each suite (skipped steps don't count)
+ *   record    20  days in the last 30 with a clean run, minus days with a failing one; full at 30
+ *   baseline  15  pass rate of standard-pack checks in the latest runs; 0 with no pack
+ *   uptime    10  hourly checks over 30 days: 0 at 95% or less, full at 99.9%; 0 with none
+ *   speed      5  median answer time: full at 300 ms or less, 0 at 3 s or more
+ *   safety    10  100, less 25 per warning; 0 with a risk or no assessment; full with no contracts
+ *   badDays   10  bad-day steps that worked or stopped safely; doesn't apply without transaction steps
+ *   review    10  100 when the latest review passes, else 0
  *
- * Projects that skip the standard packs or bad days give those points up, so a
- * handful of easy checks can't reach a top score.
+ * A part that doesn't apply gives its weight to the others. Void runs are left out.
  */
-export function projectScore(runs: RunSummary[]): ProjectScore {
+export function projectScore(allRuns: RunSummary[], x: ProjectExtras = {}): ProjectScore {
+  const runs = allRuns.filter((r) => !r.void);
+  const now = (x.now ?? new Date()).getTime();
   const ordered = [...runs].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.root < b.root ? -1 : 1));
   const latest = new Map<string, RunSummary>();
   for (const r of ordered) latest.set(r.suite, r);
   const suites = [...latest.keys()].sort();
   const last = suites.map((k) => latest.get(k)!);
   const latestRate = last.length ? (last.reduce((s, r) => s + passRate(r), 0) / last.length) * 100 : 0;
-  const recent = ordered.slice(-20);
-  const clean = recent.filter((r) => r.failed === 0 && r.passed > 0).length;
-  const history = recent.length ? (clean / recent.length) * 100 : 0;
+
+  // The record: each of the last 30 days counts +1 with only clean runs, -1 with a failing one.
+  const days = new Map<string, boolean>();
+  for (const r of ordered) {
+    if (now - Date.parse(r.at) > RECORD_DAYS * DAY_MS) continue;
+    const d = r.at.slice(0, 10);
+    const ok = r.failed === 0 && r.passed > 0;
+    days.set(d, (days.get(d) ?? true) && ok);
+  }
+  const good = [...days.values()].filter(Boolean).length;
+  const bad = days.size - good;
+  const record = clamp(((good - bad) / RECORD_DAYS) * 100);
+
   const sum = (pick: (r: RunSummary) => { passed: number; total: number } | undefined) => last.reduce((a, r) => ({ passed: a.passed + (pick(r)?.passed ?? 0), total: a.total + (pick(r)?.total ?? 0) }), { passed: 0, total: 0 });
   const pack = sum((r) => r.pack);
-  const bad = sum((r) => r.scenario);
-  const pct = (x: { passed: number; total: number }) => (x.total ? (x.passed / x.total) * 100 : 0);
+  const badDay = sum((r) => r.scenario);
+  const pct = (v: { passed: number; total: number }) => (v.total ? (v.passed / v.total) * 100 : 0);
+  const up = x.uptime && x.uptime.checks ? x.uptime.up / x.uptime.checks : null;
+  const uptime = up === null ? 0 : clamp(((up - 0.95) / (0.999 - 0.95)) * 100);
+  const lat = last.map((r) => r.latency).filter((v): v is number => v !== undefined).sort((a, b) => a - b);
+  const median = lat.length ? lat[Math.floor((lat.length - 1) / 2)] : null;
+  const speed = median === null ? 0 : clamp(((3000 - median) / (3000 - 300)) * 100);
+  const noContracts = x.contracts === 0;
+  const safety = noContracts ? 100 : !x.safety ? 0 : x.safety.risks > 0 ? 0 : clamp(100 - 25 * x.safety.warnings);
+  const badDaysApply = (x.practiceSteps ?? 1) > 0;
+
   const parts: ProjectScore['parts'] = [
-    { name: 'latest', label: 'Latest runs', value: round1(latestRate), weight: PROJECT_WEIGHTS.latest, detail: `${suites.length} suite${suites.length === 1 ? '' : 's'}, latest run of each` },
-    { name: 'history', label: 'History', value: round1(history), weight: PROJECT_WEIGHTS.history, detail: `${clean} of the last ${recent.length} runs passed every step` },
-    { name: 'baseline', label: 'Baseline', value: round1(pct(pack)), weight: PROJECT_WEIGHTS.baseline, detail: pack.total ? `${pack.passed} of ${pack.total} standard checks passed` : 'No standard test pack' },
-    { name: 'badDays', label: 'Bad days', value: round1(pct(bad)), weight: PROJECT_WEIGHTS.badDays, detail: bad.total ? `${bad.passed} of ${bad.total} bad-day steps worked or stopped safely` : 'Not tested on bad days' },
+    { name: 'latest', label: 'Latest runs', value: round1(latestRate), weight: PROJECT_WEIGHTS.latest, applies: true, detail: `${suites.length} suite${suites.length === 1 ? '' : 's'}, latest run of each` },
+    { name: 'record', label: 'Record', value: round1(record), weight: PROJECT_WEIGHTS.record, applies: true, detail: `${good} clean day${good === 1 ? '' : 's'}${bad ? `, ${bad} failing` : ''} in the last 30; full credit at 30` },
+    { name: 'baseline', label: 'Baseline', value: round1(pct(pack)), weight: PROJECT_WEIGHTS.baseline, applies: true, detail: pack.total ? `${pack.passed} of ${pack.total} standard checks passed` : 'No standard test pack' },
+    { name: 'uptime', label: 'Uptime', value: round1(uptime), weight: PROJECT_WEIGHTS.uptime, applies: true, detail: up === null ? 'No hourly checks yet' : `${(up * 100).toFixed(2)}% of ${x.uptime!.checks} checks; full credit at 99.9%` },
+    { name: 'speed', label: 'Speed', value: round1(speed), weight: PROJECT_WEIGHTS.speed, applies: true, detail: median === null ? 'No answer times yet' : `Median answer ${median} ms; full credit at 300 ms` },
+    { name: 'safety', label: 'Safety', value: round1(safety), weight: PROJECT_WEIGHTS.safety, applies: true, detail: noContracts ? 'Lists no contracts of its own' : !x.safety ? 'Not assessed yet' : x.safety.risks ? `${x.safety.risks} risk finding(s)` : `${x.safety.warnings} warning(s)` },
+    { name: 'badDays', label: 'Bad days', value: round1(pct(badDay)), weight: PROJECT_WEIGHTS.badDays, applies: badDaysApply, detail: !badDaysApply ? 'No transaction steps to repeat, so this part does not apply' : badDay.total ? `${badDay.passed} of ${badDay.total} bad-day steps worked or stopped safely` : 'Not tested on bad days' },
+    { name: 'review', label: 'Review', value: x.review === 'pass' ? 100 : 0, weight: PROJECT_WEIGHTS.review, applies: true, detail: x.review === 'pass' ? 'The latest outside review passes' : x.review === 'concerns' ? 'The latest review raises concerns' : 'No outside review yet' },
   ];
-  const score = ordered.length ? Math.round(parts.reduce((s, p) => s + (p.value * p.weight) / 100, 0)) : 0;
+  const total = parts.filter((p) => p.applies).reduce((s, p) => s + p.weight, 0);
+  const score = ordered.length ? Math.round(parts.filter((p) => p.applies).reduce((s, p) => s + (p.value * p.weight) / total, 0)) : 0;
   return { version: PROJECT_SCORE_VERSION, score, grade: grade(score), parts, inputs: { runs: ordered.length, suites, runsRoot: merkleRoot(ordered.map((r) => r.root)) } };
 }

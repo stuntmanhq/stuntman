@@ -1,0 +1,10 @@
+[
+  {
+    "root": "0xe751f883edb1080d5af5fafb4035298078668f116c251bdd576daeb165599b3a",
+    "reason": "Stuntman's fault: scheduled runs did not follow redirects yet, so the site checks failed. Fixed the same day."
+  },
+  {
+    "root": "0x8842da10f340b62574b261b6e6bc95df7e0e350a2d6d4b412904b1d7fc3cd988",
+    "reason": "Stuntman's fault: scheduled runs did not follow redirects yet, so the docs check failed. Fixed the same day."
+  }
+]

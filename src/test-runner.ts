@@ -55,11 +55,13 @@ export interface Expect {
   maxLossPct?: number;
   /** mcp: tools that must be listed. */
   tools?: string[];
+  /** http: the page refuses to be framed by other sites (X-Frame-Options or CSP frame-ancestors). */
+  frameProtection?: boolean;
 }
 
 export interface StepSpec {
   name: string;
-  http?: { url: string; method?: string; headers?: Record<string, string>; body?: unknown };
+  http?: { url: string; method?: string; headers?: Record<string, string>; body?: unknown; /** false to see a redirect itself */ follow?: boolean };
   rpc?: { method: string; params?: unknown[]; url?: string };
   tx?: { to?: string; data?: string; value?: string };
   swap?: { from: string; to: string; amount: string; slippage?: number };
@@ -143,19 +145,26 @@ export function packSteps(p: PackSpec): StepSpec[] {
   if (p.kind === 'site') {
     const base = p.url!.replace(/\/$/, '');
     return [
-      tag({ name: 'Site loads over https in under 3 seconds', http: { url: p.url! }, expect: { status: '2xx', maxMs: 3000 } }),
-      tag({ name: 'Site asks browsers to always use https', http: { url: p.url! }, expect: { headers: { 'strict-transport-security': { exists: true } } } }),
-      tag({ name: 'A missing page is answered without a server error', http: { url: `${base}/stuntman-check-missing-page` }, expect: { status: '<500' } }),
+      tag({ name: 'Site loads over https in under 1.5 seconds', http: { url: p.url! }, expect: { status: '2xx', maxMs: 1500 } }),
+      tag({ name: 'Plain http redirects to https', http: { url: p.url!.replace(/^https:/, 'http:'), follow: false }, expect: { status: '3xx', headers: { location: { matches: '^https://' } } } }),
+      tag({ name: 'Browsers are told to always use https, for a year or more', http: { url: p.url! }, expect: { headers: { 'strict-transport-security': { matches: 'max-age=([3-9]\\d{7}|\\d{9,})' } } } }),
+      tag({ name: 'Sets a Content Security Policy', http: { url: p.url! }, expect: { headers: { 'content-security-policy': { exists: true } } } }),
+      tag({ name: 'Refuses to be framed by other sites', http: { url: p.url! }, expect: { frameProtection: true } }),
+      tag({ name: 'Stops browsers guessing content types', http: { url: p.url! }, expect: { headers: { 'x-content-type-options': { matches: '^nosniff$' } } } }),
+      tag({ name: 'Sets a referrer policy', http: { url: p.url! }, expect: { headers: { 'referrer-policy': { exists: true } } } }),
+      tag({ name: 'A missing page answers 404', http: { url: `${base}/stuntman-check-missing-page` }, expect: { status: 404 } }),
     ];
   }
   if (p.kind === 'api') {
+    const base = p.url!.replace(/\/$/, '');
     return [
-      tag({ name: 'API answers with JSON in under 2 seconds', http: { url: p.url! }, expect: { status: '2xx', isJson: true, maxMs: 2000 } }),
-      tag({ name: 'API refuses a malformed request without a server error', http: { url: p.url!, method: 'POST', headers: { 'content-type': 'application/json' }, body: '{not json' }, expect: { status: '<500' } }),
+      tag({ name: 'API answers with JSON in under 1 second', http: { url: p.url! }, expect: { status: '2xx', isJson: true, headers: { 'content-type': { contains: 'application/json' } }, maxMs: 1000 } }),
+      tag({ name: 'API refuses a malformed request with a 4xx', http: { url: p.url!, method: 'POST', headers: { 'content-type': 'application/json' }, body: '{not json' }, expect: { status: '4xx' } }),
+      tag({ name: 'API answers an unknown path with a 4xx', http: { url: `${base}/stuntman-check-missing` }, expect: { status: '4xx' } }),
     ];
   }
   if (p.kind === 'mcp') {
-    return [tag({ name: 'MCP server: handshake, tools, bad call and a real call', mcp: { url: p.url!, ...(p.tool ? { tool: p.tool, args: p.args ?? {} } : {}) }, expect: { maxMs: 10_000 } })];
+    return [tag({ name: 'MCP server: handshake, tools, bad call and a real call', mcp: { url: p.url!, ...(p.tool ? { tool: p.tool, args: p.args ?? {} } : {}) }, expect: { maxMs: 5000 } })];
   }
   const token = getAddress(p.token!);
   return [
@@ -447,7 +456,7 @@ export async function runTests(spec: TestSpec, outRoot: string | null, deps: Run
         const headers: Record<string, string> = { ...(h.headers ?? {}) };
         if (h.body !== undefined && typeof h.body !== 'string' && !Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) headers['content-type'] = 'application/json';
         const body = h.body === undefined ? undefined : typeof h.body === 'string' ? h.body : JSON.stringify(h.body);
-        const res = await fetcher(fillEnv(h.url, env), { method, headers: fillEnv(headers, env), body: body === undefined ? undefined : fillEnv(body, env), redirect: 'follow', signal: AbortSignal.timeout(30_000) });
+        const res = await fetcher(fillEnv(h.url, env), { method, headers: fillEnv(headers, env), body: body === undefined ? undefined : fillEnv(body, env), redirect: h.follow === false ? 'manual' : 'follow', signal: AbortSignal.timeout(30_000) });
         const text = await res.text();
         r.ms = Math.round(performance.now() - t0);
         let json: unknown = undefined;
@@ -463,6 +472,11 @@ export async function runTests(spec: TestSpec, outRoot: string | null, deps: Run
         if (exp.contains !== undefined) r.checks.push({ label: `body contains ${show(exp.contains)}`, pass: text.includes(exp.contains) });
         if (exp.json) r.checks.push(...(json === undefined ? [{ label: 'body is JSON', pass: false }] : matchChecks('body.', json, exp.json)));
         if (exp.headers) r.checks.push(...Object.entries(exp.headers).map(([k, m]) => matchOne(`header ${k}`, res.headers.has(k), res.headers.get(k), m)));
+        if (exp.frameProtection) {
+          const xfo = res.headers.get('x-frame-options');
+          const csp = res.headers.get('content-security-policy') ?? '';
+          r.checks.push({ label: `refuses to be framed by other sites${xfo ? ` (X-Frame-Options ${xfo})` : /frame-ancestors/i.test(csp) ? ' (CSP frame-ancestors)' : ' (no X-Frame-Options or frame-ancestors)'}`, pass: !!xfo || /frame-ancestors/i.test(csp) });
+        }
       } else if (type === 'rpc') {
         const q = st.rpc!;
         let result: unknown;

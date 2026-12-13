@@ -167,7 +167,7 @@ npx stuntman score 0xAgent --verify   # fetch every signed take, check signature
 
 `stuntman test` runs a project's `stuntman.test.json` (`npx stuntman test --init` writes a starter) and keeps the evidence.
 
-- **Standard packs** give every project of a kind the same baseline: `site` (https, speed, HSTS, no server errors), `api` (JSON, speed, malformed input), `mcp` (handshake, described tools, a bad call, a real call) and `token` (code, metadata, and the trap check).
+- **Standard packs** give every project of a kind the same strict baseline: `site` (fast https, http redirect, a year of HSTS, CSP, frame protection, nosniff, referrer policy, real 404s), `api` (JSON under 1 second, 4xx for bad input and unknown paths), `mcp` (handshake, described tools, a bad call, a real call) and `token` (code, metadata, and the trap check).
 - **Steps:** `http`, `rpc`, `tx` and `swap` (practiced, never broadcast), `trap` (buy a token, send some on, sell the rest back: catches tokens that can't be sold, transfer fees and heavy round-trip losses), `mcp` and `screenshot` (with Playwright).
 - **What a transaction did:** `expect.changes` checks exact balance moves (`{ "USDG": "-10", "TSLA": { "gte": "0.01" } }`), `expect.only` the tokens allowed to move, and unlimited approvals fail unless allowed.
 - **Bad days:** `scenarios` (`volatile`, `crash`, `bad-feed`) repeats tx and swap steps on hostile markets; a step passes if it works or stops safely, losing nothing but gas.
@@ -187,7 +187,7 @@ Each run lands in `.stuntman/runs/<run>/`: `run.json` with every step, check, ta
 - **Tested:** Stuntman ran its tests in the last 3 days, the latest run passed every step, and it includes a standard pack.
 - **Proven:** 30 days of Stuntman runs with 90% clean, safe on bad days, up 99% of hourly checks, a recent safety assessment with no risk findings, and a passing review with no code or control change since.
 
-A status drops as soon as a rule stops holding. The safety assessment (`stuntman-assess/v1`) reads the chain daily: code, source verification, upgradeability, who controls the contract, and mint, pause and blocklist powers; it also fingerprints each contract, so a quiet code swap or change of control is flagged. Reviews are signed by approved reviewers, follow a checklist, and must point at specific runs or findings (`npx stuntman review`). Rules: [`src/tiers.ts`](src/tiers.ts), [`src/assess.ts`](src/assess.ts), [`src/score.ts`](src/score.ts).
+The score (`stuntman-project-score/v3`) is built to be hard to max out: 100 takes a month of clean daily runs, 99.9% uptime, fast answers, a clean safety assessment and a passing outside review. Runs Stuntman got wrong are voided in public in [`explorer/voided.json`](explorer/voided.json). A status drops as soon as a rule stops holding. The safety assessment (`stuntman-assess/v1`) reads the chain daily: code, source verification, upgradeability, who controls the contract, and mint, pause and blocklist powers; it also fingerprints each contract, so a quiet code swap or change of control is flagged. Reviews are signed by approved reviewers, follow a checklist, and must point at specific runs or findings (`npx stuntman review`). Rules: [`src/tiers.ts`](src/tiers.ts), [`src/assess.ts`](src/assess.ts), [`src/score.ts`](src/score.ts).
 
 ## Badge and marketplace check
 

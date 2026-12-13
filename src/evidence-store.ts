@@ -64,7 +64,10 @@ export const summaryOf = (m: RunManifest): RunSummary => {
   };
   const pack = count((st) => !!st.pack);
   const scenario = count((st) => !!st.scenario);
-  return { root: m.root, suite: m.suite, at: m.at, ...m.totals, ...(pack ? { pack } : {}), ...(scenario ? { scenario } : {}) };
+  // Median answer time of the steps that call the project (http and mcp).
+  const times = m.steps.filter((st) => (st.type === 'http' || st.type === 'mcp') && st.status !== 'skipped').map((st) => st.ms).sort((a, b) => a - b);
+  const latency = times.length ? times[Math.floor((times.length - 1) / 2)] : undefined;
+  return { root: m.root, suite: m.suite, at: m.at, ...m.totals, ...(pack ? { pack } : {}), ...(scenario ? { scenario } : {}), ...(latency !== undefined ? { latency } : {}) };
 };
 
 /** Publish a test run from a witnessed agent (its witness key is the secret). */

@@ -21,7 +21,10 @@ for (const file of ['../site/docs.html', '../README.md']) {
 import { readdirSync } from 'node:fs';
 const houseDir = new URL('../explorer/', import.meta.url);
 const house = readdirSync(houseDir)
-  .filter((f) => f.endsWith('.json'))
+  .filter((f) => f.endsWith('.json') && f !== 'voided.json')
   .sort()
   .map((f) => JSON.parse(readFileSync(new URL(f, houseDir), 'utf8')));
 writeFileSync(new URL('../dist/house-projects.js', import.meta.url), `// Generated from explorer/*.json by scripts/postbuild.mjs.\nexport default ${JSON.stringify(house)};\n`);
+
+// Runs declared void, with why: public in explorer/voided.json.
+writeFileSync(new URL('../dist/voided.js', import.meta.url), `// Generated from explorer/voided.json by scripts/postbuild.mjs.\nexport default ${readFileSync(new URL('voided.json', houseDir), 'utf8').trim()};\n`);

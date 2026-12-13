@@ -523,9 +523,9 @@ npx stuntman test --publish    <span class="c"># run it and publish the evidence
         <table>
           <thead><tr><th scope="col">Pack</th><th scope="col">What it checks</th></tr></thead>
           <tbody>
-            <tr><td><code>site</code></td><td>Loads over https in under 3 seconds; asks browsers to always use https (HSTS); answers a missing page without a server error.</td></tr>
-            <tr><td><code>api</code></td><td>Answers with JSON in under 2 seconds; refuses a malformed request without a server error.</td></tr>
-            <tr><td><code>mcp</code></td><td>Completes the MCP handshake; lists its tools, each with a description and input schema; refuses an unknown tool cleanly; and, with <code>tool</code> and <code>args</code>, a real call answers without an error.</td></tr>
+            <tr><td><code>site</code></td><td>Loads over https in under 1.5 seconds; plain http redirects to https; tells browsers to always use https for a year or more (HSTS); sets a Content Security Policy; refuses to be framed by other sites; sets <code>X-Content-Type-Options: nosniff</code> and a referrer policy; answers a missing page with a real 404.</td></tr>
+            <tr><td><code>api</code></td><td>Answers with JSON, sent as <code>application/json</code>, in under 1 second; refuses a malformed request with a 4xx; answers an unknown path with a 4xx.</td></tr>
+            <tr><td><code>mcp</code></td><td>Completes the MCP handshake; lists its tools, each with a description and input schema; refuses an unknown tool cleanly; with <code>tool</code> and <code>args</code>, a real call answers without an error; all within 5 seconds.</td></tr>
             <tr><td><code>token</code></td><td>The contract has code and answers <code>decimals()</code> and <code>symbol()</code>; then the token trap check below.</td></tr>
           </tbody>
         </table>
@@ -583,7 +583,7 @@ npx stuntman project my-dex        <span class="c"># where it stands, rule by ru
           <tbody>
             <tr><td>Listed</td><td>Registered, or published a run.</td></tr>
             <tr><td>Tested</td><td>Stuntman ran its tests in the last 3 days, the latest run passed every step, and it includes a standard pack.</td></tr>
-            <tr><td>Proven</td><td>Tested, and: tested by Stuntman for at least 30 days, with at least 90% of runs in the last 30 days passing every step; every bad-day step in the latest run works or stops safely; up at least 99% of hourly checks over 30 days (counted from 150 checks); a safety assessment from the last 7 days with no risk findings; at least one review, the latest of which passes; and no code or control change since the latest passing review.</td></tr>
+            <tr><td>Proven</td><td>Tested, and: tested by Stuntman for at least 30 days, with at least 90% of runs in the last 30 days passing every step; every bad-day step in the latest run works or stops safely (when it has transaction steps); up at least 99% of hourly checks over 30 days (counted from 150 checks); a safety assessment from the last 7 days with no risk findings; at least one review, the latest of which passes; and no code or control change since the latest passing review.</td></tr>
           </tbody>
         </table>
       </div>
@@ -600,7 +600,23 @@ npx stuntman project my-dex        <span class="c"># where it stands, rule by ru
 <span class="c"># sign the printed message with the owner wallet, then:</span>
 npx stuntman project claim my-dex --contract 0xListedContract --claimant 0xOwnerWallet --at &lt;time&gt; --signature 0x...</code></pre>
       <p>A contract nobody controls on chain can't prove a claim; contact Stuntman instead.</p>
-      <p>The score on a project page (<code>stuntman-project-score/v2</code>) comes from Stuntman's runs only: 45% the average pass rate of the latest run of each suite (skipped steps don't count), 20% the share of the last 20 runs that passed every step, 20% the pass rate of standard-pack checks, and 15% the share of bad-day steps that worked or stopped safely. Projects without a pack or scenarios give those points up. The rules are in <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/tiers.ts" rel="noopener">src/tiers.ts</a>, <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/assess.ts" rel="noopener">src/assess.ts</a> and <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/score.ts" rel="noopener">src/score.ts</a>. JSON: <code>/api/witness/project?project=</code>, <code>/api/witness/projects</code>.</p>
+      <p>The score on a project page (<code>stuntman-project-score/v3</code>) is built to be hard to max out. It comes from Stuntman's own runs and checks only, and 100 takes a month of clean daily runs, near-perfect uptime, fast answers, a clean safety assessment and a passing outside review, on top of passing every check.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Part</th><th scope="col">Weight</th><th scope="col">How it is worked out</th></tr></thead>
+          <tbody>
+            <tr><td>Latest runs</td><td>20%</td><td>Pass rate of the latest run of each suite (skipped steps don't count).</td></tr>
+            <tr><td>Record</td><td>20%</td><td>Days in the last 30 with a clean run, less days with a failing one; full credit at 30.</td></tr>
+            <tr><td>Baseline</td><td>15%</td><td>Pass rate of the standard-pack checks; 0 with no pack.</td></tr>
+            <tr><td>Uptime</td><td>10%</td><td>Hourly checks over 30 days: 0 at 95% or less, full credit at 99.9%.</td></tr>
+            <tr><td>Speed</td><td>5%</td><td>Median answer time of the project's endpoints: full credit at 300 ms, 0 at 3 seconds.</td></tr>
+            <tr><td>Safety</td><td>10%</td><td>100, less 25 for each warning; 0 with a risk finding or no assessment; full with no contracts.</td></tr>
+            <tr><td>Bad days</td><td>10%</td><td>Bad-day steps that worked or stopped safely. Doesn't apply to a project with no transaction steps, and its weight goes to the other parts.</td></tr>
+            <tr><td>Review</td><td>10%</td><td>Full when the latest outside review passes.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Runs Stuntman got wrong are declared void in public, with the reason, in the repo's <a href="https://github.com/stuntmanhq/stuntman/blob/main/explorer/voided.json" rel="noopener">explorer/voided.json</a>. They stay on the record as evidence but count toward nothing. The rules are in <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/tiers.ts" rel="noopener">src/tiers.ts</a>, <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/assess.ts" rel="noopener">src/assess.ts</a> and <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/score.ts" rel="noopener">src/score.ts</a>. JSON: <code>/api/witness/project?project=</code>, <code>/api/witness/projects</code>.</p>
 
       <h2 id="marketplaces">For marketplaces</h2>
       <p>A listing can show "Stuntman-ready" next to an agent, a renter or a seller, from its witnessed record. Your thresholds, the same checks and defaults as <code>scorecard --ci</code>.</p>

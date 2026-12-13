@@ -210,7 +210,12 @@ describe('witness mode in the CLI and MCP tools', () => {
       const chunks = [];
       req.on('data', (c) => chunks.push(c));
       req.on('end', async () => {
-        const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+        let body = null;
+        try {
+          body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+        } catch {
+          return res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'The body is not JSON.' }));
+        }
         let out;
         try {
           if (req.url.startsWith('/api/witness/ready?')) {
@@ -246,6 +251,7 @@ describe('witness mode in the CLI and MCP tools', () => {
             if (!out) return res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'No current graduation for this address.' }));
           } else if (req.url === '/api/witness/register') out = await W.register(env, body);
           else if (req.url === '/api/witness/config') out = await W.witnessConfig(env);
+          else if (!req.url.startsWith('/w/')) return res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Not found.' }));
           else out = await W.witnessRpc(env, req.url.split('/').pop(), body);
           res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));
         } catch (err) {
@@ -547,6 +553,8 @@ describe('witness mode in the CLI and MCP tools', () => {
     const reviewer = privateKeyToAccount(generatePrivateKey());
     env.reviewers = [reviewer.address.toLowerCase()];
     env.allowLocalFetch = true;
+    const fakeFetch = env.fetcher;
+    env.fetcher = globalThis.fetch;
     env.reader = { code: async () => '0x6080', storage: async () => `0x${'0'.repeat(64)}`, call: async () => undefined, verified: async () => true };
     const dir = mkdtempSync(join(tmpdir(), 'stuntman-register-'));
     const spec = join(dir, 'stuntman.test.json');
@@ -568,7 +576,8 @@ describe('witness mode in the CLI and MCP tools', () => {
     const reg = await run(['project', 'register', spec, '--json']);
     assert.equal(reg.code, 0, reg.stderr);
     const out = JSON.parse(reg.stdout);
-    assert.deepEqual(out.run.totals, { passed: 4, failed: 0, skipped: 1 }, JSON.stringify(out.run));
+    const firstEv = await E.getEvidence(env, out.run.root);
+    assert.deepEqual(out.run.totals, { passed: 5, failed: 0, skipped: 1 }, JSON.stringify(firstEv.manifest.steps.filter((x) => x.status === 'failed').map((x) => [x.name, x.checks.filter((c) => !c.pass).map((c) => c.label)])));
     assert.equal(out.assessment.worst, 'ok');
 
     let p = await X.getProject(env, 'witness-registry');
@@ -576,7 +585,7 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.equal(p.name, 'Witness Registry');
     assert.equal(p.runs[0].independent, true);
     assert.equal(p.tier.tier, 'tested');
-    assert.equal(p.runs[0].pack.total, 2);
+    assert.equal(p.runs[0].pack.total, 3);
     assert.equal(p.score.parts.find((x) => x.name === 'baseline').value, 100);
     assert.equal(p.tier.tier, 'tested');
     const ev = await E.getEvidence(env, p.runs[0].root);
@@ -673,6 +682,7 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.equal(dry.dryRun, true);
     assert.equal(dry.totals.failed, 0);
     assert.equal(await X.getProject(env, 'dry-demo'), null);
+    env.fetcher = fakeFetch;
     rmSync(dir, { recursive: true, force: true });
   });
 
