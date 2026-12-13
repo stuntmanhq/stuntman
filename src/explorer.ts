@@ -61,6 +61,42 @@ const isHouse = (env: WitnessEnv, a: string | null | undefined) => !!a && (a.toL
 const voidedRuns = async (): Promise<Record<string, string>> =>
   Object.fromEntries((((await import('./voided.js' as string).catch(() => ({ default: [] }))) as { default: { root: string; reason: string }[] }).default).map((v) => [v.root.toLowerCase(), v.reason]));
 
+export interface Waiver {
+  project: string;
+  /** The step name, as it appears in runs. */
+  check: string;
+  reason: string;
+  /** The last day it applies (YYYY-MM-DD). */
+  until: string;
+}
+
+/** Checks waived for a while, with why (explorer/waivers.json). A waived step counts as neither passed nor failed. */
+const waiversFor = async (slug: string, now: Date): Promise<Waiver[]> =>
+  (((await import('./waivers.js' as string).catch(() => ({ default: [] }))) as { default: Waiver[] }).default).filter((w) => w.project === slug && now.toISOString().slice(0, 10) <= w.until);
+
+/** Applies waivers to run summaries, reading each affected run's steps. */
+async function applyWaivers(env: WitnessEnv, runs: RunSummary[], waivers: Waiver[]): Promise<RunSummary[]> {
+  if (!waivers.length) return runs;
+  const names = new Set(waivers.map((w) => w.check));
+  return Promise.all(
+    runs.map(async (r) => {
+      if (r.failed === 0 || r.void) return r;
+      const raw = await env.kv.cmd<string | null>('GET', `w:ev:${r.root}`).catch(() => null);
+      if (!raw) return r;
+      const steps = (JSON.parse(raw) as { manifest: RunManifest }).manifest.steps.filter((st) => st.status === 'failed' && names.has(st.name));
+      if (!steps.length) return r;
+      const packed = steps.filter((st) => st.pack).length;
+      return {
+        ...r,
+        failed: r.failed - steps.length,
+        skipped: r.skipped + steps.length,
+        waived: steps.length,
+        ...(r.pack && packed ? { pack: { passed: r.pack.passed, total: r.pack.total - packed } } : {}),
+      };
+    }),
+  );
+}
+
 const houseSpecs = async (): Promise<TestSpec[]> => ((await import('./house-projects.js' as string).catch(() => ({ default: [] }))) as { default: TestSpec[] }).default;
 
 /**
@@ -508,6 +544,8 @@ export interface ProjectView {
   uptime: { checks: number; up: number; from: string; to: string; last: { at: string; up: boolean; ms: number } } | null;
   /** The registered spec, public so anyone can rerun it. */
   spec: TestSpec | null;
+  /** Checks waived for now, with why. */
+  waivers: Waiver[];
 }
 
 export async function getProject(env: WitnessEnv, slug: string, now = new Date()): Promise<ProjectView | null> {
@@ -523,7 +561,12 @@ export async function getProject(env: WitnessEnv, slug: string, now = new Date()
   ])) as [string[] | null, string | null, string | null, string | null, string[] | null, string | null, string[] | null];
   if (!rows?.length && !spec) return null;
   const voided = await voidedRuns();
-  const runs = (rows ?? []).map((r) => JSON.parse(r) as RunSummary).map((r) => (voided[r.root.toLowerCase()] ? { ...r, void: voided[r.root.toLowerCase()] } : r));
+  const waivers = await waiversFor(slug, now);
+  const runs = await applyWaivers(
+    env,
+    (rows ?? []).map((r) => JSON.parse(r) as RunSummary).map((r) => (voided[r.root.toLowerCase()] ? { ...r, void: voided[r.root.toLowerCase()] } : r)),
+    waivers,
+  );
   const reg = spec ? (JSON.parse(spec) as RegisteredProject) : null;
   const assessment = assess ? (JSON.parse(assess) as SignedAssessment) : null;
   const revs = (reviews ?? []).map((r) => JSON.parse(r) as StoredReview);
@@ -553,6 +596,7 @@ export async function getProject(env: WitnessEnv, slug: string, now = new Date()
     changes: [...changes].reverse(),
     uptime,
     spec: reg?.spec ?? null,
+    waivers,
   };
 }
 

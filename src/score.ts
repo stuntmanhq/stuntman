@@ -145,6 +145,8 @@ export interface RunSummary {
   latency?: number;
   /** Set when a run is void (for example a fault on Stuntman's side), with why. Void runs don't count. */
   void?: string;
+  /** Failed checks in this run that were waived, so they count as neither passed nor failed. */
+  waived?: number;
 }
 
 export interface ProjectScore {

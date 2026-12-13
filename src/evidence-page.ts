@@ -108,7 +108,7 @@ export function renderProjectPage(template: string, base: string, slug: string, 
   const own = p.runs.filter((r) => r.independent && !r.void);
   const runs = p.runs
     .slice(0, 30)
-    .map((r) => `<tr${r.void ? ' class="void"' : ''}><td><a class="mono" href="/e/${esc(r.root)}">${esc(r.root.slice(0, 12))}...</a>${r.void ? `<span class="row-desc hint">Void: ${esc(r.void)}</span>` : ''}</td><td>${r.independent ? 'Stuntman' : 'Project'}</td><td>${n(r.passed)}</td><td>${n(r.failed)}</td><td>${esc(when(r.at))}</td></tr>`)
+    .map((r) => `<tr${r.void ? ' class="void"' : ''}><td><a class="mono" href="/e/${esc(r.root)}">${esc(r.root.slice(0, 12))}...</a>${r.void ? `<span class="row-desc hint">Void: ${esc(r.void)}</span>` : ''}</td><td>${r.independent ? 'Stuntman' : 'Project'}</td><td>${n(r.passed)}</td><td>${n(r.failed)}${r.waived ? ` <span class="hint">(${n(r.waived)} waived)</span>` : ''}</td><td>${esc(when(r.at))}</td></tr>`)
     .join('\n        ');
   const a = p.assessment;
   const recentChanges = p.changes.filter((c) => Date.now() - Date.parse(c.at) < 90 * 86400_000);
@@ -166,6 +166,7 @@ export function renderProjectPage(template: string, base: string, slug: string, 
       <h3 class="req-head">Proven</h3>
       <ul class="reqs">${reqs('proven')}</ul>
       ${p.status ? `<p class="hint">${esc(when(p.status.at))}: ${esc(p.status.note)}</p>` : ''}
+      ${(p.waivers ?? []).map((w) => `<p class="added-note">Waived until ${esc(w.until)}: ${esc(w.check)}. ${esc(w.reason)}</p>`).join('')}
     </section>
     ${
       p.score
