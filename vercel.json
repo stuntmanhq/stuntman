@@ -91,6 +91,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/witness/pulse",
+      "destination": "/api/witness/settle?kind=pulse"
+    },
+    {
       "source": "/api/witness/score",
       "destination": "/api/witness/agent?kind=score"
     },

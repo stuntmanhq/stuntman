@@ -57,7 +57,15 @@ export interface StoredEvidence {
   manifest: RunManifest;
 }
 
-export const summaryOf = (m: RunManifest): RunSummary => ({ root: m.root, suite: m.suite, at: m.at, ...m.totals });
+export const summaryOf = (m: RunManifest): RunSummary => {
+  const count = (pick: (st: RunManifest['steps'][number]) => boolean) => {
+    const xs = m.steps.filter((st) => pick(st) && st.status !== 'skipped');
+    return xs.length ? { passed: xs.filter((st) => st.status === 'passed').length, total: xs.length } : undefined;
+  };
+  const pack = count((st) => !!st.pack);
+  const scenario = count((st) => !!st.scenario);
+  return { root: m.root, suite: m.suite, at: m.at, ...m.totals, ...(pack ? { pack } : {}), ...(scenario ? { scenario } : {}) };
+};
 
 /** Publish a test run from a witnessed agent (its witness key is the secret). */
 export async function publishEvidence(env: WitnessEnv, secret: string, body: unknown): Promise<StoredEvidence & { url: string; existing: boolean }> {

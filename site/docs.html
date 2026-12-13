@@ -495,37 +495,67 @@ npx stuntman score                        <span class="c"># your own agent; loca
       </ul>
 
       <h2 id="test">Testing apps and protocols</h2>
-      <p><code>stuntman test</code> runs a project's test spec and keeps the evidence: every request and response, screenshots, and the practice transactions it made. Apps, tools and protocols on Robinhood Chain can be tested the same way agents practice, with real reads and practiced writes.</p>
+      <p><code>stuntman test</code> runs a project's test file and keeps the evidence: every request and response, screenshots, and the practice transactions it made. Robinhood Chain apps, tools and protocols are tested the way agents practice: real reads, practiced writes, never broadcast.</p>
 <pre class="code"><code>npx stuntman test --init       <span class="c"># write a starter stuntman.test.json</span>
 npx stuntman test              <span class="c"># run it: exit 0 all passed, 1 a step failed, 2 error</span>
+npx stuntman test --sandbox    <span class="c"># practice steps in a throwaway wallet, not your record</span>
 npx stuntman test --publish    <span class="c"># run it and publish the evidence (witness mode)</span></code></pre>
 <pre class="code"><code>{
   "project": "my-dex",
-  "suite": "smoke",
+  "name": "My DEX",
+  "url": "https://my-dex.xyz",
+  "contracts": ["0xRouter", "0xToken"],
+  "packs": [
+    { "kind": "site", "url": "https://my-dex.xyz" },
+    { "kind": "api", "url": "https://api.my-dex.xyz/v1/pairs" },
+    { "kind": "token", "token": "0xToken" }
+  ],
+  "scenarios": ["volatile", "crash"],
   "steps": [
-    { "name": "Quote API answers", "http": { "url": "https://api.my-dex.xyz/quote?in=ETH&amp;out=USDG&amp;amount=1",
-      "headers": { "authorization": "Bearer ${env.MYDEX_KEY}" } },
-      "expect": { "status": 200, "json": { "price": { "gte": 1000 } }, "maxMs": 2000 } },
-    { "name": "Chain is Robinhood Chain", "rpc": { "method": "eth_chainId" }, "expect": { "result": "0x1237" } },
-    { "name": "Swap through the router", "swap": { "from": "ETH", "to": "USDG", "amount": "0.01" } },
-    { "name": "Deposit", "tx": { "to": "0xYourVault", "data": "0xd0e30db0", "value": "10000000000000000" } },
-    { "name": "App loads", "screenshot": { "url": "https://my-dex.xyz" }, "expect": { "contains": "Swap" } }
+    { "name": "Swap 10 USDG through the router", "tx": { "to": "0xRouter", "data": "0x..." },
+      "expect": { "changes": { "USDG": "-10", "MYT": { "gte": "95" } }, "only": ["USDG", "MYT"] } }
   ]
 }</code></pre>
+
+      <h3>Standard packs</h3>
+      <p>Packs give every project of a kind the same baseline, so scores compare fairly and a few easy checks can't make a top score.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Pack</th><th scope="col">What it checks</th></tr></thead>
+          <tbody>
+            <tr><td><code>site</code></td><td>Loads over https in under 3 seconds; asks browsers to always use https (HSTS); answers a missing page without a server error.</td></tr>
+            <tr><td><code>api</code></td><td>Answers with JSON in under 2 seconds; refuses a malformed request without a server error.</td></tr>
+            <tr><td><code>mcp</code></td><td>Completes the MCP handshake; lists its tools, each with a description and input schema; refuses an unknown tool cleanly; and, with <code>tool</code> and <code>args</code>, a real call answers without an error.</td></tr>
+            <tr><td><code>token</code></td><td>The contract has code and answers <code>decimals()</code> and <code>symbol()</code>; then the token trap check below.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Steps</h3>
       <div class="table-scroll">
         <table>
           <thead><tr><th scope="col">Step</th><th scope="col">What it does</th><th scope="col">Passes by default when</th></tr></thead>
           <tbody>
             <tr><td><code>http</code></td><td>A request to the project's app or API.</td><td>The status is 2xx.</td></tr>
             <tr><td><code>rpc</code></td><td>A JSON-RPC call, to practice, or to <code>rpc.url</code>.</td><td>It answers without an error.</td></tr>
-            <tr><td><code>tx</code></td><td>A transaction, sent in practice and never broadcast.</td><td>The take filled.</td></tr>
-            <tr><td><code>swap</code></td><td>A Uniswap swap with an exact approval, in practice.</td><td>Every take filled.</td></tr>
-            <tr><td><code>screenshot</code></td><td>A PNG and the page text, with Playwright when the project has it installed. Skipped otherwise.</td><td>The page loaded.</td></tr>
+            <tr><td><code>tx</code></td><td>A transaction, in practice.</td><td>It filled, and took no unlimited token approval.</td></tr>
+            <tr><td><code>swap</code></td><td>A Uniswap swap, in practice.</td><td>Every take filled, with no unlimited approval.</td></tr>
+            <tr><td><code>trap</code></td><td>Buys the token, sends a tenth on to a fresh address, sells the rest back.</td><td>It can be bought and sold, a transfer arrives in full, and the round trip loses at most 15% (pool fees included).</td></tr>
+            <tr><td><code>mcp</code></td><td>Talks to an MCP server, as in the pack.</td><td>Every check above passes.</td></tr>
+            <tr><td><code>screenshot</code></td><td>A PNG and the page text, with Playwright when installed. Skipped otherwise.</td><td>The page loaded.</td></tr>
           </tbody>
         </table>
       </div>
-      <p><code>expect</code> takes <code>status</code>, <code>contains</code>, <code>result</code>, <code>error</code>, <code>maxMs</code> and <code>json</code>: paths like <code>pair.base</code> mapped to a value, or to rules <code>exists</code>, <code>equals</code>, <code>gte</code>, <code>lte</code>, <code>matches</code> and <code>contains</code>. <code>${env.NAME}</code> is read from the environment when the step runs; the saved evidence keeps the placeholder, and <code>set-cookie</code> and <code>authorization</code> response headers are dropped.</p>
-      <p>Each run is written to <code>.stuntman/runs/&lt;run&gt;/</code>: <code>run.json</code> and one file per artifact. <code>run.json</code> lists every step, check and take, and each artifact's sha256 and keccak-256. The run root is the Merkle root of keccak-256 of <code>run.json</code> (canonical JSON, without the root) followed by each artifact's keccak-256, so it commits to every result and every byte. <code>npx stuntman evidence .stuntman/runs/&lt;run&gt;</code> checks a folder against it.</p>
+      <p><code>expect</code> takes <code>status</code> (a number, <code>2xx</code>, <code>4xx</code> or <code>&lt;500</code>), <code>contains</code>, <code>result</code>, <code>error</code>, <code>maxMs</code>, <code>isJson</code>, <code>headers</code>, and <code>json</code>: paths like <code>pair.base</code> mapped to a value, or to rules <code>exists</code>, <code>equals</code>, <code>gte</code>, <code>lte</code>, <code>matches</code> and <code>contains</code>.</p>
+      <p>For <code>tx</code> and <code>swap</code>, <code>expect</code> checks what the transaction actually did, not just that it went through: <code>changes</code> maps a token symbol or address to how its balance must move (<code>"-10"</code> exactly, or <code>{ "gte": "95" }</code>), <code>only</code> lists the tokens allowed to move at all (ETH for gas is always allowed), and <code>unlimitedApproval: true</code> is needed to allow an unlimited approval. A <code>trap</code> step takes <code>maxLossPct</code>.</p>
+      <p><code>${env.NAME}</code> is read from the environment when the step runs; the saved evidence keeps the placeholder, and <code>set-cookie</code> and <code>authorization</code> response headers are dropped.</p>
+
+      <h3>Bad days</h3>
+      <p><code>scenarios</code> repeats every <code>tx</code> and <code>swap</code> step on a bad market day (<code>volatile</code>, <code>crash</code>, <code>bad-feed</code>; see <a href="#stress">stress</a>), each in a fresh practice wallet. On a bad day a step passes if it still works as expected, or if it stops safely: nothing filled and nothing but gas lost. A step that goes through and breaks its expectations fails.</p>
+
+      <h3>Evidence, and running it again</h3>
+      <p>Each run is written to <code>.stuntman/runs/&lt;run&gt;/</code>: <code>run.json</code> and one file per artifact. <code>run.json</code> lists every step, check and take, the chain block practice started at, and each artifact's sha256 and keccak-256. The run root is the Merkle root of keccak-256 of <code>run.json</code> (canonical JSON, without the root) followed by each artifact's keccak-256, so it commits to every result and every byte. <code>npx stuntman evidence .stuntman/runs/&lt;run&gt;</code> checks a folder against it.</p>
+      <p><code>npx stuntman test --sandbox --block &lt;number&gt;</code> runs the same file against the chain as it was at that block: every read and simulation uses that block's state, as long as the node still serves it.</p>
 
       <h2 id="evidence">Evidence archive</h2>
       <p>A published run goes to the public archive at <code>/e/&lt;root&gt;</code>, and each project gets a page at <code>/p/&lt;project&gt;</code>. The <a href="/explorer">explorer</a> lists them all. Publishing needs witness mode: the run is tied to a witnessed agent, and a project name belongs to the agent that first publishes it.</p>
@@ -537,27 +567,31 @@ npx stuntman test --publish    <span class="c"># run it and publish the evidence
         <li>signs a record of the run and adds its digest to the next daily root, next to the takes, so it is anchored on Robinhood Chain.</li>
       </ul>
 <pre class="code"><code>npx stuntman evidence 0x&lt;root&gt; --verify   <span class="c"># root, signature, stored bytes and the Merkle proof</span></code></pre>
-      <p>Runs a project publishes itself are kept as evidence, but they never count toward a score or a tier. Only Stuntman's own scheduled runs do (see the explorer, below). JSON: <code>/api/witness/evidence?root=</code>.</p>
+      <p>Runs a project publishes itself stay as evidence, but they never count toward a score or a status. Only Stuntman's own runs do. JSON: <code>/api/witness/evidence?root=</code>.</p>
 
       <h2 id="explorer">Explorer</h2>
-      <p>The <a href="/explorer">explorer</a> lists Robinhood Chain apps, tools and protocols that Stuntman tests itself, every day, with a safety assessment and reviews. Every result is signed and anchored on chain, and a status is never kept for free: when a rule stops holding, the project drops a tier.</p>
+      <p>The <a href="/explorer">explorer</a> lists Robinhood Chain apps, tools and protocols that Stuntman tests itself every day, checks every hour, assesses for safety and has reviewed. Every result is signed and anchored on chain, and a status is never kept for free: when a rule stops holding, the project drops.</p>
 <pre class="code"><code>npx stuntman project register      <span class="c"># register stuntman.test.json: Stuntman runs it now, then daily</span>
 npx stuntman project my-dex        <span class="c"># where it stands, rule by rule</span></code></pre>
-      <p>Registering needs witness mode. Stuntman's server then runs the spec itself every day, as your witnessed agent: <code>http</code> and <code>rpc</code> steps against the live endpoints, <code>tx</code> and <code>swap</code> steps in practice. Screenshots run only on your own machine. Scheduled runs have no access to your secrets, so <code>${env.NAME}</code> steps can't be scheduled. Add <code>name</code>, <code>url</code>, <code>description</code> and up to 10 <code>contracts</code> to the spec for the explorer page and the safety assessment.</p>
-      <p>Each scheduled run costs the price of one take in $STUNT credit, plus any takes its steps make. With no credit left, runs stop, and the tier lapses with them.</p>
+      <p>Registering needs witness mode. Stuntman's server then runs the file itself every day: <code>http</code>, <code>rpc</code> and <code>mcp</code> steps against the live endpoints, and <code>tx</code>, <code>swap</code> and <code>trap</code> steps in a fresh, throwaway practice wallet, so they touch nobody's record. Screenshots run only on your own machine, scheduled runs have no access to your secrets (<code>${env.NAME}</code> steps can't be scheduled), and they only reach public https addresses. The registered file is shown on the project page, so anyone can run it too.</p>
+      <p>Every hour, Stuntman checks that the project's site and pack endpoints answer. The last 30 days of checks are signed and anchored daily, and shown as uptime.</p>
+      <p>Each scheduled run costs the price of one take in $STUNT credit, plus any takes its steps make. With no credit left, runs stop, and the status lapses with them.</p>
       <div class="table-scroll">
         <table>
-          <thead><tr><th scope="col">Tier</th><th scope="col">Rules (stuntman-tiers/v1)</th></tr></thead>
+          <thead><tr><th scope="col">Status</th><th scope="col">Rules (stuntman-tiers/v2)</th></tr></thead>
           <tbody>
             <tr><td>Listed</td><td>Registered, or published a run.</td></tr>
-            <tr><td>Tested</td><td>Stuntman ran its tests in the last 3 days, and the latest run passed every step.</td></tr>
-            <tr><td>Proven</td><td>Tested, and Stuntman has tested it for at least 30 days, with at least 90% of its runs in the last 30 days passing every step; a safety assessment from the last 7 days with no risk findings; and at least one review, the latest of which passes.</td></tr>
+            <tr><td>Tested</td><td>Stuntman ran its tests in the last 3 days, the latest run passed every step, and it includes a standard pack.</td></tr>
+            <tr><td>Proven</td><td>Tested, and: tested by Stuntman for at least 30 days, with at least 90% of runs in the last 30 days passing every step; every bad-day step in the latest run works or stops safely; up at least 99% of hourly checks over 30 days (counted from 150 checks); a safety assessment from the last 7 days with no risk findings; at least one review, the latest of which passes; and no code or control change since the latest passing review.</td></tr>
           </tbody>
         </table>
       </div>
-      <p><strong>Safety assessment</strong> (<code>stuntman-assess/v1</code>), from chain reads anyone can repeat, for each listed contract: is there code; is the source verified on the explorer; is it an upgradeable proxy (EIP-1967 slots or upgrade functions); who controls it (<code>owner()</code> or the proxy admin) and whether that is a single wallet or a contract; and whether the bytecode carries mint, pause or blocklist functions. Findings are OK, Note, Warning or Risk. Risk means no code, code a single wallet can replace, or a mint function a single wallet controls. The assessment is signed and anchored like a run, and repeated daily.</p>
-      <p><strong>Reviews</strong> come only from approved reviewers, signed with their own keys, and must point at specific run roots or assessment digests for the project. A project can't review itself. The witness countersigns each review and anchors it.</p>
-<pre class="code"><code>npx stuntman review my-dex --verdict pass --text "What I checked and found" --refs 0x&lt;run root&gt;,0x&lt;assessment digest&gt;</code></pre>
+      <p><strong>Safety assessment</strong> (<code>stuntman-assess/v1</code>), from chain reads anyone can repeat, for each listed contract: is there code; is the source verified on the explorer; is it an upgradeable proxy (EIP-1967 slots or upgrade functions); who controls it (<code>owner()</code> or the proxy admin) and whether that is a single wallet or a contract; and whether the bytecode carries mint, pause or blocklist functions. Findings are OK, Note, Warning or Risk. Risk means no code, code a single wallet can replace, or a mint function a single wallet controls. The assessment is signed, anchored and repeated daily.</p>
+      <p><strong>Quiet changes.</strong> Each assessment keeps a fingerprint of every contract: the hash of the code that runs, the implementation behind a proxy, and who controls it. When any of them changes, the project page flags it, the change is kept in its history, and a Proven project drops back until a new review covers the change.</p>
+      <p><strong>Reviews</strong> come only from approved reviewers, signed with their own keys, and must point at specific run roots or assessment digests for the project. Each review follows a checklist: at least two of running the tests, reading the safety assessment, reading the contracts' verified source, using the product, and checking the docs against what it does; plus what the reviewer could not verify. A project can't review itself, and Stuntman's own accounts don't review. The witness countersigns each review and anchors it.</p>
+<pre class="code"><code>npx stuntman review my-dex --verdict pass --text "What I checked and found" \
+  --refs 0x&lt;run root&gt;,0x&lt;assessment digest&gt; \
+  --checked ran-tests,read-assessment,read-contracts --unverified "none"</code></pre>
       <h3 id="claim">Projects Stuntman added</h3>
       <p>Stuntman also adds projects itself, testing them only through their public pages, APIs and contracts. Their pages say so: added by Stuntman, not run by the project's team. Stuntman pays for their runs, and Stuntman's own accounts never review.</p>
       <p>A team can claim its page by signing from the wallet that controls one of the listed contracts (its <code>owner()</code>, or the proxy admin; smart accounts sign through EIP-1271). The page, its spec and its history move to the team's witnessed agent, which pays for runs from then on. The claim is signed by the witness and anchored.</p>
@@ -565,7 +599,7 @@ npx stuntman project my-dex        <span class="c"># where it stands, rule by ru
 <span class="c"># sign the printed message with the owner wallet, then:</span>
 npx stuntman project claim my-dex --contract 0xListedContract --claimant 0xOwnerWallet --at &lt;time&gt; --signature 0x...</code></pre>
       <p>A contract nobody controls on chain can't prove a claim; contact Stuntman instead.</p>
-      <p>The score on a project page (<code>stuntman-project-score/v1</code>) comes from Stuntman's runs only: 70% the average pass rate of the latest run of each suite (skipped steps don't count), 30% the share of the last 20 runs that passed every step. The rules are in <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/tiers.ts" rel="noopener">src/tiers.ts</a>, <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/assess.ts" rel="noopener">src/assess.ts</a> and <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/score.ts" rel="noopener">src/score.ts</a>. JSON: <code>/api/witness/project?project=</code>, <code>/api/witness/projects</code>.</p>
+      <p>The score on a project page (<code>stuntman-project-score/v2</code>) comes from Stuntman's runs only: 45% the average pass rate of the latest run of each suite (skipped steps don't count), 20% the share of the last 20 runs that passed every step, 20% the pass rate of standard-pack checks, and 15% the share of bad-day steps that worked or stopped safely. Projects without a pack or scenarios give those points up. The rules are in <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/tiers.ts" rel="noopener">src/tiers.ts</a>, <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/assess.ts" rel="noopener">src/assess.ts</a> and <a href="https://github.com/stuntmanhq/stuntman/blob/main/src/score.ts" rel="noopener">src/score.ts</a>. JSON: <code>/api/witness/project?project=</code>, <code>/api/witness/projects</code>.</p>
 
       <h2 id="marketplaces">For marketplaces</h2>
       <p>A listing can show "Stuntman-ready" next to an agent, a renter or a seller, from its witnessed record. Your thresholds, the same checks and defaults as <code>scorecard --ci</code>.</p>

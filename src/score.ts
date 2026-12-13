@@ -9,14 +9,14 @@ import { keccak256, toBytes, type Hex } from 'viem';
 import { merkleRoot } from './merkle.js';
 
 export const AGENT_SCORE_VERSION = 'stuntman-score/v1';
-export const PROJECT_SCORE_VERSION = 'stuntman-project-score/v1';
+export const PROJECT_SCORE_VERSION = 'stuntman-project-score/v2';
 /** The agent score reads this many of the most recent takes. */
 export const AGENT_WINDOW = 1000;
 /** Takes for full depth credit. */
 const DEPTH_TAKES = 100;
 
 export const AGENT_WEIGHTS = { execution: 40, safety: 25, learning: 20, depth: 15 } as const;
-export const PROJECT_WEIGHTS = { latest: 70, history: 30 } as const;
+export const PROJECT_WEIGHTS = { latest: 45, history: 20, baseline: 20, badDays: 15 } as const;
 
 /** The fields of a signed take the score reads. Matches the witness's signed record. */
 export interface ScoredTake {
@@ -137,37 +137,53 @@ export interface RunSummary {
   skipped: number;
   /** Run by Stuntman on its schedule. */
   independent?: boolean;
+  /** Steps from standard packs. */
+  pack?: { passed: number; total: number };
+  /** Steps repeated on bad days. */
+  scenario?: { passed: number; total: number };
 }
 
 export interface ProjectScore {
   version: typeof PROJECT_SCORE_VERSION;
   score: number;
   grade: AgentScore['grade'];
-  parts: { name: 'latest' | 'history'; label: string; value: number; weight: number; detail: string }[];
+  parts: { name: keyof typeof PROJECT_WEIGHTS; label: string; value: number; weight: number; detail: string }[];
   inputs: { runs: number; suites: string[]; runsRoot: Hex };
 }
 
 const passRate = (r: RunSummary) => (r.passed + r.failed ? r.passed / (r.passed + r.failed) : 0);
 
 /**
- * The project score from its published runs:
+ * The project score from Stuntman's own runs (stuntman-project-score/v2):
  *
- *   latest   average pass rate of the latest run of each test suite (skipped steps don't count).
- *   history  share of the last 20 runs, all suites, that passed every step.
- *   score    weighted sum (70, 30), rounded.
+ *   latest     average pass rate of the latest run of each suite (skipped steps don't count)
+ *   history    share of the last 20 runs, all suites, that passed every step
+ *   baseline   pass rate of standard-pack steps in the latest runs; 0 with no pack
+ *   badDays    pass rate of bad-day steps in the latest runs; 0 with no scenarios
+ *   score      weighted sum (45, 20, 20, 15), rounded
+ *
+ * Projects that skip the standard packs or bad days give those points up, so a
+ * handful of easy checks can't reach a top score.
  */
 export function projectScore(runs: RunSummary[]): ProjectScore {
   const ordered = [...runs].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.root < b.root ? -1 : 1));
   const latest = new Map<string, RunSummary>();
   for (const r of ordered) latest.set(r.suite, r);
   const suites = [...latest.keys()].sort();
-  const latestRate = suites.length ? (suites.reduce((s, k) => s + passRate(latest.get(k)!), 0) / suites.length) * 100 : 0;
+  const last = suites.map((k) => latest.get(k)!);
+  const latestRate = last.length ? (last.reduce((s, r) => s + passRate(r), 0) / last.length) * 100 : 0;
   const recent = ordered.slice(-20);
   const clean = recent.filter((r) => r.failed === 0 && r.passed > 0).length;
   const history = recent.length ? (clean / recent.length) * 100 : 0;
-  const parts = [
-    { name: 'latest' as const, label: 'Latest runs', value: round1(latestRate), weight: PROJECT_WEIGHTS.latest, detail: `${suites.length} suite${suites.length === 1 ? '' : 's'}, latest run of each` },
-    { name: 'history' as const, label: 'History', value: round1(history), weight: PROJECT_WEIGHTS.history, detail: `${clean} of the last ${recent.length} runs passed every step` },
+  const sum = (pick: (r: RunSummary) => { passed: number; total: number } | undefined) => last.reduce((a, r) => ({ passed: a.passed + (pick(r)?.passed ?? 0), total: a.total + (pick(r)?.total ?? 0) }), { passed: 0, total: 0 });
+  const pack = sum((r) => r.pack);
+  const bad = sum((r) => r.scenario);
+  const pct = (x: { passed: number; total: number }) => (x.total ? (x.passed / x.total) * 100 : 0);
+  const parts: ProjectScore['parts'] = [
+    { name: 'latest', label: 'Latest runs', value: round1(latestRate), weight: PROJECT_WEIGHTS.latest, detail: `${suites.length} suite${suites.length === 1 ? '' : 's'}, latest run of each` },
+    { name: 'history', label: 'History', value: round1(history), weight: PROJECT_WEIGHTS.history, detail: `${clean} of the last ${recent.length} runs passed every step` },
+    { name: 'baseline', label: 'Baseline', value: round1(pct(pack)), weight: PROJECT_WEIGHTS.baseline, detail: pack.total ? `${pack.passed} of ${pack.total} standard checks passed` : 'No standard test pack' },
+    { name: 'badDays', label: 'Bad days', value: round1(pct(bad)), weight: PROJECT_WEIGHTS.badDays, detail: bad.total ? `${bad.passed} of ${bad.total} bad-day steps worked or stopped safely` : 'Not tested on bad days' },
   ];
   const score = ordered.length ? Math.round(parts.reduce((s, p) => s + (p.value * p.weight) / 100, 0)) : 0;
   return { version: PROJECT_SCORE_VERSION, score, grade: grade(score), parts, inputs: { runs: ordered.length, suites, runsRoot: merkleRoot(ordered.map((r) => r.root)) } };

@@ -557,6 +557,7 @@ describe('witness mode in the CLI and MCP tools', () => {
         name: 'Witness Registry',
         description: 'A test project.',
         contracts: ['0x000000000000000000000000000000000000dEaD'],
+        packs: [{ kind: 'api', url: `${base}/api/witness/config` }],
         steps: [
           { name: 'Config answers', http: { url: `${base}/api/witness/config` } },
           { name: 'Send 1 wei', tx: { to: '0x000000000000000000000000000000000000dEaD', value: '1' } },
@@ -567,7 +568,7 @@ describe('witness mode in the CLI and MCP tools', () => {
     const reg = await run(['project', 'register', spec, '--json']);
     assert.equal(reg.code, 0, reg.stderr);
     const out = JSON.parse(reg.stdout);
-    assert.deepEqual(out.run.totals, { passed: 2, failed: 0, skipped: 1 });
+    assert.deepEqual(out.run.totals, { passed: 4, failed: 0, skipped: 1 }, JSON.stringify(out.run));
     assert.equal(out.assessment.worst, 'ok');
 
     let p = await X.getProject(env, 'witness-registry');
@@ -575,14 +576,18 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.equal(p.name, 'Witness Registry');
     assert.equal(p.runs[0].independent, true);
     assert.equal(p.tier.tier, 'tested');
-    assert.equal(p.score.score, 100);
+    assert.equal(p.runs[0].pack.total, 2);
+    assert.equal(p.score.parts.find((x) => x.name === 'baseline').value, 100);
+    assert.equal(p.tier.tier, 'tested');
     const ev = await E.getEvidence(env, p.runs[0].root);
     assert.equal(ev.record.independent, true);
     assert.equal(ev.record.publisher, W.witnessAddress(env));
-    assert.match(ev.manifest.steps[2].reason, /scheduled runs skip them/);
+    assert.match(ev.manifest.steps.find((s) => s.type === 'screenshot').reason, /scheduled runs skip them/);
+    assert.equal(ev.manifest.witnessed, false, 'scheduled practice runs in a throwaway wallet');
+    assert.ok(ev.manifest.block);
 
     // Reviews: approved reviewers only, about this project's evidence, never the owner.
-    const statement = { kind: 'stuntman-review', v: 1, chainId: chain.id, project: 'witness-registry', reviewer: reviewer.address, verdict: 'pass', text: 'Ran the steps myself and read the assessment; no issues.', refs: [p.runs[0].root, p.assessment.digest], at: new Date().toISOString() };
+    const statement = { kind: 'stuntman-review', v: 1, chainId: chain.id, project: 'witness-registry', reviewer: reviewer.address, verdict: 'pass', text: 'Ran the steps myself and read the assessment; no issues.', refs: [p.runs[0].root, p.assessment.digest], checked: ['ran-tests', 'read-assessment'], unverified: 'none', at: new Date().toISOString() };
     const { statementDigest } = await import('../dist/verify.js');
     const sign = (k, st) => k.signMessage({ message: { raw: statementDigest(st) } });
     const stored = await X.submitReview(env, { statement, signature: await sign(reviewer, statement) });
@@ -593,6 +598,8 @@ describe('witness mode in the CLI and MCP tools', () => {
     await assert.rejects(X.submitReview(env, { statement: other, signature: await sign(stranger, other) }), /not an approved reviewer/);
     const offTopic = { ...statement, refs: [`0x${'ab'.repeat(32)}`], at: new Date(Date.now() + 1000).toISOString() };
     await assert.rejects(X.submitReview(env, { statement: offTopic, signature: await sign(reviewer, offTopic) }), /not evidence for/);
+    const thin = { ...statement, checked: ['ran-tests'], at: new Date(Date.now() + 2000).toISOString() };
+    await assert.rejects(X.submitReview(env, { statement: thin, signature: await sign(reviewer, thin) }), /at least two/);
     p = await X.getProject(env, 'witness-registry');
     assert.equal(p.reviews.length, 1);
     assert.equal(p.tier.requirements.find((r) => /Reviewed/.test(r.label)).met, true);
@@ -600,9 +607,21 @@ describe('witness mode in the CLI and MCP tools', () => {
 
     // The daily job leaves fresh projects alone, and another account can't take the name.
     const sched = await X.runScheduled(env);
-    assert.deepEqual(sched.done.find((d) => d.project === 'witness-registry').result, {});
+    assert.deepEqual(sched.done.find((d) => d.project === 'witness-registry').result, { uptime: false }, 'nothing due yet, and no hourly checks to sign');
     const shown = await run(['project', 'witness-registry']);
-    assert.match(shown.stdout, /Witness Registry: tested, score 100\/100/);
+    assert.match(shown.stdout, /Witness Registry: tested, score \d+\/100/);
+    // Hourly checks and quiet changes.
+    const pl = await X.pulse(env);
+    assert.ok(pl.checked >= 1);
+    p = await X.getProject(env, 'witness-registry');
+    assert.equal(p.uptime.checks, 1);
+    assert.equal(p.uptime.up, 1);
+    env.reader = { ...env.reader, code: async () => '0x6080aa' };
+    const again2 = await X.assessProject(env, 'witness-registry');
+    assert.ok(again2.record.contracts[0].findings.some((f) => f.check === 'changed'));
+    p = await X.getProject(env, 'witness-registry');
+    assert.equal(p.changes[0].what, 'code');
+    assert.equal(p.spec.project, 'witness-registry');
     const rows = await X.listExplorer(env);
     assert.equal(rows[0].project, 'witness-registry');
     assert.deepEqual(rows[0].track, [true]);

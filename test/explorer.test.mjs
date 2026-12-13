@@ -55,23 +55,39 @@ describe('safety assessment', () => {
 describe('tiers', () => {
   const now = new Date('2026-12-11T12:00:00Z');
   const day = (d) => new Date(now.getTime() - d * 86400_000).toISOString();
-  const run = (d, failed = 0, independent = true) => ({ root: `0x${d}`, suite: 's', at: day(d), passed: 3, failed, skipped: 0, independent });
+  const run = (d, failed = 0, independent = true, extra = {}) => ({ root: `0x${d}`, suite: 's', at: day(d), passed: 3, failed, skipped: 0, independent, pack: { passed: 2, total: 2 }, scenario: { passed: 2, total: 2 }, ...extra });
 
-  it('counts only Stuntman runs', () => {
+  it('counts only Stuntman runs, and needs a standard pack to be Tested', () => {
     assert.equal(tierOf({ runs: [run(0, 0, false)], assessment: null, reviews: [], now }).tier, 'listed');
     assert.equal(tierOf({ runs: [run(1)], assessment: null, reviews: [], now }).tier, 'tested');
+    assert.equal(tierOf({ runs: [run(1, 0, true, { pack: undefined })], assessment: null, reviews: [], now }).tier, 'listed', 'no pack');
     assert.equal(tierOf({ runs: [run(1, 1)], assessment: null, reviews: [], now }).tier, 'listed');
     assert.equal(tierOf({ runs: [run(4)], assessment: null, reviews: [], now }).tier, 'listed', 'stale runs lapse');
   });
 
   it('makes a project proven only when every rule holds, and drops it when one stops', () => {
     const runs = Array.from({ length: 31 }, (_, i) => run(i));
-    const good = { runs, assessment: { at: day(1), worst: 'warn' }, reviews: [{ at: day(2), verdict: 'pass' }], now };
+    const good = { runs, assessment: { at: day(1), worst: 'warn' }, reviews: [{ at: day(2), verdict: 'pass' }], changes: [{ at: day(10) }], uptime: { checks: 700, up: 696 }, now };
     assert.equal(tierOf(good).tier, 'proven');
     assert.equal(tierOf({ ...good, assessment: { at: day(1), worst: 'risk' } }).tier, 'tested');
     assert.equal(tierOf({ ...good, reviews: [...good.reviews, { at: day(1), verdict: 'concerns' }] }).tier, 'tested');
     assert.equal(tierOf({ ...good, runs: runs.map((r, i) => (i >= 1 && i <= 4 ? { ...r, failed: 1 } : r)) }).tier, 'tested', 'more than 10% failing');
     assert.equal(tierOf({ ...good, runs: runs.slice(0, 20) }).tier, 'tested', 'not 30 days yet');
+    assert.equal(tierOf({ ...good, changes: [{ at: day(1) }] }).tier, 'tested', 'code changed after the review');
+    assert.equal(tierOf({ ...good, uptime: { checks: 700, up: 680 } }).tier, 'tested', 'down too often');
+    assert.equal(tierOf({ ...good, uptime: null }).tier, 'tested', 'no hourly checks');
+    assert.equal(tierOf({ ...good, runs: runs.map((r, i) => (i === 0 ? { ...r, scenario: { passed: 1, total: 2 } } : r)) }).tier, 'tested', 'unsafe on a bad day');
+  });
+});
+
+describe('contract changes', () => {
+  it('notices a code swap behind a proxy and a change of control', async () => {
+    const { changesBetween } = await import('../dist/assess.js');
+    const before = [{ address: A, findings: [], worst: 'ok', fingerprint: { code: '0x01', implementation: IMPL, controller: WALLET } }];
+    const after = [{ address: A, findings: [], worst: 'ok', fingerprint: { code: '0x02', implementation: '0x00000000000000000000000000000000000000dd', controller: WALLET } }];
+    const ch = changesBetween(before, after, 'now');
+    assert.deepEqual(ch.map((c) => c.what), ['code', 'implementation']);
+    assert.deepEqual(changesBetween(after, after, 'now'), []);
   });
 });
 

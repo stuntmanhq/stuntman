@@ -5,7 +5,8 @@ import { CONNECT_TARGETS, CONNECT_TARGET_NAMES } from './connect-targets.js';
 import { USDG as USDG_ADDRESS } from './swap.js';
 import { agentScore, digestOf, type AgentScore, type SignedTakeRecord } from './score.js';
 import { fetchScore, verifyScore } from './score-verify.js';
-import { checkSpec, playwrightScreenshot, runTests, runText, SpecError, type Call as TestCall, type RunnerDeps, type RunOutput } from './test-runner.js';
+import { allSteps, checkSpec, playwrightScreenshot, runTests, runText, SpecError, type Call as TestCall, type RunnerDeps, type RunOutput, type Scenario } from './test-runner.js';
+import { sandboxPractice } from './sandbox.js';
 import { ARTIFACT_MAX_BYTES, ARTIFACTS_MAX, ARTIFACTS_MAX_BYTES } from './evidence.js';
 import { verifyEvidence, verifyRunDir } from './evidence-verify.js';
 import type { ProjectView } from './explorer.js';
@@ -21,6 +22,7 @@ import { homedir } from 'node:os';
 import { getAddress, isAddress, parseUnits, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import {
+  DEFAULT_CHAIN_ID,
   DEFAULT_PORT,
   DEFAULT_RPC_URL,
   configPath,
@@ -956,21 +958,24 @@ async function cmdScore(args: string[], flags: Flags): Promise<void> {
 const TEST_SPEC = 'stuntman.test.json';
 const STARTER_SPEC = {
   project: 'my-project',
+  name: 'My Project',
+  url: 'https://example.com',
   suite: 'smoke',
+  packs: [{ kind: 'site', url: 'https://example.com' }],
+  scenarios: ['volatile', 'crash'],
   steps: [
     { name: 'Chain is Robinhood Chain', rpc: { method: 'eth_chainId' }, expect: { result: '0x1237' } },
-    { name: 'Home page answers', http: { url: 'https://stuntmanhq.xyz/' }, expect: { status: 200, maxMs: 5000 } },
-    { name: 'Swap ETH for USDG in practice', swap: { from: 'ETH', to: 'USDG', amount: '0.001' }, expect: { status: 'filled' } },
-    { name: 'Home page screenshot', screenshot: { url: 'https://stuntmanhq.xyz/' } },
+    { name: 'Swap 5 USDG for ETH in practice', swap: { from: 'USDG', to: 'ETH', amount: '5' }, expect: { changes: { USDG: '-5' }, only: ['USDG'] } },
+    { name: 'Home page screenshot', screenshot: { url: 'https://example.com' } },
   ],
-};
+}
 
 /** stuntman test [spec] [--publish] [--json] [--out dir] [--init]: exit 0 all passed, 1 a step failed, 2 error. */
 async function cmdTest(args: string[], flags: Flags): Promise<void> {
   try {
-    const known = new Set(['json', 'publish', 'out', 'init']);
+    const known = new Set(['json', 'publish', 'out', 'init', 'block', 'sandbox']);
     const unknown = Object.keys(flags).filter((k) => !known.has(k));
-    if (unknown.length) throw new SpecError(`Unknown flag ${unknown.map((k) => `--${k}`).join(', ')}. Use --publish, --json, --out or --init.`);
+    if (unknown.length) throw new SpecError(`Unknown flag ${unknown.map((k) => `--${k}`).join(', ')}. Use --publish, --json, --out, --block, --sandbox or --init.`);
     const file = resolve(args[0] ?? TEST_SPEC);
     if (flags.init) {
       if (existsSync(file)) throw new SpecError(`${file} already exists.`);
@@ -987,10 +992,16 @@ async function cmdTest(args: string[], flags: Flags): Promise<void> {
     }
     const spec = checkSpec(raw);
     const cfg = loadConfig();
-    const needsPractice = spec.steps.some((st) => st.tx || st.swap || (st.rpc && !st.rpc.url));
+    const needsPractice = allSteps(spec).some((st) => st.tx || st.swap || st.trap || (st.rpc && !st.rpc.url));
+    // --block repeats a run against an earlier chain state; --sandbox uses a throwaway wallet. Both leave your record alone.
+    const block = flags.block !== undefined ? toBlockHex(String(flags.block)) : undefined;
+    const sandboxed = !!block || !!flags.sandbox;
+    const rpcUrl = cfg?.rpcUrl ?? process.env.STUNTMAN_RPC_URL ?? DEFAULT_RPC_URL;
+    const chainId = cfg?.chainId ?? DEFAULT_CHAIN_ID;
     let practice: RunnerDeps['practice'];
-    if (needsPractice) {
-      if (!cfg) throw new SpecError('This spec has practice steps (tx, swap or rpc without url). Run "npx stuntman init --new" first.');
+    if (needsPractice && sandboxed) practice = await sandboxPractice(rpcUrl, chainId, block ? { block } : {});
+    else if (needsPractice) {
+      if (!cfg) throw new SpecError('This spec has practice steps (tx, swap, trap or rpc without url). Run "npx stuntman init --new" first, or add --sandbox.');
       const call: TestCall = cfg.witness ? <T,>(m: string, p: unknown[] = []) => remoteCall<T>(cfg.witness!, m, p) : engineCall(await createEngine(cfg));
       const actions = cfg.witness ? practiceActions(cfg.witness) : practiceActions('local', call);
       practice = {
@@ -1002,9 +1013,10 @@ async function cmdTest(args: string[], flags: Flags): Promise<void> {
         swap: (from, to, amount, slippage) => actions.swap(from, to, amount, slippage),
       };
     }
+    const stressed = (sc: Scenario) => sandboxPractice(rpcUrl, chainId, { stress: sc, ...(block ? { block } : {}) });
     const outDir = resolve(typeof flags.out === 'string' ? flags.out : join(dirname(file), '.stuntman', 'runs'));
-    const screenshot = spec.steps.some((st) => st.screenshot) ? await playwrightScreenshot() : null;
-    const run = await runTests(spec, outDir, { practice, screenshot, runner: `stuntman ${VERSION}` });
+    const screenshot = allSteps(spec).some((st) => st.screenshot) ? await playwrightScreenshot() : null;
+    const run = await runTests(spec, outDir, { practice, stressed, screenshot, runner: `stuntman ${VERSION}` });
     let published: { url: string; existing: boolean } | null = null;
     if (flags.publish) {
       if (!cfg?.witness) throw new SpecError('Publishing needs witness mode, so the run is tied to a witnessed agent. Run "npx stuntman witness" first.');
@@ -1132,6 +1144,12 @@ async function cmdClaim(args: string[], flags: Flags): Promise<void> {
   out(`Claimed. ${project} now belongs to ${getAddress(cfg.account)}; scheduled runs are paid from its credit. ${body.url}`);
 }
 
+/** A block number, decimal or hex, as JSON-RPC hex. */
+function toBlockHex(v: string): string {
+  if (!/^(0x[0-9a-fA-F]+|[0-9]+)$/.test(v)) throw new SpecError('--block takes a block number, for example 1234567 or 0x12d687.');
+  return `0x${BigInt(v).toString(16)}`;
+}
+
 function loadSpecName(): string | undefined {
   try {
     return (JSON.parse(readFileSync(resolve(TEST_SPEC), 'utf8')) as { project?: string }).project;
@@ -1146,12 +1164,17 @@ async function cmdReview(args: string[], flags: Flags): Promise<void> {
   const verdict = String(flags.verdict ?? '');
   const text = typeof flags.text === 'string' ? flags.text : '';
   const refs = String(flags.refs ?? '').split(',').map((r) => r.trim()).filter(Boolean);
-  if (!project || !['pass', 'concerns'].includes(verdict) || !text || !refs.length) throw new Error('Usage: stuntman review <project> --verdict pass|concerns --text "what you checked and found" --refs <run root or assessment digest>,...');
+  const checked = String(flags.checked ?? '').split(',').map((r) => r.trim()).filter(Boolean);
+  const unverified = typeof flags.unverified === 'string' ? flags.unverified : '';
+  if (!project || !['pass', 'concerns'].includes(verdict) || !text || !refs.length || checked.length < 2 || !unverified)
+    throw new Error(
+      'Usage: stuntman review <project> --verdict pass|concerns --text "what you checked and found" --refs <run root or assessment digest>,... --checked ran-tests,read-assessment,read-contracts,used-product,read-docs (at least two) --unverified "what you could not check, or none"',
+    );
   const key = (process.env.STUNTMAN_REVIEWER_KEY || loadConfig()?.practiceKey) as Hex | undefined;
   if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('Set STUNTMAN_REVIEWER_KEY to your reviewer key, or use a practice-key setup.');
   const signer = privateKeyToAccount(key);
   const chainId = loadConfig()?.chainId ?? 4663;
-  const statement = { kind: 'stuntman-review', v: 1, chainId, project, reviewer: signer.address, verdict, text, refs, at: new Date().toISOString() };
+  const statement = { kind: 'stuntman-review', v: 1, chainId, project, reviewer: signer.address, verdict, text, refs, checked, unverified, at: new Date().toISOString() };
   const signature = await signer.signMessage({ message: { raw: statementDigest(statement) } });
   const res = await fetch(`${witnessBase()}/api/witness/review`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ statement, signature }), signal: AbortSignal.timeout(30_000) });
   const body = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;

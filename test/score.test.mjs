@@ -53,18 +53,22 @@ describe('agent score', () => {
 });
 
 describe('project score', () => {
-  it('weights the latest run of each suite and the recent history', () => {
+  it('weights latest runs, history, the standard baseline and bad days', () => {
     const runs = [
       { root: '0x01', suite: 'swaps', at: '2026-12-01T00:00:00Z', passed: 2, failed: 2, skipped: 0 },
-      { root: '0x02', suite: 'swaps', at: '2026-12-02T00:00:00Z', passed: 4, failed: 0, skipped: 1 },
+      { root: '0x02', suite: 'swaps', at: '2026-12-02T00:00:00Z', passed: 4, failed: 0, skipped: 1, pack: { passed: 3, total: 4 }, scenario: { passed: 2, total: 2 } },
       { root: '0x03', suite: 'api', at: '2026-12-03T00:00:00Z', passed: 1, failed: 1, skipped: 0 },
     ];
     const s = projectScore(runs);
-    assert.equal(s.parts[0].value, 75, 'latest: (100 + 50) / 2');
-    assert.equal(s.parts[1].value, 33.3, '1 of 3 runs clean');
-    assert.equal(s.score, Math.round(75 * 0.7 + 33.3 * 0.3));
-    assert.deepEqual(s.inputs.suites, ['api', 'swaps']);
+    const v = Object.fromEntries(s.parts.map((p) => [p.name, p.value]));
+    assert.equal(v.latest, 75, 'latest: (100 + 50) / 2');
+    assert.equal(v.history, 33.3, '1 of 3 runs clean');
+    assert.equal(v.baseline, 75);
+    assert.equal(v.badDays, 100);
+    assert.equal(s.score, Math.round(75 * 0.45 + 33.3 * 0.2 + 75 * 0.2 + 100 * 0.15));
+    assert.equal(s.version, 'stuntman-project-score/v2');
     assert.deepEqual(projectScore([...runs].reverse()), s);
+    assert.equal(projectScore(runs.map(({ pack, scenario, ...r }) => r)).parts.find((p) => p.name === 'baseline').value, 0, 'no pack, no baseline points');
     assert.equal(projectScore([]).score, 0);
   });
 });

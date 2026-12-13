@@ -1,0 +1,19 @@
+# Hourly up checks of the projects in the explorer. Needs the repo secret
+# CRON_SECRET, set to the same value as CRON_SECRET in Vercel.
+name: Explorer pulse
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  pulse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check projects
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then echo "CRON_SECRET is not set in the repo secrets."; exit 1; fi
+          curl -fsS --max-time 120 -H "Authorization: Bearer $CRON_SECRET" https://stuntmanhq.xyz/api/witness/pulse

@@ -1,7 +1,7 @@
 // Safety assessment of a project's contracts, from on-chain reads anyone can repeat:
 // is there code, is the source verified, can the code be replaced, who controls it,
 // and which powerful functions the bytecode carries. Rules: stuntman-assess/v1.
-import { createPublicClient, getAddress, http, type Hex } from 'viem';
+import { createPublicClient, getAddress, http, keccak256, type Hex } from 'viem';
 
 export const ASSESS_VERSION = 'stuntman-assess/v1';
 
@@ -13,11 +13,20 @@ export interface Finding {
   detail: string;
 }
 
+export interface Fingerprint {
+  /** keccak-256 of the code that runs (the implementation's, behind a proxy). */
+  code: Hex | null;
+  implementation: string | null;
+  controller: string | null;
+}
+
 export interface ContractAssessment {
   address: string;
   findings: Finding[];
   /** The worst severity among the findings. */
   worst: Severity;
+  /** What to compare next time, to catch quiet changes. */
+  fingerprint?: Fingerprint;
 }
 
 /** The chain reads the assessment needs. Replaceable in tests. */
@@ -67,7 +76,7 @@ export async function assessContract(read: ChainReader, address: string): Promis
   const code = await read.code(a);
   if (!code || code === '0x') {
     findings.push({ check: 'code', severity: 'risk', detail: 'No contract code at this address.' });
-    return { address: a, findings, worst: 'risk' };
+    return { address: a, findings, worst: 'risk', fingerprint: { code: null, implementation: null, controller: null } };
   }
   const verified = await read.verified(a).catch(() => null);
   findings.push(
@@ -115,7 +124,7 @@ export async function assessContract(read: ChainReader, address: string): Promis
     findings.push({ check: p.check, severity, detail: p.check === 'mint' && singleKey ? 'Has a mint function, and a single wallet controls it.' : p.detail });
   }
   const worst = findings.reduce<Severity>((w, f) => (RANK[f.severity] > RANK[w] ? f.severity : w), 'ok');
-  return { address: a, findings, worst };
+  return { address: a, findings, worst, fingerprint: { code: keccak256(logicCode as Hex), implementation: logic, controller } };
 }
 
 export function chainReader(rpcUrl: string, explorer: string, fetcher: typeof fetch = fetch): ChainReader {
@@ -136,3 +145,27 @@ export function chainReader(rpcUrl: string, explorer: string, fetcher: typeof fe
 }
 
 export const worstOf = (list: { worst: Severity }[]): Severity => list.reduce<Severity>((w, c) => (RANK[c.worst] > RANK[w] ? c.worst : w), 'ok');
+
+export interface ContractChange {
+  contract: string;
+  what: 'code' | 'implementation' | 'controller';
+  from: string | null;
+  to: string | null;
+  at: string;
+}
+
+/** What changed between two assessments of the same contracts. */
+export function changesBetween(before: ContractAssessment[], after: ContractAssessment[], at: string): ContractChange[] {
+  const out: ContractChange[] = [];
+  for (const c of after) {
+    const prev = before.find((b) => b.address.toLowerCase() === c.address.toLowerCase())?.fingerprint;
+    const now = c.fingerprint;
+    if (!prev || !now) continue;
+    for (const what of ['code', 'implementation', 'controller'] as const) {
+      const a = prev[what]?.toLowerCase() ?? null;
+      const b = now[what]?.toLowerCase() ?? null;
+      if (a !== b) out.push({ contract: c.address, what, from: prev[what], to: now[what], at });
+    }
+  }
+  return out;
+}

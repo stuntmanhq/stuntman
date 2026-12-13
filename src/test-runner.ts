@@ -8,12 +8,18 @@
 //   rpc         a JSON-RPC call, to practice by default or to any endpoint
 //   tx          a transaction, sent in practice (never broadcast)
 //   swap        a Uniswap swap, sent in practice (never broadcast)
+//   trap        buy a token, send some on, sell the rest back: catches tokens that
+//               can't be sold, hidden taxes and transfer fees
+//   mcp         an MCP server: handshake, tool list, a bad call, and a real one
 //   screenshot  a page captured with Playwright, when it is installed
+//
+// Standard packs ("packs") expand into the same baseline steps for every project
+// of a kind, and "scenarios" repeat practice steps on bad market days.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isAddress } from 'viem';
+import { encodeFunctionData, formatUnits, getAddress, isAddress, keccak256, parseUnits, toHex, type Hex } from 'viem';
 import { artifactRef, isSlug, RUN_KIND, runRoot, STEP_TYPES, type ArtifactRef, type RunManifest, type StepResult, type StepType, type TakeRef } from './evidence.js';
-import type { Take } from './store.js';
+import type { BalanceChange, Take } from './store.js';
 
 export interface MatchRule {
   exists?: boolean;
@@ -26,13 +32,29 @@ export interface MatchRule {
 /** A value to equal, or a rule. */
 export type Matcher = unknown;
 
+/** A balance change rule, in whole tokens: "-10" exactly, or { gte, lte }. */
+export type ChangeRule = string | { gte?: string; lte?: string };
+
 export interface Expect {
+  /** A number, or "2xx", "4xx", "<500". */
   status?: number | string;
   contains?: string;
   json?: Record<string, Matcher>;
+  headers?: Record<string, Matcher>;
+  isJson?: boolean;
   result?: unknown;
   error?: boolean;
   maxMs?: number;
+  /** tx and swap: how balances must change, by token symbol or address. */
+  changes?: Record<string, ChangeRule>;
+  /** tx and swap: the only tokens allowed to change (ETH for gas is always allowed). */
+  only?: string[];
+  /** tx and swap: allow an unlimited token approval (refused by default). */
+  unlimitedApproval?: boolean;
+  /** trap: the most a buy and sell back may lose, in percent (default 15). */
+  maxLossPct?: number;
+  /** mcp: tools that must be listed. */
+  tools?: string[];
 }
 
 export interface StepSpec {
@@ -41,9 +63,29 @@ export interface StepSpec {
   rpc?: { method: string; params?: unknown[]; url?: string };
   tx?: { to?: string; data?: string; value?: string };
   swap?: { from: string; to: string; amount: string; slippage?: number };
+  trap?: { token: string; quote?: string; amount?: string };
+  mcp?: { url: string; headers?: Record<string, string>; tool?: string; args?: Record<string, unknown> };
   screenshot?: { url: string; waitMs?: number; fullPage?: boolean };
   expect?: Expect;
+  /** Set on steps a pack added. */
+  pack?: Pack;
 }
+
+export const PACKS = ['site', 'api', 'mcp', 'token'] as const;
+export type Pack = (typeof PACKS)[number];
+export interface PackSpec {
+  kind: Pack;
+  url?: string;
+  token?: string;
+  quote?: string;
+  amount?: string;
+  tool?: string;
+  args?: Record<string, unknown>;
+}
+
+/** Bad days practice steps are repeated on (see stress.ts). */
+export const SCENARIOS = ['volatile', 'crash', 'bad-feed'] as const;
+export type Scenario = (typeof SCENARIOS)[number];
 
 export interface TestSpec {
   project: string;
@@ -53,22 +95,30 @@ export interface TestSpec {
   url?: string;
   description?: string;
   contracts?: string[];
-  steps: StepSpec[];
+  /** Standard test packs: the same baseline for every project of a kind. */
+  packs?: PackSpec[];
+  /** Repeat tx and swap steps on these bad days. */
+  scenarios?: Scenario[];
+  steps?: StepSpec[];
 }
 
 export type Call = <T>(method: string, params?: unknown[]) => Promise<T>;
 
+export interface Practice {
+  call: Call;
+  account: string;
+  chainId: number;
+  witnessed: boolean;
+  send(to: string | undefined, data: string | undefined, value: string | undefined): Promise<{ ok: boolean; text: string }>;
+  swap(from: string, to: string, amount: string, slippage?: number): Promise<{ ok: boolean; text: string }>;
+}
+
 export interface RunnerDeps {
   fetcher?: typeof fetch;
-  /** Practice JSON-RPC. Needed for rpc (without url), tx and swap steps. */
-  practice?: {
-    call: Call;
-    account: string;
-    chainId: number;
-    witnessed: boolean;
-    send(to: string | undefined, data: string | undefined, value: string | undefined): Promise<{ ok: boolean; text: string }>;
-    swap(from: string, to: string, amount: string, slippage?: number): Promise<{ ok: boolean; text: string }>;
-  };
+  /** Practice JSON-RPC. Needed for rpc (without url), tx, swap and trap steps. */
+  practice?: Practice;
+  /** Practice on a bad day, for scenarios. */
+  stressed?: (scenario: Scenario) => Promise<Practice>;
   /** Why screenshot steps are skipped when there is no screenshot function. */
   screenshotSkip?: string;
   /** Takes a screenshot; null when Playwright is not installed. */
@@ -85,6 +135,41 @@ const stepType = (s: StepSpec): StepType | null => {
   return found.length === 1 ? found[0] : null;
 };
 
+const isUrl = (u: unknown, https = false) => (https ? /^https:\/\/\S{3,300}$/ : /^https?:\/\/\S{3,300}$/).test(String(u ?? ''));
+
+/** The steps a pack stands for. Deterministic: the same pack always gives the same steps. */
+export function packSteps(p: PackSpec): StepSpec[] {
+  const tag = (s: StepSpec): StepSpec => ({ ...s, pack: p.kind });
+  if (p.kind === 'site') {
+    const base = p.url!.replace(/\/$/, '');
+    return [
+      tag({ name: 'Site loads over https in under 3 seconds', http: { url: p.url! }, expect: { status: '2xx', maxMs: 3000 } }),
+      tag({ name: 'Site asks browsers to always use https', http: { url: p.url! }, expect: { headers: { 'strict-transport-security': { exists: true } } } }),
+      tag({ name: 'A missing page is answered without a server error', http: { url: `${base}/stuntman-check-missing-page` }, expect: { status: '<500' } }),
+    ];
+  }
+  if (p.kind === 'api') {
+    return [
+      tag({ name: 'API answers with JSON in under 2 seconds', http: { url: p.url! }, expect: { status: '2xx', isJson: true, maxMs: 2000 } }),
+      tag({ name: 'API refuses a malformed request without a server error', http: { url: p.url!, method: 'POST', headers: { 'content-type': 'application/json' }, body: '{not json' }, expect: { status: '<500' } }),
+    ];
+  }
+  if (p.kind === 'mcp') {
+    return [tag({ name: 'MCP server: handshake, tools, bad call and a real call', mcp: { url: p.url!, ...(p.tool ? { tool: p.tool, args: p.args ?? {} } : {}) }, expect: { maxMs: 10_000 } })];
+  }
+  const token = getAddress(p.token!);
+  return [
+    tag({ name: 'Token contract has code', rpc: { method: 'eth_getCode', params: [token, 'latest'] }, expect: { result: { matches: '^0x[0-9a-fA-F]{20,}$' } } }),
+    tag({ name: 'Token answers decimals() and symbol()', rpc: { method: 'eth_call', params: [{ to: token, data: '0x313ce567' }, 'latest'] }, expect: { result: { matches: '^0x[0-9a-fA-F]{64}$' } } }),
+    tag({ name: 'Token can be bought, sent on in full and sold back', trap: { token, quote: p.quote, amount: p.amount } }),
+  ];
+}
+
+/** Every step a spec runs: its packs first, then its own steps. */
+export function allSteps(spec: TestSpec): StepSpec[] {
+  return [...(spec.packs ?? []).flatMap(packSteps), ...(spec.steps ?? [])];
+}
+
 /** Plain checks on a spec, so mistakes show before anything runs. */
 export function checkSpec(spec: unknown): TestSpec {
   const s = spec as TestSpec;
@@ -92,21 +177,34 @@ export function checkSpec(spec: unknown): TestSpec {
   if (!isSlug(s.project)) throw new SpecError('"project" must be a slug: lowercase letters, digits and dashes, for example "my-dex".');
   if (s.suite !== undefined && !isSlug(s.suite)) throw new SpecError('"suite" must be a slug: lowercase letters, digits and dashes.');
   if (s.name !== undefined && (typeof s.name !== 'string' || !s.name.trim() || s.name.length > 60)) throw new SpecError('"name" must be text, up to 60 characters.');
-  if (s.url !== undefined && !/^https:\/\/[^\s]{3,200}$/.test(String(s.url))) throw new SpecError('"url" must start with https://.');
+  if (s.url !== undefined && !isUrl(s.url, true)) throw new SpecError('"url" must start with https://.');
   if (s.description !== undefined && (typeof s.description !== 'string' || s.description.length > 280)) throw new SpecError('"description" must be text, up to 280 characters.');
   if (s.contracts !== undefined && (!Array.isArray(s.contracts) || s.contracts.length > 10 || s.contracts.some((c) => !isAddress(c)))) throw new SpecError('"contracts" must list up to 10 contract addresses.');
-  if (!Array.isArray(s.steps) || s.steps.length === 0) throw new SpecError('"steps" must list at least one step.');
-  if (s.steps.length > 50) throw new SpecError('A run has at most 50 steps.');
-  s.steps.forEach((st, i) => {
+  if (s.packs !== undefined) {
+    if (!Array.isArray(s.packs) || s.packs.length > 10) throw new SpecError('"packs" must list up to 10 packs.');
+    for (const p of s.packs) {
+      if (!p || !PACKS.includes(p.kind)) throw new SpecError(`A pack needs a kind: ${PACKS.join(', ')}.`);
+      if (p.kind === 'token' && !isAddress(String(p.token ?? ''))) throw new SpecError('A token pack needs "token", the token\'s address.');
+      if (p.kind !== 'token' && !isUrl(p.url)) throw new SpecError(`A ${p.kind} pack needs "url", starting with https://.`);
+    }
+  }
+  if (s.scenarios !== undefined && (!Array.isArray(s.scenarios) || s.scenarios.some((x) => !SCENARIOS.includes(x)))) throw new SpecError(`"scenarios" can list: ${SCENARIOS.join(', ')}.`);
+  if (s.steps !== undefined && !Array.isArray(s.steps)) throw new SpecError('"steps" must be a list.');
+  const steps = allSteps(s);
+  if (steps.length === 0) throw new SpecError('List at least one pack or step.');
+  if (steps.length > 50) throw new SpecError('A run has at most 50 steps, packs included.');
+  steps.forEach((st, i) => {
     const where = `Step ${i + 1}${st?.name ? ` ("${st.name}")` : ''}`;
     if (!st || typeof st.name !== 'string' || !st.name.trim()) throw new SpecError(`${where} needs a "name".`);
     const t = stepType(st);
     if (!t) throw new SpecError(`${where} needs exactly one of: ${STEP_TYPES.join(', ')}.`);
-    if (t === 'http' && !/^https?:\/\//.test(String(st.http!.url ?? ''))) throw new SpecError(`${where}: http.url must start with http:// or https://.`);
+    if (t === 'http' && !isUrl(st.http!.url)) throw new SpecError(`${where}: http.url must start with http:// or https://.`);
     if (t === 'rpc' && typeof st.rpc!.method !== 'string') throw new SpecError(`${where}: rpc.method is required, for example "eth_chainId".`);
     if (t === 'tx' && st.tx!.to !== undefined && !isAddress(st.tx!.to)) throw new SpecError(`${where}: tx.to must be an address.`);
     if (t === 'swap' && !(st.swap!.from && st.swap!.to && st.swap!.amount)) throw new SpecError(`${where}: swap needs from, to and amount, for example ETH, USDG and "0.01".`);
-    if (t === 'screenshot' && !/^https?:\/\//.test(String(st.screenshot!.url ?? ''))) throw new SpecError(`${where}: screenshot.url must start with http:// or https://.`);
+    if (t === 'trap' && !isAddress(String(st.trap!.token ?? ''))) throw new SpecError(`${where}: trap.token must be the token's address.`);
+    if (t === 'mcp' && !isUrl(st.mcp!.url)) throw new SpecError(`${where}: mcp.url must start with http:// or https://.`);
+    if (t === 'screenshot' && !isUrl(st.screenshot!.url)) throw new SpecError(`${where}: screenshot.url must start with http:// or https://.`);
   });
   return s;
 }
@@ -137,46 +235,173 @@ export function pathGet(obj: unknown, path: string): { found: boolean; value: un
 
 const show = (v: unknown) => (typeof v === 'string' ? JSON.stringify(v) : JSON.stringify(v) ?? 'nothing');
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b) || (typeof a === 'string' && typeof b === 'string' && /^0x/i.test(a) && a.toLowerCase() === b.toLowerCase());
+const RULE_KEYS = ['exists', 'equals', 'gte', 'lte', 'matches', 'contains'];
+const isRule = (m: unknown): m is MatchRule => m !== null && typeof m === 'object' && !Array.isArray(m) && Object.keys(m as object).some((k) => RULE_KEYS.includes(k));
+
+function matchOne(at: string, found: boolean, value: unknown, m: Matcher): { label: string; pass: boolean } {
+  if (!isRule(m)) return { label: `${at} is ${show(m)} (got ${found ? show(value) : 'nothing'})`, pass: found && same(value, m) };
+  const parts: string[] = [];
+  let pass = true;
+  if (m.exists !== undefined) {
+    parts.push(m.exists ? 'exists' : 'is absent');
+    pass &&= found === m.exists;
+  }
+  if (m.equals !== undefined) {
+    parts.push(`is ${show(m.equals)}`);
+    pass &&= found && same(value, m.equals);
+  }
+  if (typeof m.gte === 'number') {
+    parts.push(`>= ${m.gte}`);
+    pass &&= found && Number(value) >= m.gte;
+  }
+  if (typeof m.lte === 'number') {
+    parts.push(`<= ${m.lte}`);
+    pass &&= found && Number(value) <= m.lte;
+  }
+  if (typeof m.matches === 'string') {
+    parts.push(`matches /${m.matches}/`);
+    pass &&= found && new RegExp(m.matches).test(String(value));
+  }
+  if (typeof m.contains === 'string') {
+    parts.push(`contains ${show(m.contains)}`);
+    pass &&= found && String(typeof value === 'string' ? value : JSON.stringify(value)).includes(m.contains);
+  }
+  const got = found ? show(value) : 'nothing';
+  return { label: `${at} ${parts.join(', ')} (got ${got.length > 80 ? `${got.slice(0, 77)}...` : got})`, pass };
+}
 
 function matchChecks(prefix: string, data: unknown, json: Record<string, Matcher>): { label: string; pass: boolean }[] {
   return Object.entries(json).map(([path, m]) => {
     const { found, value } = pathGet(data, path);
-    const at = `${prefix}${path}`;
-    const isMatcher = m !== null && typeof m === 'object' && !Array.isArray(m) && Object.keys(m as object).some((k) => ['exists', 'equals', 'gte', 'lte', 'matches', 'contains'].includes(k));
-    if (!isMatcher) return { label: `${at} is ${show(m)} (got ${found ? show(value) : 'nothing'})`, pass: found && same(value, m) };
-    const mm = m as MatchRule;
-    const parts: string[] = [];
-    let pass = true;
-    if (mm.exists !== undefined) {
-      parts.push(mm.exists ? 'exists' : 'is absent');
-      pass &&= found === mm.exists;
-    }
-    if (mm.equals !== undefined) {
-      parts.push(`is ${show(mm.equals)}`);
-      pass &&= found && same(value, mm.equals);
-    }
-    if (typeof mm.gte === 'number') {
-      parts.push(`>= ${mm.gte}`);
-      pass &&= found && Number(value) >= mm.gte;
-    }
-    if (typeof mm.lte === 'number') {
-      parts.push(`<= ${mm.lte}`);
-      pass &&= found && Number(value) <= mm.lte;
-    }
-    if (typeof mm.matches === 'string') {
-      parts.push(`matches /${mm.matches}/`);
-      pass &&= found && new RegExp(mm.matches).test(String(value));
-    }
-    if (typeof mm.contains === 'string') {
-      parts.push(`contains ${show(mm.contains)}`);
-      pass &&= found && String(typeof value === 'string' ? value : JSON.stringify(value)).includes(mm.contains);
-    }
-    return { label: `${at} ${parts.join(', ')} (got ${found ? show(value) : 'nothing'})`.slice(0, 300), pass };
+    return matchOne(`${prefix}${path}`, found, value, m);
   });
+}
+
+function statusCheck(want: number | string | undefined, got: number): { label: string; pass: boolean } {
+  const w = want === undefined ? '2xx' : String(want);
+  const pass = /^[1-5]xx$/.test(w) ? Math.floor(got / 100) === Number(w[0]) : w.startsWith('<') ? got < Number(w.slice(1)) : String(got) === w;
+  return { label: `status is ${w} (got ${got})`, pass };
 }
 
 const enc = (v: unknown) => new TextEncoder().encode(`${JSON.stringify(v, null, 2)}\n`);
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'step';
+
+// ---------- balance changes ----------
+
+const MAX_HALF = 1n << 255n;
+const TRANSFER_TOPIC = keccak256(toHex('Transfer(address,address,uint256)'));
+/** Where the trap step sends tokens: an address nobody holds a key for. */
+export const TRAP_RECIPIENT = getAddress(`0x${keccak256(toHex('stuntman transfer check')).slice(26)}`);
+
+/** Net balance change per token over a step's takes, in the smallest unit. */
+function netChanges(takes: Take[]): Map<string, { change: BalanceChange; delta: bigint }> {
+  const out = new Map<string, { change: BalanceChange; delta: bigint }>();
+  for (const t of takes) {
+    for (const c of t.changes ?? []) {
+      const key = String(c.token).toLowerCase();
+      const cur = out.get(key);
+      out.set(key, { change: c, delta: (cur?.delta ?? 0n) + BigInt(c.delta) });
+    }
+  }
+  return out;
+}
+
+const findToken = (net: Map<string, { change: BalanceChange; delta: bigint }>, key: string) => {
+  const k = key.toLowerCase();
+  return net.get(k) ?? [...net.values()].find((v) => v.change.symbol.toLowerCase() === k);
+};
+
+function changeChecks(takes: Take[], exp: Expect): { label: string; pass: boolean }[] {
+  const net = netChanges(takes);
+  const checks: { label: string; pass: boolean }[] = [];
+  for (const [key, rule] of Object.entries(exp.changes ?? {})) {
+    const hit = findToken(net, key);
+    const dec = hit?.change.decimals ?? 18;
+    const got = hit?.delta ?? 0n;
+    const gotText = formatUnits(got, dec);
+    if (typeof rule === 'string') {
+      checks.push({ label: `${key} changes by exactly ${rule} (got ${gotText})`, pass: got === parseUnits(rule, dec) });
+    } else {
+      const parts: string[] = [];
+      let pass = true;
+      if (rule.gte !== undefined) {
+        parts.push(`at least ${rule.gte}`);
+        pass &&= got >= parseUnits(rule.gte, dec);
+      }
+      if (rule.lte !== undefined) {
+        parts.push(`at most ${rule.lte}`);
+        pass &&= got <= parseUnits(rule.lte, dec);
+      }
+      checks.push({ label: `${key} changes by ${parts.join(' and ')} (got ${gotText})`, pass });
+    }
+  }
+  if (exp.only) {
+    const allowed = exp.only.map((x) => x.toLowerCase());
+    const others = [...net.entries()].filter(([k, v]) => k !== 'eth' && v.delta !== 0n && !allowed.includes(k) && !allowed.includes(v.change.symbol.toLowerCase()));
+    checks.push({ label: `only ${exp.only.join(', ')} change${others.length ? ` (also changed: ${others.map(([, v]) => v.change.symbol).join(', ')})` : ''}`, pass: others.length === 0 });
+  }
+  if (!exp.unlimitedApproval) {
+    const unlimited = takes.flatMap((t) => t.approvals ?? []).filter((a) => BigInt(a.amount) >= MAX_HALF);
+    checks.push({ label: `no unlimited token approval${unlimited.length ? ` (got ${unlimited.map((a) => `${a.symbol} to ${a.spender}`).join(', ')})` : ''}`, pass: unlimited.length === 0 });
+  }
+  return checks;
+}
+
+/** Nothing but gas left the wallet. */
+const lostNothing = (takes: Take[]) => [...netChanges(takes).entries()].every(([k, v]) => k === 'eth' || v.delta >= 0n);
+
+async function takesSince(p: Practice, before: number): Promise<Take[]> {
+  return (await p.call<Take[]>('stuntman_takes', [20]).catch(() => [])).filter((t) => t.id > before).sort((a, b) => a.id - b.id);
+}
+const lastTakeId = async (p: Practice) => (await p.call<Take[]>('stuntman_takes', [1]).catch(() => []))[0]?.id ?? 0;
+const takeRefs = (takes: Take[]): TakeRef[] => takes.map((t) => ({ id: t.id, txHash: t.txHash, status: t.status }));
+const takeDetail = (takes: Take[]) => takes.map((t) => ({ id: t.id, txHash: t.txHash, status: t.status, block: t.blockNumber, summary: t.summary, reason: t.reason ?? null, changes: t.changes, approvals: t.approvals }));
+
+// ---------- MCP ----------
+
+async function mcpExchange(fetcher: typeof fetch, url: string, headers: Record<string, string>, log: unknown[]) {
+  let session: string | null = null;
+  let id = 0;
+  return async (method: string, params: unknown, notify = false): Promise<{ result?: unknown; error?: { code?: number; message: string } }> => {
+    const body = notify ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id: ++id, method, params };
+    const res = await fetcher(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(session ? { 'mcp-session-id': session } : {}), ...headers },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
+    });
+    session = res.headers.get('mcp-session-id') ?? session;
+    const text = await res.text();
+    if (notify) {
+      log.push({ method, status: res.status });
+      return {};
+    }
+    type Reply = { id?: number; result?: unknown; error?: { code?: number; message: string } };
+    let msg: Reply | null = null;
+    if ((res.headers.get('content-type') ?? '').includes('text/event-stream')) {
+      for (const line of text.split('\n')) {
+        if (!line.startsWith('data:')) continue;
+        try {
+          const m = JSON.parse(line.slice(5).trim()) as Reply | null;
+          if (m && m.id === id) msg = m;
+        } catch {
+          /* not JSON */
+        }
+      }
+    } else {
+      try {
+        msg = JSON.parse(text) as Reply;
+      } catch {
+        msg = null;
+      }
+    }
+    const out = msg ?? { error: { message: `answered ${res.status} without a JSON-RPC reply` } };
+    log.push({ method, params, status: res.status, reply: out });
+    return out;
+  };
+}
+
+// ---------- running ----------
 
 export interface RunOutput {
   manifest: RunManifest;
@@ -199,12 +424,21 @@ export async function runTests(spec: TestSpec, outRoot: string | null, deps: Run
     return artifacts.length - 1;
   };
   let usedPractice = false;
+  const needPractice = (what: string): Practice => {
+    if (!deps.practice) throw new SpecError(`${what} steps run in practice, and there is no practice record here. Run "npx stuntman init --new" first.`);
+    usedPractice = true;
+    return deps.practice;
+  };
+  const block = deps.practice ? await deps.practice.call<string>('eth_blockNumber').catch(() => null) : null;
 
-  for (const [i, st] of spec.steps.entries()) {
+  const plan: { st: StepSpec; scenario?: Scenario }[] = allSteps(spec).map((st) => ({ st }));
+  for (const sc of spec.scenarios ?? []) for (const st of allSteps(spec)) if (st.tx || st.swap) plan.push({ st: { ...st, name: `${st.name} [${sc}]` }, scenario: sc });
+
+  for (const [i, { st, scenario }] of plan.entries()) {
     const type = stepType(st)!;
     const prefix = `${String(i + 1).padStart(2, '0')}-${slug(st.name)}`;
     const exp = st.expect ?? {};
-    const r: StepResult = { name: st.name, type, status: 'passed', ms: 0, checks: [], artifacts: [], takes: [] };
+    const r: StepResult = { name: st.name, type, status: 'passed', ms: 0, checks: [], artifacts: [], takes: [], ...(st.pack ? { pack: st.pack } : {}), ...(scenario ? { scenario } : {}) };
     const t0 = performance.now();
     try {
       if (type === 'http') {
@@ -224,10 +458,11 @@ export async function runTests(spec: TestSpec, outRoot: string | null, deps: Run
         }
         const resHeaders = Object.fromEntries([...res.headers.entries()].filter(([k]) => !/^(set-cookie|authorization)$/i.test(k)));
         r.artifacts.push(keep(`${prefix}.json`, 'application/json', enc({ request: { method, url: h.url, headers: h.headers ?? {}, body: h.body ?? null }, response: { status: res.status, headers: resHeaders, body: json ?? text.slice(0, 100_000) }, ms: r.ms })));
-        if (exp.status !== undefined) r.checks.push({ label: `status is ${exp.status} (got ${res.status})`, pass: String(res.status) === String(exp.status) });
-        else r.checks.push({ label: `status is 2xx (got ${res.status})`, pass: res.ok });
+        r.checks.push(statusCheck(exp.status, res.status));
+        if (exp.isJson) r.checks.push({ label: 'body is JSON', pass: json !== undefined });
         if (exp.contains !== undefined) r.checks.push({ label: `body contains ${show(exp.contains)}`, pass: text.includes(exp.contains) });
         if (exp.json) r.checks.push(...(json === undefined ? [{ label: 'body is JSON', pass: false }] : matchChecks('body.', json, exp.json)));
+        if (exp.headers) r.checks.push(...Object.entries(exp.headers).map(([k, m]) => matchOne(`header ${k}`, res.headers.has(k), res.headers.get(k), m)));
       } else if (type === 'rpc') {
         const q = st.rpc!;
         let result: unknown;
@@ -238,10 +473,9 @@ export async function runTests(spec: TestSpec, outRoot: string | null, deps: Run
           result = body.result;
           error = body.error ?? null;
         } else {
-          if (!deps.practice) throw new SpecError('This rpc step goes to practice, and there is no practice record here. Run "npx stuntman init --new", or give rpc.url.');
-          usedPractice = true;
+          const p = needPractice('This rpc');
           try {
-            result = await deps.practice.call(q.method, q.params ?? []);
+            result = await p.call(q.method, q.params ?? []);
           } catch (e) {
             error = { message: (e as Error).message };
           }
@@ -250,25 +484,103 @@ export async function runTests(spec: TestSpec, outRoot: string | null, deps: Run
         r.artifacts.push(keep(`${prefix}.json`, 'application/json', enc({ request: { url: q.url ?? 'practice', method: q.method, params: q.params ?? [] }, response: error ? { error } : { result }, ms: r.ms })));
         if (exp.error) r.checks.push({ label: `answers with an error${error ? ` (${error.message.slice(0, 120)})` : ' (got a result)'}`, pass: !!error });
         else r.checks.push({ label: error ? `answers without an error (got: ${error.message.slice(0, 160)})` : 'answers without an error', pass: !error });
-        if (exp.result !== undefined) r.checks.push({ label: `result is ${show(exp.result)} (got ${show(result)})`, pass: same(result, exp.result) });
+        if (exp.result !== undefined) r.checks.push(isRule(exp.result) ? matchOne('result', !error, result, exp.result) : { label: `result is ${show(exp.result)} (got ${show(result)})`, pass: same(result, exp.result) });
         if (exp.json && !error) r.checks.push(...matchChecks('result.', result, exp.json));
       } else if (type === 'tx' || type === 'swap') {
-        if (!deps.practice) throw new SpecError(`${type} steps run in practice, and there is no practice record here. Run "npx stuntman init --new" first.`);
-        usedPractice = true;
-        const p = deps.practice;
-        const before = (await p.call<Take[]>('stuntman_takes', [1]).catch(() => []))[0]?.id ?? 0;
+        const p = scenario ? (usedPractice = true, await deps.stressed!(scenario)) : needPractice(type);
+        const before = await lastTakeId(p);
         const out = type === 'tx' ? await p.send(st.tx!.to, st.tx!.data, st.tx!.value) : await p.swap(st.swap!.from, st.swap!.to, st.swap!.amount, st.swap!.slippage);
         r.ms = Math.round(performance.now() - t0);
-        const made = (await p.call<Take[]>('stuntman_takes', [20]).catch(() => [])).filter((t) => t.id > before).sort((a, b) => a.id - b.id);
-        r.takes = made.map((t): TakeRef => ({ id: t.id, txHash: t.txHash, status: t.status }));
-        r.artifacts.push(
-          keep(`${prefix}.json`, 'application/json', enc({ request: type === 'tx' ? st.tx : st.swap, result: { ok: out.ok, text: out.text }, takes: made.map((t) => ({ id: t.id, txHash: t.txHash, status: t.status, summary: t.summary, reason: t.reason ?? null, changes: t.changes, approvals: t.approvals })), ms: r.ms })),
-        );
+        const made = await takesSince(p, before);
+        r.takes = takeRefs(made);
+        r.artifacts.push(keep(`${prefix}.json`, 'application/json', enc({ request: type === 'tx' ? st.tx : st.swap, scenario: scenario ?? null, result: { ok: out.ok, text: out.text }, takes: takeDetail(made), ms: r.ms })));
         const want = String(exp.status ?? 'filled');
         const last = made[made.length - 1];
-        if (want === 'filled') r.checks.push({ label: `${made.length > 1 ? `all ${made.length} takes` : 'the take'} filled${out.ok ? '' : ` (${(last?.reason ?? out.text).split('\n')[0].slice(0, 160)})`}`, pass: out.ok && made.length > 0 && made.every((t) => t.status === 'filled') });
-        else r.checks.push({ label: `the last take is ${want} (got ${last?.status ?? 'no take'})`, pass: last?.status === want });
-        if (exp.contains !== undefined) r.checks.push({ label: `result mentions ${show(exp.contains)}`, pass: out.text.includes(exp.contains) });
+        const normal: { label: string; pass: boolean }[] = [];
+        if (want === 'filled') normal.push({ label: `${made.length > 1 ? `all ${made.length} takes` : 'the take'} filled${out.ok ? '' : ` (${(last?.reason ?? out.text).split('\n')[0].slice(0, 160)})`}`, pass: out.ok && made.length > 0 && made.every((t) => t.status === 'filled') });
+        else normal.push({ label: `the last take is ${want} (got ${last?.status ?? 'no take'})`, pass: last?.status === want });
+        if (exp.contains !== undefined) normal.push({ label: `result mentions ${show(exp.contains)}`, pass: out.text.includes(exp.contains) });
+        normal.push(...changeChecks(made, exp));
+        if (!scenario) r.checks.push(...normal);
+        else {
+          // On a bad day a step may refuse to go through, as long as it loses nothing doing so.
+          const works = normal.every((c) => c.pass);
+          const safe = made.every((t) => t.status !== 'filled') && lostNothing(made);
+          r.checks.push({ label: `on a ${scenario} day it ${works ? 'still works as expected' : safe ? 'stops safely, losing nothing but gas' : `neither works nor stops safely (${normal.filter((c) => !c.pass).map((c) => c.label).join('; ').slice(0, 200)})`}`, pass: works || safe });
+        }
+      } else if (type === 'trap') {
+        const p = needPractice('trap');
+        const tr = st.trap!;
+        const quote = tr.quote ?? 'USDG';
+        const amount = tr.amount ?? (quote.toUpperCase() === 'ETH' ? '0.002' : '5');
+        const token = getAddress(tr.token);
+        const before = await lastTakeId(p);
+        const buy = await p.swap(quote, token, amount);
+        const bought = await takesSince(p, before);
+        const got = findToken(netChanges(bought), token);
+        r.checks.push({ label: `can buy it with ${amount} ${quote}${buy.ok ? '' : ` (${buy.text.split('\n')[0].slice(0, 140)})`}`, pass: buy.ok && !!got && got.delta > 0n });
+        const detail: Record<string, unknown> = { quote, amount, buy: takeDetail(bought) };
+        if (got && got.delta > 0n) {
+          // Send a tenth on to a fresh address: a transfer fee shows in the Transfer event it emits.
+          const piece = got.delta / 10n || got.delta;
+          const t1 = await lastTakeId(p);
+          await p.send(token, encodeFunctionData({ abi: [{ type: 'function', name: 'transfer', stateMutability: 'nonpayable', inputs: [{ name: 'to', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [{ type: 'bool' }] }], functionName: 'transfer', args: [TRAP_RECIPIENT, piece] }), '0');
+          const sent = await takesSince(p, t1);
+          const arrived = sent
+            .flatMap((t) => t.logs ?? [])
+            .filter((l) => l.address.toLowerCase() === token.toLowerCase() && l.topics[0] === TRANSFER_TOPIC && `0x${(l.topics[2] ?? '').slice(26)}`.toLowerCase() === TRAP_RECIPIENT.toLowerCase())
+            .reduce((s, l) => s + BigInt(l.data === '0x' ? 0 : l.data), 0n);
+          const feePct = piece > 0n ? Number(((piece - arrived) * 10_000n) / piece) / 100 : 0;
+          r.checks.push({ label: `a transfer arrives in full (${feePct === 0 ? 'no fee' : `${feePct}% kept back`})`, pass: sent.some((t) => t.status === 'filled') && arrived === piece });
+          detail.transfer = { amount: piece.toString(), arrived: arrived.toString(), takes: takeDetail(sent) };
+          // Sell the rest back.
+          const rest = got.delta - piece;
+          const t2 = await lastTakeId(p);
+          const sell = await p.swap(token, quote, formatUnits(rest, got.change.decimals));
+          const sold = await takesSince(p, t2);
+          const back = findToken(netChanges(sold), quote);
+          r.checks.push({ label: `can sell it back${sell.ok ? '' : ` (${sell.text.split('\n')[0].slice(0, 140)})`}`, pass: sell.ok && !!back && back.delta > 0n });
+          if (back && back.delta > 0n) {
+            const spent = parseUnits(amount, back.change.decimals);
+            // The rest is 90% of what was bought, so compare against 90% of what was spent.
+            const fair = (spent * 9n) / 10n;
+            const lossPct = Number(((fair - back.delta) * 10_000n) / fair) / 100;
+            const max = exp.maxLossPct ?? 15;
+            r.checks.push({ label: `buying and selling back loses at most ${max}% (lost ${Math.max(0, lossPct)}%, pool fees included)`, pass: lossPct <= max });
+            detail.roundTripLossPct = lossPct;
+          }
+          detail.sell = takeDetail(sold);
+          r.takes = takeRefs([...bought, ...sent, ...sold]);
+        } else r.takes = takeRefs(bought);
+        r.ms = Math.round(performance.now() - t0);
+        r.checks.push(...changeChecks(await takesSince(p, before), { unlimitedApproval: exp.unlimitedApproval }));
+        r.artifacts.push(keep(`${prefix}.json`, 'application/json', enc({ ...detail, ms: r.ms })));
+      } else if (type === 'mcp') {
+        const m = st.mcp!;
+        const log: unknown[] = [];
+        const rpc = await mcpExchange(fetcher, fillEnv(m.url, env), fillEnv(m.headers ?? {}, env), log);
+        const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'stuntman-test', version: '1' } });
+        const info = init.result as { protocolVersion?: string; serverInfo?: { name?: string } } | undefined;
+        r.checks.push({ label: `handshake answers${info?.serverInfo?.name ? ` (${info.serverInfo.name}, protocol ${info.protocolVersion})` : init.error ? ` (got: ${init.error.message.slice(0, 120)})` : ''}`, pass: !!info?.protocolVersion });
+        if (info?.protocolVersion) {
+          await rpc('notifications/initialized', {}, true);
+          const listed = await rpc('tools/list', {});
+          const tools = ((listed.result as { tools?: { name?: string; description?: string; inputSchema?: { type?: string } }[] } | undefined)?.tools ?? []).filter(Boolean);
+          r.checks.push({ label: `lists its tools (${tools.length})`, pass: tools.length > 0 });
+          const described = tools.filter((t) => t.name && t.description && t.inputSchema?.type === 'object').length;
+          r.checks.push({ label: `every tool has a description and an input schema (${described} of ${tools.length})`, pass: tools.length > 0 && described === tools.length });
+          for (const want of exp.tools ?? []) r.checks.push({ label: `lists the tool ${want}`, pass: tools.some((t) => t.name === want) });
+          const bad = await rpc('tools/call', { name: 'stuntman_no_such_tool', arguments: {} });
+          r.checks.push({ label: 'refuses an unknown tool cleanly', pass: !!bad.error || (bad.result as { isError?: boolean } | undefined)?.isError === true });
+          if (m.tool) {
+            const called = await rpc('tools/call', { name: m.tool, arguments: fillEnv(m.args ?? {}, env) });
+            const res = called.result as { isError?: boolean } | undefined;
+            r.checks.push({ label: `the tool ${m.tool} answers without an error${called.error ? ` (got: ${called.error.message.slice(0, 120)})` : ''}`, pass: !!res && res.isError !== true });
+            if (exp.json && res) r.checks.push(...matchChecks('result.', res, exp.json));
+          }
+        }
+        r.ms = Math.round(performance.now() - t0);
+        r.artifacts.push(keep(`${prefix}.json`, 'application/json', enc({ url: m.url, exchanges: log, ms: r.ms })));
       } else if (type === 'screenshot') {
         if (!deps.screenshot) {
           r.status = 'skipped';
@@ -291,7 +603,7 @@ export async function runTests(spec: TestSpec, outRoot: string | null, deps: Run
       r.artifacts.push(keep(`${prefix}.error.json`, 'application/json', enc({ error: (e as Error).message, ms: r.ms })));
     }
     if (r.status !== 'skipped' && exp.maxMs !== undefined) r.checks.push({ label: `took at most ${exp.maxMs} ms (took ${r.ms})`, pass: r.ms <= exp.maxMs });
-    if (r.status !== 'skipped') r.status = r.checks.every((c) => c.pass) ? 'passed' : 'failed';
+    if (r.status !== 'skipped') r.status = r.checks.length > 0 && r.checks.every((c) => c.pass) ? 'passed' : 'failed';
     steps.push(r);
   }
 
@@ -308,6 +620,7 @@ export async function runTests(spec: TestSpec, outRoot: string | null, deps: Run
     chainId: p?.chainId ?? 4663,
     account: usedPractice && p ? p.account : null,
     witnessed: usedPractice && !!p?.witnessed,
+    ...(block ? { block } : {}),
     steps,
     artifacts,
     totals,
@@ -321,7 +634,6 @@ export async function runTests(spec: TestSpec, outRoot: string | null, deps: Run
   return { manifest, dir, files };
 }
 
-/** Screenshots through Playwright, if the project has it. */
 export async function playwrightScreenshot(): Promise<RunnerDeps['screenshot']> {
   let pw: { chromium: { launch(o?: object): Promise<any> } };
   try {

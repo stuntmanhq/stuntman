@@ -46,6 +46,7 @@ import { ERC20_ABI, PERMIT2_ABI } from './chain.js';
 import { decodeCreateStream, describeBullTake, knownName } from './bull.js';
 import { decodeRouterSwap, ruleBreach, slippageBreach, valueBreach } from './limits.js';
 import { frontRun } from './stress.js';
+import { PinnedRpc } from './pin.js';
 import { priceTokens } from './scorecard.js';
 
 // Anything this large is an "infinite" approval (MaxUint256 for ERC-20, MaxUint160 for Permit2).
@@ -58,8 +59,9 @@ export interface Engine {
   caps: DetectedCapabilities;
 }
 
-export async function createEngine(cfg: StuntmanConfig, force?: Partial<Capabilities>): Promise<Engine> {
-  const rpc = new RpcClient(cfg.rpcUrl);
+export async function createEngine(cfg: StuntmanConfig, force?: Partial<Capabilities>, opts: { block?: string } = {}): Promise<Engine> {
+  // A pinned block makes every read and simulation use that block's state.
+  const rpc = opts.block ? new PinnedRpc(cfg.rpcUrl, opts.block) : new RpcClient(cfg.rpcUrl);
   const caps = await detectCapabilities(rpc, force);
   if (caps.chainId !== cfg.chainId) {
     throw new Error(

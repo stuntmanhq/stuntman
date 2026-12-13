@@ -8,17 +8,20 @@
 //   w:assessref:<digest>   which project an assessment belongs to
 //   w:reviews:<slug>       signed reviews, oldest first
 //   w:review:<digest>      marks a review as stored
+//   w:changes:<slug>       code, implementation and control changes found, oldest first
+//   w:pulse:<slug>         hourly up checks, oldest first (about 33 days kept)
+//   w:uptime:<slug>        the latest signed uptime summary
 import { getAddress, isAddress, recoverMessageAddress, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { assessContract, ASSESS_VERSION, chainReader, controllerOf, worstOf, type ContractAssessment, type Severity } from './assess.js';
+import { assessContract, ASSESS_VERSION, chainReader, changesBetween, controllerOf, worstOf, type ContractAssessment, type ContractChange, type Severity } from './assess.js';
 import { ARTIFACT_MAX_BYTES, ARTIFACTS_MAX, ARTIFACTS_MAX_BYTES, isSlug, type RunManifest } from './evidence.js';
 import { archive } from './evidence-store.js';
-import { practiceActions } from './practice.js';
 import { projectScore, type ProjectScore, type RunSummary } from './score.js';
-import { checkSpec, runTests, SpecError, type TestSpec } from './test-runner.js';
+import { allSteps, checkSpec, runTests, SpecError, type Scenario, type TestSpec } from './test-runner.js';
+import { sandboxPractice } from './sandbox.js';
 import { tierOf, type Tier, type TierResult } from './tiers.js';
 import { statementDigest } from './verify.js';
-import { availableCredit, microScale, takePrice, tokenMeta, witnessRpc, WitnessError, type WitnessEnv } from './witness.js';
+import { availableCredit, microScale, takePrice, tokenMeta, WitnessError, type WitnessEnv } from './witness.js';
 
 const EXPLORER = 'https://robinhoodchain.blockscout.com';
 const RESCHEDULE_MS = 20 * 3600_000;
@@ -65,8 +68,21 @@ export interface ReviewStatement {
   text: string;
   /** Run roots and assessment digests the review is about. */
   refs: Hex[];
+  /** What the reviewer did, from REVIEW_CHECKS: at least two. */
+  checked: string[];
+  /** What they could not verify ("none" if nothing). */
+  unverified: string;
   at: string;
 }
+
+/** The reviewer checklist: every review says which of these it covered. */
+export const REVIEW_CHECKS = {
+  'ran-tests': 'Ran the project\'s tests themselves',
+  'read-assessment': 'Read the safety assessment',
+  'read-contracts': 'Read the contracts\' verified source',
+  'used-product': 'Used the product as a user would',
+  'read-docs': 'Checked the docs against what it does',
+} as const;
 
 export interface StoredReview {
   statement: ReviewStatement;
@@ -130,28 +146,21 @@ export async function runIndependent(env: WitnessEnv, slug: string): Promise<{ r
   const reg = await loadProject(env, slug);
   if (!reg) throw new WitnessError(404, 'This project is not registered.');
   const owner = reg.owner.toLowerCase();
-  const secret = await env.kv.cmd<string | null>('HGET', `w:agent:${owner}`, 'key');
-  if (!secret) {
-    await note(env, slug, 'The owner has no witness endpoint any more.');
-    return { skipped: 'The owner has no witness endpoint any more.' };
-  }
-  // A scheduled run costs the price of one take, paid from the owner's $STUNT credit.
-  const price = await takePrice(env);
+  const house = isHouse(env, owner);
+  // A scheduled run costs the price of one take, paid from the owner's $STUNT credit. Stuntman pays for projects it added.
+  const price = house ? { units: 0n } : await takePrice(env);
   if (price.units > 0n && env.launch.credits && (await availableCredit(env, owner)) < price.units) {
     await note(env, slug, 'Not enough $STUNT credit for a scheduled run. Top up with "stuntman credits".');
     return { skipped: 'Not enough $STUNT credit for a scheduled run.' };
   }
-  let n = 0;
-  const call = async <T,>(method: string, params: unknown[] = []): Promise<T> => {
-    const res = (await witnessRpc(env, secret, { jsonrpc: '2.0', id: ++n, method, params })) as { result?: T; error?: { message: string } };
-    if (res.error) throw new Error(res.error.message);
-    return res.result as T;
-  };
-  const actions = practiceActions('local', call);
+  // Practice steps run in a throwaway wallet, so they touch nobody's record.
+  const sandbox = (stress?: Scenario) => (env.sandbox ?? sandboxPractice)(env.rpcUrl, env.chainId, stress ? { stress } : {});
+  const practice = allSteps(reg.spec).some((st) => st.tx || st.swap || st.trap || (st.rpc && !st.rpc.url)) ? await sandbox() : undefined;
   let out;
   try {
     out = await runTests(reg.spec, null, {
-      practice: { call, account: reg.owner, chainId: env.chainId, witnessed: true, send: (to, data, value) => actions.send(to, data, value), swap: (f, t, a, sl) => actions.swap(f, t, a, sl) },
+      practice,
+      stressed: (sc) => sandbox(sc),
       screenshot: null,
       screenshotSkip: SCREENSHOT_SKIP,
       fetcher: publicFetch(env),
@@ -173,8 +182,7 @@ export async function runIndependent(env: WitnessEnv, slug: string): Promise<{ r
     })
     .slice(0, ARTIFACTS_MAX)
     .map(({ f, i }) => ({ i, b64: Buffer.from(f.bytes).toString('base64') }));
-  const takes = out.manifest.steps.reduce((s, st) => s + st.takes.length, 0);
-  await archive(env, out.manifest, stored, privateKeyToAccount(env.witnessKey).address, true, takes);
+  await archive(env, out.manifest, stored, privateKeyToAccount(env.witnessKey).address, true, 0);
   if (price.units > 0n) {
     const meta = await tokenMeta(env);
     const micro = (price.units / microScale(meta?.decimals ?? 18)).toString();
@@ -196,13 +204,24 @@ export async function assessProject(env: WitnessEnv, slug: string): Promise<Sign
   const reader = env.reader ?? chainReader(env.rpcUrl, EXPLORER, env.fetcher);
   const contracts: ContractAssessment[] = [];
   for (const c of list) contracts.push(await assessContract(reader, c));
-  const record: SignedAssessment['record'] = { kind: 'stuntman-assessment', v: 1, version: ASSESS_VERSION, chainId: env.chainId, project: slug, at: new Date().toISOString(), contracts, worst: worstOf(contracts) };
+  // Compare with the last assessment: a quiet code swap or change of control is flagged.
+  const prevRaw = await env.kv.cmd<string | null>('GET', `w:assess:${slug}`);
+  const at = new Date().toISOString();
+  const changed = prevRaw ? changesBetween((JSON.parse(prevRaw) as SignedAssessment).record.contracts, contracts, at) : [];
+  for (const ch of changed) {
+    const c = contracts.find((x) => x.address === ch.contract)!;
+    const what = ch.what === 'code' ? 'Its code changed' : ch.what === 'implementation' ? 'The code behind this proxy was replaced' : 'Control moved to another address';
+    c.findings.push({ check: 'changed', severity: 'warn', detail: `${what} since the last assessment${ch.to && ch.what !== 'code' ? ` (now ${ch.to})` : ''}.` });
+    if (c.worst !== 'risk') c.worst = 'warn';
+  }
+  const record: SignedAssessment['record'] = { kind: 'stuntman-assessment', v: 1, version: ASSESS_VERSION, chainId: env.chainId, project: slug, at, contracts, worst: worstOf(contracts) };
   const digest = statementDigest(record);
   const signer = privateKeyToAccount(env.witnessKey);
   const signed: SignedAssessment = { record, digest, signature: await signer.signMessage({ message: { raw: digest } }), signer: signer.address };
   await env.kv.pipeline([
     ['SET', `w:assess:${slug}`, JSON.stringify(signed)],
     ['SET', `w:assessref:${digest}`, slug],
+    ...changed.map((ch) => ['RPUSH', `w:changes:${slug}`, JSON.stringify(ch)]),
     ['RPUSH', 'w:leaves', digest],
     ['INCRBY', 'w:evpending', 1],
   ]);
@@ -223,6 +242,8 @@ export async function submitReview(env: WitnessEnv, body: unknown): Promise<Stor
   if (reg.owner.toLowerCase() === who.toLowerCase() || isHouse(env, who)) throw new WitnessError(403, 'Projects cannot review themselves, and Stuntman\'s own accounts do not review.');
   if (st.verdict !== 'pass' && st.verdict !== 'concerns') throw new WitnessError(400, 'verdict must be pass or concerns.');
   if (typeof st.text !== 'string' || st.text.trim().length < 20 || st.text.length > 1000) throw new WitnessError(400, 'text must be 20 to 1000 characters.');
+  if (!Array.isArray(st.checked) || new Set(st.checked).size < 2 || st.checked.some((c) => !(c in REVIEW_CHECKS))) throw new WitnessError(400, `checked must list at least two of: ${Object.keys(REVIEW_CHECKS).join(', ')}.`);
+  if (typeof st.unverified !== 'string' || !st.unverified.trim() || st.unverified.length > 500) throw new WitnessError(400, 'unverified must say what could not be checked ("none" if nothing), up to 500 characters.');
   const age = Date.now() - Date.parse(st.at);
   if (Number.isNaN(age) || age < -5 * 60_000 || age > 24 * 3600_000) throw new WitnessError(400, 'Submit a review within a day of signing it.');
   if (!Array.isArray(st.refs) || st.refs.length < 1 || st.refs.length > 10) throw new WitnessError(400, 'A review points at 1 to 10 run roots or assessment digests.');
@@ -285,6 +306,66 @@ export async function claimProject(env: WitnessEnv, body: unknown) {
   return { project: st.project, owner: getAddress(newOwner), url: `${env.baseUrl}/p/${st.project}` };
 }
 
+/** The addresses an hourly check looks at: the project's site and its pack endpoints. */
+function pulseUrls(spec: TestSpec): string[] {
+  return [...new Set([spec.url, ...(spec.packs ?? []).map((p) => p.url)].filter((u): u is string => !!u))].slice(0, 5);
+}
+
+/** The hourly job: is each registered project's site and API up? */
+export async function pulse(env: WitnessEnv) {
+  const slugs = ((await env.kv.cmd<string[]>('SMEMBERS', 'w:projects')) ?? []).sort();
+  const f = publicFetch(env);
+  const done: { project: string; up: boolean }[] = [];
+  await Promise.all(
+    slugs.map(async (slug) => {
+      const reg = await loadProject(env, slug);
+      const urls = reg ? pulseUrls(reg.spec) : [];
+      if (!urls.length) return;
+      const t0 = Date.now();
+      const down: string[] = [];
+      for (const u of urls) {
+        const ok = await f(u, { signal: AbortSignal.timeout(10_000) })
+          .then(async (r) => {
+            await r.arrayBuffer().catch(() => null);
+            return r.status < 500;
+          })
+          .catch(() => false);
+        if (!ok) down.push(u);
+      }
+      const sample = { at: new Date().toISOString(), up: down.length === 0, ms: Date.now() - t0, ...(down.length ? { down } : {}) };
+      await env.kv.pipeline([
+        ['RPUSH', `w:pulse:${slug}`, JSON.stringify(sample)],
+        ['LTRIM', `w:pulse:${slug}`, -800, -1],
+      ]);
+      done.push({ project: slug, up: sample.up });
+    }),
+  );
+  return { checked: done.length, down: done.filter((d) => !d.up).map((d) => d.project) };
+}
+
+async function uptimeOf(env: WitnessEnv, slug: string, now = new Date()) {
+  const rows = (await env.kv.cmd<string[]>('LRANGE', `w:pulse:${slug}`, 0, -1)) ?? [];
+  const since = now.getTime() - 30 * 24 * 3600_000;
+  const samples = rows.map((r) => JSON.parse(r) as { at: string; up: boolean; ms: number }).filter((x) => Date.parse(x.at) >= since);
+  if (!samples.length) return null;
+  return { checks: samples.length, up: samples.filter((x) => x.up).length, from: samples[0].at, to: samples[samples.length - 1].at, last: samples[samples.length - 1] };
+}
+
+/** Signs the last 30 days of hourly checks and queues them for the daily root. */
+async function signUptime(env: WitnessEnv, slug: string) {
+  const u = await uptimeOf(env, slug);
+  if (!u) return null;
+  const record = { kind: 'stuntman-uptime' as const, v: 1 as const, chainId: env.chainId, project: slug, from: u.from, to: u.to, checks: u.checks, up: u.up };
+  const digest = statementDigest(record);
+  const signature = await privateKeyToAccount(env.witnessKey).signMessage({ message: { raw: digest } });
+  await env.kv.pipeline([
+    ['SET', `w:uptime:${slug}`, JSON.stringify({ record, digest, signature })],
+    ['RPUSH', 'w:leaves', digest],
+    ['INCRBY', 'w:evpending', 1],
+  ]);
+  return record;
+}
+
 /** The daily job: rerun and reassess every registered project that is due, within a time budget. */
 export async function runScheduled(env: WitnessEnv, budgetMs = 180_000) {
   const started = Date.now();
@@ -300,6 +381,7 @@ export async function runScheduled(env: WitnessEnv, budgetMs = 180_000) {
       const result: Record<string, unknown> = {};
       if (!lastOwn || Date.now() - Date.parse(lastOwn.at) >= RESCHEDULE_MS) result.run = await runIndependent(env, slug);
       if (reg.spec.contracts?.length && (!view?.assessment || Date.now() - Date.parse(view.assessment.record.at) >= RESCHEDULE_MS)) result.assessed = !!(await assessProject(env, slug));
+      result.uptime = !!(await signUptime(env, slug));
       done.push({ project: slug, result });
     } catch (e) {
       done.push({ project: slug, result: { error: (e as Error).message } });
@@ -325,18 +407,23 @@ export interface ProjectView {
   assessment: SignedAssessment | null;
   reviews: StoredReview[];
   status: { at: string; note: string } | null;
+  changes: ContractChange[];
+  uptime: { checks: number; up: number; from: string; to: string; last: { at: string; up: boolean; ms: number } } | null;
+  /** The registered spec, public so anyone can rerun it. */
+  spec: TestSpec | null;
 }
 
 export async function getProject(env: WitnessEnv, slug: string, now = new Date()): Promise<ProjectView | null> {
   if (!isSlug(slug)) return null;
-  const [rows, owner, spec, assess, reviews, status] = (await env.kv.pipeline([
+  const [rows, owner, spec, assess, reviews, status, changeRows] = (await env.kv.pipeline([
     ['LRANGE', `w:project:${slug}`, -500, -1],
     ['GET', `w:project:${slug}:owner`],
     ['GET', `w:projspec:${slug}`],
     ['GET', `w:assess:${slug}`],
     ['LRANGE', `w:reviews:${slug}`, 0, -1],
     ['GET', `w:projstatus:${slug}`],
-  ])) as [string[] | null, string | null, string | null, string | null, string[] | null, string | null];
+    ['LRANGE', `w:changes:${slug}`, -50, -1],
+  ])) as [string[] | null, string | null, string | null, string | null, string[] | null, string | null, string[] | null];
   if (!rows?.length && !spec) return null;
   const runs = (rows ?? []).map((r) => JSON.parse(r) as RunSummary);
   const reg = spec ? (JSON.parse(spec) as RegisteredProject) : null;
@@ -344,6 +431,8 @@ export async function getProject(env: WitnessEnv, slug: string, now = new Date()
   const revs = (reviews ?? []).map((r) => JSON.parse(r) as StoredReview);
   const own = runs.filter((r) => r.independent);
   const st = status ? (JSON.parse(status) as { at: string; note: string }) : null;
+  const changes = (changeRows ?? []).map((r) => JSON.parse(r) as ContractChange);
+  const uptime = reg ? await uptimeOf(env, slug, now) : null;
   return {
     project: slug,
     name: reg?.spec.name ?? slug,
@@ -353,12 +442,15 @@ export async function getProject(env: WitnessEnv, slug: string, now = new Date()
     registered: !!reg,
     addedByStuntman: !!reg && isHouse(env, reg.owner),
     claimed: reg?.claimed ?? null,
-    tier: tierOf({ runs, assessment: assessment ? { at: assessment.record.at, worst: assessment.record.worst } : null, reviews: revs.map((r) => ({ at: r.statement.at, verdict: r.statement.verdict })), now }),
+    tier: tierOf({ runs, assessment: assessment ? { at: assessment.record.at, worst: assessment.record.worst } : null, reviews: revs.map((r) => ({ at: r.statement.at, verdict: r.statement.verdict })), changes, uptime, now }),
     score: own.length ? projectScore(own) : null,
     runs: [...runs].reverse(),
     assessment,
     reviews: [...revs].reverse(),
     status: st && st.note ? st : null,
+    changes: [...changes].reverse(),
+    uptime,
+    spec: reg?.spec ?? null,
   };
 }
 
@@ -374,6 +466,8 @@ export interface ExplorerRow {
   reviews: number;
   last: string | null;
   addedByStuntman: boolean;
+  /** Share of hourly checks up over 30 days, or null. */
+  uptime: number | null;
 }
 
 const TIER_RANK: Record<Tier, number> = { proven: 2, tested: 1, listed: 0 };
@@ -385,7 +479,7 @@ export async function listExplorer(env: WitnessEnv, now = new Date()): Promise<E
     const p = await getProject(env, s, now);
     if (!p) continue;
     const own = p.runs.filter((r) => r.independent).slice(0, 30).reverse();
-    out.push({ project: s, name: p.name, description: p.description, tier: p.tier.tier, score: p.score?.score ?? null, track: own.map((r) => r.failed === 0 && r.passed > 0), worst: p.assessment?.record.worst ?? null, reviews: p.reviews.length, last: p.runs[0]?.at ?? null, addedByStuntman: p.addedByStuntman });
+    out.push({ project: s, name: p.name, description: p.description, tier: p.tier.tier, score: p.score?.score ?? null, track: own.map((r) => r.failed === 0 && r.passed > 0), worst: p.assessment?.record.worst ?? null, reviews: p.reviews.length, last: p.runs[0]?.at ?? null, addedByStuntman: p.addedByStuntman, uptime: p.uptime ? p.uptime.up / p.uptime.checks : null });
   }
   return out.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier] || (b.score ?? -1) - (a.score ?? -1) || (b.last ?? '').localeCompare(a.last ?? ''));
 }

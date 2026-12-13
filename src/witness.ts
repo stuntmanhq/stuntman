@@ -58,6 +58,8 @@ export interface WitnessEnv {
   priceUsd?: (token: Hex) => Promise<number | null>;
   /** fetch for outside reads such as Priors. Replaceable in tests. */
   fetcher?: typeof fetch;
+  /** Throwaway practice wallets for scheduled runs. Replaceable in tests. */
+  sandbox?: typeof import('./sandbox.js').sandboxPractice;
   /** Chain reads for safety assessments. Replaceable in tests. */
   reader?: import('./assess.js').ChainReader;
   /** Stuntman's own accounts (STUNTMAN_HOUSE): projects they register are labelled as added by Stuntman, and can be claimed. */

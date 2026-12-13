@@ -11,7 +11,7 @@ import { merkleRoot } from './merkle.js';
 import { canonicalJson } from './verify.js';
 
 export const RUN_KIND = 'stuntman-test-run';
-export const STEP_TYPES = ['http', 'rpc', 'tx', 'swap', 'screenshot'] as const;
+export const STEP_TYPES = ['http', 'rpc', 'tx', 'swap', 'trap', 'mcp', 'screenshot'] as const;
 export type StepType = (typeof STEP_TYPES)[number];
 export type StepStatus = 'passed' | 'failed' | 'skipped';
 
@@ -19,7 +19,7 @@ export type StepStatus = 'passed' | 'failed' | 'skipped';
 export const ARTIFACT_MAX_BYTES = 200_000;
 export const ARTIFACTS_MAX_BYTES = 900_000;
 export const ARTIFACTS_MAX = 20;
-export const STEPS_MAX = 50;
+export const STEPS_MAX = 200;
 
 export interface ArtifactRef {
   /** File name inside the run folder. */
@@ -46,6 +46,10 @@ export interface StepResult {
   /** Indexes into the manifest's artifacts. */
   artifacts: number[];
   takes: TakeRef[];
+  /** The standard pack that added this step. */
+  pack?: string;
+  /** The bad day this step was repeated on. */
+  scenario?: string;
 }
 
 export interface RunManifest {
@@ -59,6 +63,8 @@ export interface RunManifest {
   /** The practice account tx and swap steps ran as, when any did. */
   account: string | null;
   witnessed: boolean;
+  /** The chain block practice was at when the run started, to repeat it against. */
+  block?: string;
   steps: StepResult[];
   artifacts: ArtifactRef[];
   totals: { passed: number; failed: number; skipped: number };
