@@ -94,6 +94,8 @@ const TIER_LABEL: Record<Tier, string> = { proven: 'Proven', tested: 'Tested', l
 const vcheck = (cls = 'vcheck') =>
   `<svg class="${cls}" viewBox="0 0 20 20" role="img" aria-label="Verified by the team"><title>Verified by the team</title><circle cx="10" cy="10" r="10"/><path d="M5.8 10.4l2.7 2.7 5.7-5.9" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const dayText = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+// Older assessments carry earlier wording; show them in today's words.
+const findingText = (d: string) => (d === 'No owner or admin found.' ? 'No wallet controls this contract.' : d);
 const tierChip = (t: Tier) => `<span class="tier tier-${t}">${TIER_LABEL[t]}</span>`;
 const SEV_LABEL: Record<Severity, string> = { ok: 'OK', note: 'Note', warn: 'Warning', risk: 'Risk' };
 const sev = (s: Severity) => `<span class="sev sev-${s}">${SEV_LABEL[s]}</span>`;
@@ -123,7 +125,7 @@ export function renderProjectPage(template: string, base: string, slug: string, 
       ${a.record.contracts
         .map(
           (c) => `<div class="contract"><p class="mono"><a href="${EXPLORER}/address/${esc(c.address)}" rel="noopener">${esc(c.address)}</a></p>
-        <ul class="findings">${c.findings.map((f) => `<li>${sev(f.severity)} ${esc(f.detail)}</li>`).join('')}</ul></div>`,
+        <ul class="findings">${c.findings.map((f) => `<li>${sev(f.severity)} ${esc(findingText(f.detail))}</li>`).join('')}</ul></div>`,
         )
         .join('\n      ')}
       <p class="hint">Assessed ${esc(when(a.record.at))}. Signed and anchored on chain.</p>`

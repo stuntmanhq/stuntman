@@ -109,7 +109,7 @@ export async function assessContract(read: ChainReader, address: string): Promis
         ? { check: 'owner', severity: 'warn', detail: `Controlled by a single wallet (${controller}).` }
         : { check: 'owner', severity: 'note', detail: `Controlled by a contract (${controller}), for example a multisig or timelock.` },
     );
-  } else findings.push({ check: 'owner', severity: 'ok', detail: 'No owner or admin found.' });
+  } else findings.push({ check: 'owner', severity: 'ok', detail: 'No wallet controls this contract.' });
 
   if (upgradeable) {
     findings.push(
