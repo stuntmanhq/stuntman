@@ -151,9 +151,13 @@ export function renderProjectPage(template: string, base: string, slug: string, 
     <p class="lede">${p.description ? esc(p.description) : 'A project in the Stuntman explorer.'}${p.url ? ` <a href="${esc(p.url)}" rel="noopener nofollow">${esc(p.url.replace(/^https:\/\//, ''))}</a>` : ''}</p>
     ${
       p.addedByStuntman
-        ? `<p class="added-note">Added by Stuntman and tested through public pages, APIs and contracts. Your project? <a href="/docs#claim">Claim this page</a>.</p>`
+        ? `<p class="added-note">Added by Stuntman and tested through public pages, APIs and contracts.${p.url ? ' Your project? <a href="#claim">Claim this page</a>.' : ''}</p>`
         : p.claimed
-          ? `<p class="added-note">Claimed by the project's team on ${esc(when(p.claimed.at))}, proven by ${esc(short(p.claimed.by))}, which controls <span class="mono">${esc(short(p.claimed.contract))}</span>.</p>`
+          ? `<p class="verified-note">Verified by the team${
+              p.claimed.method === 'website' && p.claimed.site
+                ? ` through ${esc(p.claimed.site.replace(/^https:\/\//, ''))}, claimed by ${esc(short(p.claimed.by))}`
+                : ` with ${esc(short(p.claimed.by))}${p.claimed.contract ? `, which controls <span class="mono">${esc(short(p.claimed.contract))}</span>` : ''}`
+            }, ${esc(when(p.claimed.at).slice(0, 10))}.</p>`
           : ''
     }
   </div>
@@ -201,6 +205,17 @@ export function renderProjectPage(template: string, base: string, slug: string, 
     </details>`
         : ''
     }
+    ${
+      p.addedByStuntman && p.url
+        ? `<section class="claim" id="claim" data-project="${esc(p.project)}">
+      <h2>Is this your project?</h2>
+      <p class="hint">Sign in with your wallet, add a short code to ${esc(new URL(p.url).host)}, and the page shows it's verified by your team. Stuntman keeps running the tests.</p>
+      <button class="btn primary" type="button" data-claim-start>Sign in to claim</button>
+      <div class="claim-panel" hidden></div>
+    </section>
+    <script type="module" src="/js/claim.js"></script>`
+        : ''
+    }
     <p class="hint project-foot"><a href="/api/witness/project?project=${esc(p.project)}">JSON</a></p>
   </div>
 </main>`;
@@ -217,9 +232,9 @@ const ago = (at: string | null) => {
 export function renderExplorerPage(template: string, base: string, rows: ExplorerRow[]): Page {
   const items = rows
     .map(
-      (r) => `<li class="xp-item">
+      (r) => `<li class="xp-item" data-search="${esc(`${r.name} ${r.project} ${r.description ?? ''}`.toLowerCase())}">
         <div class="xp-main">
-          <a class="xp-name" href="/p/${esc(r.project)}">${esc(r.name)}</a>${r.addedByStuntman ? '<span class="xp-tag">Added by Stuntman</span>' : ''}
+          <a class="xp-name" href="/p/${esc(r.project)}">${esc(r.name)}</a>${r.verified ? '<span class="xp-tag verified">Verified by the team</span>' : r.addedByStuntman ? '<span class="xp-tag">Added by Stuntman</span>' : ''}
           ${r.description ? `<p class="xp-desc">${esc(r.description)}</p>` : ''}
         </div>
         <div class="xp-score">
@@ -241,7 +256,14 @@ export function renderExplorerPage(template: string, base: string, rows: Explore
     <p class="lede">Robinhood Chain projects, tested by Stuntman every day. Every result is signed and anchored on chain.</p>
   </div>
   <div class="wrap xp">
-    ${rows.length ? `<ul class="xp-list">\n      ${items}\n    </ul>` : '<p class="hint">No projects yet.</p>'}
+    ${
+      rows.length
+        ? `<label class="xp-search"><span class="sr-only">Search projects</span><input type="search" id="xp-search" placeholder="Search projects" autocomplete="off" spellcheck="false"></label>
+    <ul class="xp-list" id="xp-list">\n      ${items}\n    </ul>
+    <p class="hint xp-empty" id="xp-empty" hidden>No projects match.</p>
+    <script type="module" src="/js/explorer.js"></script>`
+        : '<p class="hint">No projects yet.</p>'
+    }
     <p class="xp-foot"><a href="/docs#explorer">How status and scores work</a><a href="/docs#explorer">Add your project</a></p>
   </div>
 </main>`;

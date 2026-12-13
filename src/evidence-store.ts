@@ -151,6 +151,7 @@ export async function archive(env: WitnessEnv, m: RunManifest, stored: { i: numb
     ['SET', `w:ev:${m.root}`, JSON.stringify(out)],
     ['RPUSH', `w:project:${m.project}`, JSON.stringify({ ...summaryOf(m), ...(independent ? { independent: true } : {}) })],
     ['SADD', 'w:projects', m.project],
+    ['DEL', 'w:explorer:rows'],
     ['RPUSH', 'w:leaves', digest],
     ['INCRBY', 'w:evpending', 1],
   ]);

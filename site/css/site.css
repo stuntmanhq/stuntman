@@ -1921,6 +1921,26 @@ h1 .tier {
 .proj .project-score .score-parts {
   margin-top: 8px;
 }
+.proj .table-scroll {
+  border: 0;
+}
+.proj .leaderboard {
+  width: 100%;
+  border-collapse: collapse;
+}
+.proj .leaderboard th,
+.proj .leaderboard td {
+  padding: 12px 16px 12px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.proj .leaderboard th {
+  font: 500 11px var(--mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
 .proj .project-foot {
   margin-top: 40px;
 }
@@ -1970,6 +1990,86 @@ tr.void td {
 }
 .score-parts li.na .part-label {
   color: var(--dim);
+}
+.verified-note {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-left: 2px solid var(--yellow);
+  color: var(--text);
+  max-width: 70ch;
+}
+.xp-tag.verified {
+  color: var(--yellow);
+}
+.xp-search {
+  display: block;
+  margin: 28px 0 0;
+}
+.xp-search input {
+  width: 100%;
+  max-width: 420px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: 400 15px var(--sans);
+}
+.xp-search input:focus {
+  outline: none;
+  border-color: var(--yellow);
+}
+.xp-empty {
+  margin-top: 28px;
+}
+.claim {
+  margin-top: 64px;
+  padding-top: 8px;
+}
+.claim .btn.primary {
+  margin-top: 8px;
+}
+.claim-panel {
+  margin-top: 16px;
+  display: grid;
+  gap: 14px;
+  max-width: 720px;
+}
+.claim-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'label label' 'code button';
+  gap: 6px 12px;
+  align-items: center;
+}
+.claim-copy-label {
+  grid-area: label;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.claim-copy code {
+  grid-area: code;
+  display: block;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font: 13px var(--mono);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.claim-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 4px;
+}
+.claim-status {
+  margin: 0;
+  color: var(--muted);
+}
+.claim-status.bad {
+  color: var(--red);
 }
 .added-note {
   margin-top: 12px;
@@ -2123,4 +2223,13 @@ details.spec pre {
 
 .partner-embed code {
   word-break: break-all;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

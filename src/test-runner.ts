@@ -186,7 +186,7 @@ export function checkSpec(spec: unknown): TestSpec {
   if (!isSlug(s.project)) throw new SpecError('"project" must be a slug: lowercase letters, digits and dashes, for example "my-dex".');
   if (s.suite !== undefined && !isSlug(s.suite)) throw new SpecError('"suite" must be a slug: lowercase letters, digits and dashes.');
   if (s.name !== undefined && (typeof s.name !== 'string' || !s.name.trim() || s.name.length > 60)) throw new SpecError('"name" must be text, up to 60 characters.');
-  if (s.url !== undefined && !isUrl(s.url, true)) throw new SpecError('"url" must start with https://.');
+  if (s.url !== undefined && !isUrl(s.url)) throw new SpecError('"url" must start with https://.');
   if (s.description !== undefined && (typeof s.description !== 'string' || s.description.length > 280)) throw new SpecError('"description" must be text, up to 280 characters.');
   if (s.contracts !== undefined && (!Array.isArray(s.contracts) || s.contracts.length > 10 || s.contracts.some((c) => !isAddress(c)))) throw new SpecError('"contracts" must list up to 10 contract addresses.');
   if (s.packs !== undefined) {

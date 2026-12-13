@@ -594,12 +594,14 @@ npx stuntman project my-dex        <span class="c"># where it stands, rule by ru
   --refs 0x&lt;run root&gt;,0x&lt;assessment digest&gt; \
   --checked ran-tests,read-assessment,read-contracts --unverified "none"</code></pre>
       <h3 id="claim">Projects Stuntman added</h3>
-      <p>Stuntman also adds projects itself, testing them only through their public pages, APIs and contracts. Their pages say so: added by Stuntman, not run by the project's team. Their test files are public in the repo's <a href="https://github.com/stuntmanhq/stuntman/tree/main/explorer" rel="noopener">explorer folder</a>. Stuntman pays for their runs, and Stuntman's own accounts never review.</p>
-      <p>A team can claim its page by signing from the wallet that controls one of the listed contracts (its <code>owner()</code>, or the proxy admin; smart accounts sign through EIP-1271). The page, its spec and its history move to the team's witnessed agent, which pays for runs from then on. The claim is signed by the witness and anchored.</p>
-<pre class="code"><code>npx stuntman project claim my-dex --contract 0xListedContract --claimant 0xOwnerWallet
-<span class="c"># sign the printed message with the owner wallet, then:</span>
-npx stuntman project claim my-dex --contract 0xListedContract --claimant 0xOwnerWallet --at &lt;time&gt; --signature 0x...</code></pre>
-      <p>A contract nobody controls on chain can't prove a claim; contact Stuntman instead.</p>
+      <p>Stuntman also adds projects itself, testing them only through their public pages, APIs and contracts. Their pages say so, and their test files are public in the repo's <a href="https://github.com/stuntmanhq/stuntman/tree/main/explorer" rel="noopener">explorer folder</a>. Stuntman pays for their runs, and Stuntman's own accounts never review.</p>
+      <p>A team claims its page from the page itself:</p>
+      <ol>
+        <li><strong>Sign in to claim.</strong> Connect any wallet and sign a short message. It costs nothing and sends no transaction; it records who is claiming.</li>
+        <li><strong>Add the code to your site.</strong> Put the line Stuntman shows in a file at <code>/.well-known/stuntman.txt</code>, or the tag it shows in your homepage <code>&lt;head&gt;</code>.</li>
+        <li><strong>Check my site.</strong> Stuntman fetches your site right then, past any cache, and the page shows it's verified by your team.</li>
+      </ol>
+      <p>The sign-in lasts 7 days, so you can come back after a deploy. Stuntman keeps running and paying for the tests after a claim. Teams that would rather run the page under their own account can still claim from the command line by signing from the wallet that controls a listed contract (<code>npx stuntman project claim</code>).</p>
       <p>The score on a project page (<code>stuntman-project-score/v3</code>) comes from Stuntman's own runs and checks only. A project that passes everything starts high, and every day without a clean run pulls it down. 100 also takes near-perfect uptime, fast answers, a clean safety assessment and a passing outside review.</p>
       <div class="table-scroll">
         <table>

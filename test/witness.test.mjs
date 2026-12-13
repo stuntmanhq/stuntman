@@ -231,6 +231,8 @@ describe('witness mode in the CLI and MCP tools', () => {
             out = await E.publishEvidence(env, req.url.split('/')[2], body);
           } else if (/^\/w\/[0-9a-f]{48}\/project$/.test(req.url)) {
             out = await X.registerProject(env, req.url.split('/')[2], body);
+          } else if (req.url.startsWith('/.well-known/stuntman.txt')) {
+            return res.writeHead(globalThis.__wellKnown ? 200 : 404, { 'content-type': 'text/plain' }).end(globalThis.__wellKnown ?? 'not found');
           } else if (req.url === '/api/witness/claim') {
             out = await X.claimProject(env, body);
           } else if (req.url === '/api/witness/review') {
@@ -675,6 +677,30 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.equal(two.runs[0].independent, true);
     const pulsed = await X.pulse(env);
     assert.ok(pulsed.checked >= 2);
+
+    // A team claims a page Stuntman added: signs in with any wallet, puts the code on its site.
+    const C = await import('../dist/claim-web.js');
+    await X.syncHouse(env, [{ project: 'house-claim', name: 'House Claim', url: `${base}/`, packs: [{ kind: 'api', url: `${base}/api/witness/config` }] }]);
+    const teamKey = privateKeyToAccount(generatePrivateKey());
+    const start = await C.claimStart(env, 'house-claim', teamKey.address);
+    assert.match(start.message, /This costs nothing and sends no transaction/);
+    await assert.rejects(C.claimSignIn(env, { nonce: start.nonce, signature: await stranger.signMessage({ message: start.message }) }), /expired|does not match/);
+    const start2 = await C.claimStart(env, 'house-claim', teamKey.address);
+    const session = await C.claimSignIn(env, { nonce: start2.nonce, signature: await teamKey.signMessage({ message: start2.message }) });
+    assert.match(session.fileContent, /^stuntman-verify=[0-9a-f]{24}$/);
+    await assert.rejects(C.claimSignIn(env, { nonce: start2.nonce, signature: '0x' }), /expired/, 'a sign-in is used once');
+    globalThis.__wellKnown = undefined;
+    await assert.rejects(C.claimVerify(env, { token: session.token }), /isn't on/);
+    globalThis.__wellKnown = `${session.fileContent}\n`;
+    const verified = await C.claimVerify(env, { token: session.token });
+    assert.equal(verified.claimed.by, teamKey.address);
+    assert.equal(verified.claimed.method, 'website');
+    const claimedView = await X.getProject(env, 'house-claim');
+    assert.equal(claimedView.addedByStuntman, false);
+    assert.equal(claimedView.claimed.site, new URL(base).origin);
+    assert.ok((await X.listExplorer(env)).find((r) => r.project === 'house-claim').verified);
+    await assert.rejects(C.claimStart(env, 'house-claim', teamKey.address), /already verified/);
+    globalThis.__wellKnown = undefined;
 
     // A dry run runs the file like the schedule would and stores nothing.
     const key = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).witness.split('/').pop();

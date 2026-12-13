@@ -79,6 +79,12 @@ export function memoryKV(): KV {
         strings.set(k, { v: rest[1], exp });
         return 'OK';
       }
+      case 'EXPIRE': {
+        const cur = live(k);
+        if (!cur) return 0;
+        strings.set(k, { v: cur.v, exp: Date.now() + 1000 * Number(rest[1]) });
+        return 1;
+      }
       case 'DEL': {
         let n = 0;
         for (const key of rest) n += [strings, hashes, lists, sets].some((m) => m.delete(key)) ? 1 : 0;

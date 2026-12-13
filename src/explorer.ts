@@ -31,8 +31,8 @@ export interface RegisteredProject {
   spec: TestSpec;
   owner: string;
   registeredAt: string;
-  /** Set when the project's team took over a project Stuntman added. */
-  claimed?: { by: string; contract: string; at: string; digest: Hex };
+  /** Set when the team claimed a project Stuntman added: by contract signature, wallet sign-in, or their website. */
+  claimed?: { by: string; contract?: string; site?: string; method?: 'contract' | 'wallet' | 'website'; at: string; digest: Hex };
 }
 
 export interface ClaimStatement {
@@ -138,10 +138,11 @@ export async function syncHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<st
     if (!isHouse(env, owner)) continue;
     const prev = await loadProject(env, spec.project);
     if (prev && JSON.stringify(prev.spec) === JSON.stringify(spec)) continue;
-    const reg: RegisteredProject = { spec, owner: witness, registeredAt: prev?.registeredAt ?? new Date().toISOString() };
+    const reg: RegisteredProject = { spec, owner: witness, registeredAt: prev?.registeredAt ?? new Date().toISOString(), ...(prev?.claimed ? { claimed: prev.claimed } : {}) };
     await env.kv.pipeline([
       ['SET', `w:projspec:${spec.project}`, JSON.stringify(reg)],
       ['SADD', 'w:projects', spec.project],
+      ['DEL', 'w:explorer:rows'],
     ]);
     fresh.push(spec.project);
   }
@@ -251,6 +252,7 @@ export async function registerProject(env: WitnessEnv, secret: string, body: unk
   await env.kv.pipeline([
     ['SET', `w:projspec:${spec.project}`, JSON.stringify(reg)],
     ['SADD', 'w:projects', spec.project],
+    ['DEL', 'w:explorer:rows'],
   ]);
   const assessment = spec.contracts?.length ? await assessProject(env, spec.project) : null;
   const run = await runIndependent(env, spec.project);
@@ -347,6 +349,7 @@ export async function assessProject(env: WitnessEnv, slug: string): Promise<Sign
   await env.kv.pipeline([
     ['SET', `w:assess:${slug}`, JSON.stringify(signed)],
     ['SET', `w:assessref:${digest}`, slug],
+    ['DEL', 'w:explorer:rows'],
     ...changed.map((ch) => ['RPUSH', `w:changes:${slug}`, JSON.stringify(ch)]),
     ['RPUSH', 'w:leaves', digest],
     ['INCRBY', 'w:evpending', 1],
@@ -387,6 +390,7 @@ export async function submitReview(env: WitnessEnv, body: unknown): Promise<Stor
   const stored: StoredReview = { statement: { ...st, reviewer: getAddress(st.reviewer) }, signature, digest, witnessSignature };
   await env.kv.pipeline([
     ['RPUSH', `w:reviews:${st.project}`, JSON.stringify(stored)],
+    ['DEL', 'w:explorer:rows'],
     ['RPUSH', 'w:leaves', digest],
     ['INCRBY', 'w:evpending', 1],
   ]);
@@ -406,7 +410,7 @@ export async function claimProject(env: WitnessEnv, body: unknown) {
   if (Number.isNaN(age) || age < -5 * 60_000 || age > 24 * 3600_000) throw new WitnessError(400, 'Submit a claim within a day of signing it.');
   const reg = await loadProject(env, st.project);
   if (!reg) throw new WitnessError(404, 'This project is not registered.');
-  if (!isHouse(env, reg.owner)) throw new WitnessError(403, 'Only projects Stuntman added can be claimed. This one is already run by its owner.');
+  if (!isHouse(env, reg.owner) || reg.claimed?.method === 'contract') throw new WitnessError(403, 'Only projects Stuntman added can be claimed. This one is already run by its owner.');
   if (!(reg.spec.contracts ?? []).some((c) => c.toLowerCase() === st.contract.toLowerCase())) throw new WitnessError(400, 'That contract is not listed for this project.');
   const reader = env.reader ?? chainReader(env.rpcUrl, EXPLORER, env.fetcher, env.blockscoutKey);
   const controller = await controllerOf(reader, st.contract);
@@ -421,10 +425,11 @@ export async function claimProject(env: WitnessEnv, body: unknown) {
   if (!(await env.kv.cmd<string | null>('HGET', `w:agent:${newOwner}`, 'key'))) throw new WitnessError(400, 'newOwner must be a witnessed agent: run "stuntman witness" with it first, since scheduled runs go through it.');
   const at = new Date().toISOString();
   const witnessSignature = await privateKeyToAccount(env.witnessKey).signMessage({ message: { raw: digest } });
-  const next: RegisteredProject = { ...reg, owner: getAddress(newOwner), claimed: { by: getAddress(st.claimant), contract: getAddress(st.contract), at, digest } };
+  const next: RegisteredProject = { ...reg, owner: getAddress(newOwner), claimed: { by: getAddress(st.claimant), contract: getAddress(st.contract), method: 'contract', at, digest } };
   await env.kv.pipeline([
     ['SET', `w:projspec:${st.project}`, JSON.stringify(next)],
     ['SET', `w:project:${st.project}:owner`, newOwner],
+    ['DEL', 'w:explorer:rows'],
     ['RPUSH', `w:claims:${st.project}`, JSON.stringify({ statement: st, signature, digest, witnessSignature })],
     ['RPUSH', 'w:leaves', digest],
     ['INCRBY', 'w:evpending', 1],
@@ -468,6 +473,7 @@ export async function pulse(env: WitnessEnv) {
       await env.kv.pipeline([
         ['RPUSH', `w:pulse:${slug}`, JSON.stringify(sample)],
         ['LTRIM', `w:pulse:${slug}`, -800, -1],
+        ['DEL', 'w:explorer:rows'],
       ]);
       done.push({ project: slug, up: sample.up });
     }),
@@ -585,7 +591,7 @@ export async function getProject(env: WitnessEnv, slug: string, now = new Date()
     description: reg?.spec.description ?? null,
     owner: owner && isAddress(owner) ? getAddress(owner) : null,
     registered: !!reg,
-    addedByStuntman: !!reg && isHouse(env, reg.owner),
+    addedByStuntman: !!reg && isHouse(env, reg.owner) && !reg.claimed,
     claimed: reg?.claimed ?? null,
     tier: tierOf({ runs, assessment: assessment ? { at: assessment.record.at, worst: assessment.record.worst } : null, reviews: revs.map((r) => ({ at: r.statement.at, verdict: r.statement.verdict })), changes, uptime, contracts, practiceSteps, now }),
     score: own.length ? projectScore(own, { uptime, safety, contracts, review: lastReview, practiceSteps, now }) : null,
@@ -612,6 +618,8 @@ export interface ExplorerRow {
   reviews: number;
   last: string | null;
   addedByStuntman: boolean;
+  /** Verified by its team through its site. */
+  verified: boolean;
   /** Share of hourly checks up over 30 days, or null. */
   uptime: number | null;
 }
@@ -620,12 +628,13 @@ const TIER_RANK: Record<Tier, number> = { proven: 2, tested: 1, listed: 0 };
 
 export async function listExplorer(env: WitnessEnv, now = new Date()): Promise<ExplorerRow[]> {
   const slugs = ((await env.kv.cmd<string[]>('SMEMBERS', 'w:projects')) ?? []).slice(0, 500);
+  const views = await Promise.all(slugs.map((s) => getProject(env, s, now).catch(() => null)));
   const out: ExplorerRow[] = [];
-  for (const s of slugs) {
-    const p = await getProject(env, s, now);
+  for (const [i, s] of slugs.entries()) {
+    const p = views[i];
     if (!p) continue;
     const own = p.runs.filter((r) => r.independent && !r.void).slice(0, 30).reverse();
-    out.push({ project: s, name: p.name, description: p.description, tier: p.tier.tier, score: p.score?.score ?? null, track: own.map((r) => r.failed === 0 && r.passed > 0), worst: p.assessment?.record.worst ?? null, reviews: p.reviews.length, last: p.runs[0]?.at ?? null, addedByStuntman: p.addedByStuntman, uptime: p.uptime ? p.uptime.up / p.uptime.checks : null });
+    out.push({ project: s, name: p.name, description: p.description, tier: p.tier.tier, score: p.score?.score ?? null, track: own.map((r) => r.failed === 0 && r.passed > 0), worst: p.assessment?.record.worst ?? null, reviews: p.reviews.length, last: p.runs[0]?.at ?? null, addedByStuntman: p.addedByStuntman, verified: !!p.claimed, uptime: p.uptime ? p.uptime.up / p.uptime.checks : null });
   }
   return out.sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier] || (b.score ?? -1) - (a.score ?? -1) || (b.last ?? '').localeCompare(a.last ?? ''));
 }

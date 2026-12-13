@@ -3,13 +3,16 @@
 //   POST /w/<key>/evidence             publish a test run (stuntman test --publish)
 //   POST /w/<key>/project              register a project for scheduled testing
 //   POST /api/witness/review           an approved reviewer's signed review
-//   POST /api/witness/claim            a project's team takes over a project Stuntman added
+//   POST /api/witness/claim            a project's team claims a project Stuntman added:
+//                                      { step: start | signin | verify } from the page, or a
+//                                      contract-signed statement from the CLI
 //   GET  /api/witness/evidence?root=   a published run, its signed record and anchor
 //   GET  /api/witness/project?project= a project's runs and score
 //   GET  /api/witness/projects         every project
 import { WitnessError, proofFor } from '../../dist/witness.js';
 import { getEvidence, publishEvidence } from '../../dist/evidence-store.js';
-import { claimProject, ensureHouse, getProject, listExplorer, registerProject, submitReview } from '../../dist/explorer.js';
+import { claimProject, getProject, listExplorer, registerProject, submitReview } from '../../dist/explorer.js';
+import { claimSignIn, claimStart, claimVerify } from '../../dist/claim-web.js';
 import { allow, body, run, witnessEnv } from '../_lib.js';
 
 // Registering runs the project's first test, so it can take a while.
@@ -19,7 +22,14 @@ export default async function handler(req, res) {
   const kind = String(req.query.kind ?? 'proof');
   if (kind === 'register' && req.method === 'POST') return run(res, () => registerProject(witnessEnv(), String(req.query.key ?? ''), body(req)));
   if (kind === 'review' && req.method === 'POST') return run(res, () => submitReview(witnessEnv(), body(req)));
-  if (kind === 'claim' && req.method === 'POST') return run(res, () => claimProject(witnessEnv(), body(req)));
+  if (kind === 'claim' && req.method === 'POST') {
+    const b = body(req) ?? {};
+    const env = witnessEnv();
+    if (b.step === 'start') return run(res, () => claimStart(env, String(b.project ?? ''), b.address));
+    if (b.step === 'signin') return run(res, () => claimSignIn(env, b));
+    if (b.step === 'verify') return run(res, () => claimVerify(env, b));
+    return run(res, () => claimProject(env, b));
+  }
   if (kind === 'evidence' && req.method === 'POST') {
     return run(res, () => publishEvidence(witnessEnv(), String(req.query.key ?? ''), body(req)));
   }
@@ -52,7 +62,6 @@ export default async function handler(req, res) {
       res,
       async () => {
         const env = witnessEnv();
-        await ensureHouse(env).catch(() => []);
         return listExplorer(env);
       },
       'public, s-maxage=15',

@@ -12,6 +12,17 @@ import { partnerById, partners } from '../dist/partners/index.js';
 import { renderEmbed, renderPartnersPage } from '../dist/partners-page.js';
 import { getArtifact, getEvidence } from '../dist/evidence-store.js';
 import { ensureHouse, getProject, listExplorer } from '../dist/explorer.js';
+import { waitUntil } from '@vercel/functions';
+
+// New house project files get their first run after the page is sent, so the page stays fast.
+const inBackground = (env) => {
+  const job = ensureHouse(env).catch((err) => console.error(err));
+  try {
+    waitUntil(job);
+  } catch {
+    /* not on Vercel: the job still runs */
+  }
+};
 import { renderEvidencePage, renderExplorerPage, renderProjectPage } from '../dist/evidence-page.js';
 
 const BASE = 'https://stuntmanhq.xyz';
@@ -138,8 +149,8 @@ async function projectPage(req, res) {
   const slug = String(req.query.project ?? '');
   try {
     const env = witnessEnv();
-    await ensureHouse(env).catch((err) => console.error(err));
-    html(res, renderProjectPage(template, BASE, slug, await getProject(env, slug)), 'public, s-maxage=15, stale-while-revalidate=60');
+    inBackground(env);
+    html(res, renderProjectPage(template, BASE, slug, await getProject(env, slug)), 'public, s-maxage=30, stale-while-revalidate=86400');
   } catch (err) {
     console.error(err);
     send(res, 503, 'text/plain; charset=utf-8', 'Projects could not be read right now. Try again in a minute.', 'no-store');
@@ -151,12 +162,12 @@ async function projectsPage(req, res) {
   try {
     const env = witnessEnv();
     // New project files from a deploy get their first run on the first view after it.
-    await ensureHouse(env).catch((err) => console.error(err));
+    inBackground(env);
     rows = await listExplorer(env);
   } catch (err) {
     console.error(err);
   }
-  html(res, renderExplorerPage(template, BASE, rows), 'public, s-maxage=15, stale-while-revalidate=60');
+  html(res, renderExplorerPage(template, BASE, rows), 'public, s-maxage=30, stale-while-revalidate=86400');
 }
 
 // A first view after a deploy can run new projects' first tests.
