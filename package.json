@@ -23,7 +23,8 @@
     "build:credits": "node scripts/build-credits.mjs",
     "build": "tsc -p . && node scripts/postbuild.mjs",
     "test": "npm run build && node --test --test-concurrency=1 \"test/*.test.mjs\"",
-    "prepublishOnly": "npm test"
+    "prepublishOnly": "npm test",
+    "build:walletconnect": "node scripts/build-walletconnect.mjs"
   },
   "keywords": [
     "ai-agents",
@@ -67,7 +68,10 @@
     "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^26.6.11",
     "@virtuals-protocol/game": "^0.1.14",
+    "@walletconnect/ethereum-provider": "^2.26.1",
+    "esbuild": "^0.28.2",
     "langchain": "^1.6.10",
+    "qrcode-generator": "^2.0.4",
     "solc": "^0.8.39",
     "typescript": "^7.0.2"
   },
