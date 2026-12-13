@@ -39,11 +39,11 @@ describe('evidence pages', () => {
     const p = renderProjectPage(template, 'https://x', 'demo', view);
     assert.equal(p.status, 200);
     assert.match(p.html, /Demo &lt;App&gt; <span class="tier tier-tested">Tested<\/span>/);
-    assert.match(p.html, /Not yet<\/span> Tested by Stuntman for 30 days/);
+    assert.match(p.html, /Not yet<\/span><div><span class="req-label">Tested by Stuntman for 30 days/);
     assert.match(p.html, /Source code is not verified/);
     assert.match(p.html, /<td>Stuntman<\/td>/);
     assert.match(p.html, /No reviews yet/);
-    assert.match(p.html, /Added by Stuntman. Not run by this project's team/);
+    assert.match(p.html, /Added by Stuntman and tested through public pages/);
     assert.match(p.html, /Changed recently/);
     assert.match(p.html, /99.2% <span class="hint">of 120 checks/);
     assert.match(p.html, /The test file/);
@@ -52,6 +52,7 @@ describe('evidence pages', () => {
     const ex = renderExplorerPage(template, 'https://x', [{ project: 'demo', name: 'Demo', description: 'Swaps.', tier: 'tested', score: 100, track: [true, false], worst: 'warn', reviews: 0, last: now.toISOString(), addedByStuntman: false, uptime: 1 }]);
     assert.match(ex.html, /href="\/p\/demo"/);
     assert.match(ex.html, /<i class="ok"><\/i><i class="no"><\/i>/);
+    assert.match(ex.html, /class="xp-num">100</);
     assert.match(renderExplorerPage(template, 'https://x', []).html, /No projects yet/);
   });
 });

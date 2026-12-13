@@ -65,11 +65,11 @@ export function tierOf({ runs, assessment, reviews, changes = [], uptime = null,
   const upShare = uptime && uptime.checks ? uptime.up / uptime.checks : 0;
 
   const requirements: Requirement[] = [
-    { tier: 'tested', label: 'Stuntman ran its tests recently', met: recent, detail: latest ? `Last Stuntman run ${Math.max(0, Math.floor((t - Date.parse(latest.at)) / DAY))} day(s) ago; needs one within ${TESTED_WITHIN_DAYS} days.` : 'No Stuntman run yet. Register the project for scheduled testing.' },
+    { tier: 'tested', label: 'Stuntman ran its tests recently', met: recent, detail: latest ? ((d) => (d === 0 ? 'Last run today.' : `Last run ${d} day${d === 1 ? '' : 's'} ago; needs one within ${TESTED_WITHIN_DAYS}.`))(Math.max(0, Math.floor((t - Date.parse(latest.at)) / DAY))) : 'No Stuntman run yet.' },
     { tier: 'tested', label: 'The latest Stuntman run passed every step', met: !!latest && clean(latest), detail: latest ? `${latest.passed} passed, ${latest.failed} failed.` : 'No Stuntman run yet.' },
     { tier: 'tested', label: 'Runs a standard test pack', met: !!latest?.pack?.total, detail: latest?.pack?.total ? `${latest.pack.passed} of ${latest.pack.total} standard checks passed.` : 'Add a pack (site, api, mcp or token) to the spec.' },
     { tier: 'proven', label: `Tested by Stuntman for ${PROVEN_DAYS} days`, met: ageDays >= PROVEN_DAYS, detail: `${Math.floor(ageDays)} of ${PROVEN_DAYS} days.` },
-    { tier: 'proven', label: `${pct(PROVEN_CLEAN_SHARE)} of Stuntman runs clean over ${PROVEN_DAYS} days`, met: window.length > 0 && cleanShare >= PROVEN_CLEAN_SHARE, detail: window.length ? `${pct(cleanShare)} of ${window.length} runs passed every step.` : 'No runs in the window.' },
+    { tier: 'proven', label: `${pct(PROVEN_CLEAN_SHARE)} of Stuntman runs clean over ${PROVEN_DAYS} days`, met: window.length > 0 && cleanShare >= PROVEN_CLEAN_SHARE, detail: window.length ? `${pct(cleanShare)} of ${window.length} run${window.length === 1 ? '' : 's'} clean.` : 'No runs yet.' },
     contracts === 0
       ? { tier: 'proven' as const, label: 'Safety assessment with no risk findings', met: true, detail: 'Lists no contracts of its own, so there is nothing on chain to assess. Reviewers check that this holds.' }
       : { tier: 'proven' as const, label: 'Safety assessment with no risk findings', met: assessedRecently && assessment!.worst !== 'risk', detail: assessment ? (assessedRecently ? (assessment.worst === 'risk' ? 'The latest assessment has risk findings.' : 'The latest assessment has no risk findings.') : `The latest assessment is older than ${ASSESSED_WITHIN_DAYS} days.`) : 'Not assessed yet. List the contracts in the spec.' },

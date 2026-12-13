@@ -600,15 +600,15 @@ npx stuntman project my-dex        <span class="c"># where it stands, rule by ru
 <span class="c"># sign the printed message with the owner wallet, then:</span>
 npx stuntman project claim my-dex --contract 0xListedContract --claimant 0xOwnerWallet --at &lt;time&gt; --signature 0x...</code></pre>
       <p>A contract nobody controls on chain can't prove a claim; contact Stuntman instead.</p>
-      <p>The score on a project page (<code>stuntman-project-score/v3</code>) is built to be hard to max out. It comes from Stuntman's own runs and checks only, and 100 takes a month of clean daily runs, near-perfect uptime, fast answers, a clean safety assessment and a passing outside review, on top of passing every check.</p>
+      <p>The score on a project page (<code>stuntman-project-score/v3</code>) comes from Stuntman's own runs and checks only. A project that passes everything starts high, and every day without a clean run pulls it down. 100 also takes near-perfect uptime, fast answers, a clean safety assessment and a passing outside review.</p>
       <div class="table-scroll">
         <table>
           <thead><tr><th scope="col">Part</th><th scope="col">Weight</th><th scope="col">How it is worked out</th></tr></thead>
           <tbody>
             <tr><td>Latest runs</td><td>20%</td><td>Pass rate of the latest run of each suite (skipped steps don't count).</td></tr>
-            <tr><td>Record</td><td>20%</td><td>Days in the last 30 with a clean run, less days with a failing one; full credit at 30.</td></tr>
+            <tr><td>Record</td><td>20%</td><td>Share of days since testing began (up to 30) whose last run was clean. A day with no run counts as not clean.</td></tr>
             <tr><td>Baseline</td><td>15%</td><td>Pass rate of the standard-pack checks; 0 with no pack.</td></tr>
-            <tr><td>Uptime</td><td>10%</td><td>Hourly checks over 30 days: 0 at 95% or less, full credit at 99.9%.</td></tr>
+            <tr><td>Uptime</td><td>10%</td><td>Hourly checks over 30 days: 0 at 95% or less, full credit at 99.9%. Counts from 24 checks.</td></tr>
             <tr><td>Speed</td><td>5%</td><td>Median answer time of the project's endpoints: full credit at 300 ms, 0 at 3 seconds.</td></tr>
             <tr><td>Safety</td><td>10%</td><td>100, less 25 for each warning; 0 with a risk finding or no assessment; full with no contracts.</td></tr>
             <tr><td>Bad days</td><td>10%</td><td>Bad-day steps that worked or stopped safely. Doesn't apply to a project with no transaction steps, and its weight goes to the other parts.</td></tr>
