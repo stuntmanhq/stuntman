@@ -99,12 +99,43 @@ if (box) {
     panel.append(actions, status);
   };
 
-  const signIn = async () => {
-    if (!window.ethereum) {
-      panel.hidden = false;
-      panel.replaceChildren(el('p', 'hint', 'Open this page in a browser with a wallet (MetaMask, Rabby, Coinbase Wallet or a wallet app browser) to sign in.'));
-      return;
+  // No wallet in this browser (a phone's Safari or Chrome): open this page inside a wallet app,
+  // where signing in carries on by itself.
+  const pickWallet = () => {
+    const here = new URL(location.href);
+    here.search = '?claim=1';
+    here.hash = 'claim';
+    const url = here.toString();
+    const wallets = [
+      ['MetaMask', `https://link.metamask.io/dapp/${url.replace(/^https?:\/\//, '')}`],
+      ['Coinbase Wallet', `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(url)}`],
+      ['Trust Wallet', `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(url)}`],
+    ];
+    panel.hidden = false;
+    panel.replaceChildren(el('p', 'hint', 'Choose your wallet to open this page in it and sign in there.'));
+    const picks = el('div', 'wallet-picks');
+    for (const [name, href] of wallets) {
+      const a = el('a', 'btn', name);
+      a.href = href;
+      a.rel = 'noopener';
+      picks.append(a);
     }
+    const copy = el('button', 'btn', 'Copy link for another wallet');
+    copy.type = 'button';
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        copy.textContent = 'Copied';
+      } catch {
+        copy.textContent = url;
+      }
+    });
+    picks.append(copy);
+    panel.append(picks);
+  };
+
+  const signIn = async () => {
+    if (!window.ethereum) return pickWallet();
     start.disabled = true;
     try {
       const [address] = await window.ethereum.request({ method: 'eth_requestAccounts' });
@@ -127,4 +158,8 @@ if (box) {
   start.addEventListener('click', signIn);
   const s = saved();
   if (s?.token) showCode(s);
+  else if (new URLSearchParams(location.search).get('claim') === '1' && window.ethereum) {
+    box.scrollIntoView({ block: 'start' });
+    signIn();
+  }
 }

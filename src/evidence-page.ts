@@ -216,7 +216,6 @@ export function renderProjectPage(template: string, base: string, slug: string, 
     <script type="module" src="/js/claim.js"></script>`
         : ''
     }
-    <p class="hint project-foot"><a href="/api/witness/project?project=${esc(p.project)}">JSON</a></p>
   </div>
 </main>`;
   const title = `${p.name}: ${TIER_LABEL[p.tier.tier]}${p.score ? `, score ${p.score.score}/100` : ''}`;

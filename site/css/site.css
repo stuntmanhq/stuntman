@@ -1941,9 +1941,6 @@ h1 .tier {
   text-transform: uppercase;
   color: var(--dim);
 }
-.proj .project-foot {
-  margin-top: 40px;
-}
 .reqs,
 .findings {
   list-style: none;
@@ -2024,8 +2021,15 @@ tr.void td {
   margin-top: 28px;
 }
 .claim {
-  margin-top: 64px;
-  padding-top: 8px;
+  margin: 48px 0 72px;
+}
+.claim h2 {
+  margin-top: 0;
+}
+.wallet-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 .claim .btn.primary {
   margin-top: 8px;
