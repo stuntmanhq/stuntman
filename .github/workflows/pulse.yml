@@ -15,5 +15,5 @@ jobs:
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          if [ -z "$CRON_SECRET" ]; then echo "CRON_SECRET is not set in the repo secrets."; exit 1; fi
+          if [ -z "$CRON_SECRET" ]; then echo "::notice::CRON_SECRET is not set in the repo secrets yet, so the hourly check is skipped."; exit 0; fi
           curl -fsS --max-time 120 -H "Authorization: Bearer $CRON_SECRET" https://stuntmanhq.xyz/api/witness/pulse
