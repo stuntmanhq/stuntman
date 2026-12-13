@@ -127,7 +127,7 @@ export async function assessContract(read: ChainReader, address: string): Promis
   return { address: a, findings, worst, fingerprint: { code: keccak256(logicCode as Hex), implementation: logic, controller } };
 }
 
-export function chainReader(rpcUrl: string, explorer: string, fetcher: typeof fetch = fetch): ChainReader {
+export function chainReader(rpcUrl: string, explorer: string, fetcher: typeof fetch = fetch, blockscoutKey?: string): ChainReader {
   const client = createPublicClient({ transport: http(rpcUrl, { timeout: 15_000 }) });
   return {
     code: (address) => client.getCode({ address }),
@@ -135,7 +135,9 @@ export function chainReader(rpcUrl: string, explorer: string, fetcher: typeof fe
     call: async (address, data) => (await client.call({ to: address, data }).catch(() => ({ data: undefined }))).data,
     verifySignature: (address, digest, signature) => client.verifyMessage({ address, message: { raw: digest }, signature }).catch(() => false),
     async verified(address) {
-      const res = await fetcher(`${explorer}/api/v2/smart-contracts/${address}`, { signal: AbortSignal.timeout(10_000) });
+      // With a Blockscout API key, ask Blockscout's API; otherwise the explorer's own.
+      const url = blockscoutKey ? `https://api.blockscout.com/4663/api/v2/smart-contracts/${address}?apikey=${encodeURIComponent(blockscoutKey)}` : `${explorer}/api/v2/smart-contracts/${address}`;
+      const res = await fetcher(url, { signal: AbortSignal.timeout(10_000), headers: { accept: 'application/json' } });
       if (res.status === 404) return false;
       if (!res.ok) return null;
       const body = (await res.json().catch(() => null)) as { is_verified?: boolean } | null;

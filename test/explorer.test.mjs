@@ -99,6 +99,11 @@ describe('scheduled runs', () => {
     const f = publicFetch({ fetcher: async () => new Response('ok') });
     for (const bad of ['http://example.com/', 'https://127.0.0.1/', 'https://10.1.2.3/', 'https://169.254.169.254/latest', 'https://localhost/', 'https://[::1]/', 'https://192.168.0.1/', 'https://intranet/']) await assert.rejects(f(bad), /public https/, bad);
     assert.equal(await (await f('https://api.example.com/x')).text(), 'ok');
+    // Redirects are followed, each hop checked.
+    const hops = publicFetch({ fetcher: async (u) => (String(u).includes('apex') ? new Response(null, { status: 301, headers: { location: 'https://www.example.com/' } }) : new Response('www')) });
+    assert.equal(await (await hops('https://apex.example.com/')).text(), 'www');
+    const sneaky = publicFetch({ fetcher: async () => new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/' } }) });
+    await assert.rejects(sneaky('https://a.example.com/'), /public https/);
     assert.equal(await (await publicFetch({ allowLocalFetch: true, fetcher: async () => new Response('ok') })('http://127.0.0.1/')).text(), 'ok');
   });
 });

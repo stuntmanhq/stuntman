@@ -659,6 +659,7 @@ describe('witness mode in the CLI and MCP tools', () => {
     // A deploy with new files: the first view syncs them and runs them at once, only once.
     const spec2 = { project: 'house-two', name: 'House Two', packs: [{ kind: 'api', url: `${base}/api/witness/config` }] };
     assert.deepEqual(await X.ensureHouse(env, [spec2]), ['house-two']);
+    // (each new deploy runs house projects again once, so fixes take effect at once)
     assert.deepEqual(await X.ensureHouse(env, [spec2]), [], 'once per set of files');
     const two = await X.getProject(env, 'house-two');
     assert.equal(two.runs.length, 1);

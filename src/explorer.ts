@@ -60,21 +60,25 @@ const isHouse = (env: WitnessEnv, a: string | null | undefined) => !!a && (a.toL
 const houseSpecs = async (): Promise<TestSpec[]> => ((await import('./house-projects.js' as string).catch(() => ({ default: [] }))) as { default: TestSpec[] }).default;
 
 /**
- * Runs as soon as a deploy brings new or changed house project files: the first
- * page view after the deploy syncs them and gives each new one its first run, so
- * a project appears right away. Once per set of files.
+ * The first page view after each deploy syncs the house project files and runs
+ * every house project once, so new ones appear right away and changes to the files
+ * or to how Stuntman tests take effect at once. Once per deploy and set of files.
  */
 export async function ensureHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<string[]> {
   const list = specs ?? (await houseSpecs());
   if (!list.length) return [];
-  const tag = keccak256(toBytes(JSON.stringify(list)));
+  const tag = keccak256(toBytes(JSON.stringify([process.env.VERCEL_DEPLOYMENT_ID ?? '', list])));
   if (!(await env.kv.cmd('SET', `w:housesync:${tag}`, new Date().toISOString(), 'NX', 'EX', 30 * 86400))) return [];
-  const fresh = await syncHouse(env, list);
-  for (const slug of fresh) {
-    await runIndependent(env, slug).catch(() => null);
-    await assessProject(env, slug).catch(() => null);
+  await syncHouse(env, list);
+  const ran: string[] = [];
+  for (const spec of list) {
+    const reg = await loadProject(env, spec.project).catch(() => null);
+    if (!reg || !isHouse(env, reg.owner)) continue;
+    await runIndependent(env, spec.project).catch(() => null);
+    await assessProject(env, spec.project).catch(() => null);
+    ran.push(spec.project);
   }
-  return fresh;
+  return ran;
 }
 
 export async function syncHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<string[]> {
@@ -158,13 +162,26 @@ async function loadProject(env: WitnessEnv, slug: string): Promise<RegisteredPro
 export function publicFetch(env: WitnessEnv): typeof fetch {
   const f = env.fetcher ?? fetch;
   if (env.allowLocalFetch) return f;
-  return (async (input: string | URL | Request, init?: RequestInit) => {
-    const u = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+  const check = (raw: string) => {
+    const u = new URL(raw);
     const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     const privateHost =
-      h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || /^(127|10|0)\./.test(h) || /^169\.254\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h) || h === '::1' || /^f[cd]/.test(h) || /^fe80/.test(h) || !h.includes('.') && !h.includes(':');
+      h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || /^(127|10|0)\./.test(h) || /^169\.254\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h) || h === '::1' || /^f[cd]/.test(h) || /^fe80/.test(h) || (!h.includes('.') && !h.includes(':'));
     if (u.protocol !== 'https:' || privateHost) throw new Error(`Scheduled runs only reach public https addresses (not ${u.protocol}//${u.hostname}).`);
-    return f(input, { ...init, redirect: 'error' });
+  };
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    let url = typeof input === 'string' || input instanceof URL ? String(input) : input.url;
+    let opts: RequestInit = { ...init };
+    // Follow redirects by hand, so every hop is checked the same way (up to 5).
+    for (let hop = 0; ; hop++) {
+      check(url);
+      const res = await f(url, { ...opts, redirect: 'manual' });
+      const to = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+      if (!to || hop >= 5) return res;
+      await res.arrayBuffer().catch(() => null);
+      url = new URL(to, url).toString();
+      if (res.status === 303 || ((res.status === 301 || res.status === 302) && (opts.method ?? 'GET').toUpperCase() === 'POST')) opts = { ...opts, method: 'GET', body: undefined };
+    }
   }) as typeof fetch;
 }
 
@@ -263,7 +280,7 @@ export async function assessProject(env: WitnessEnv, slug: string): Promise<Sign
   const reg = await loadProject(env, slug);
   const list = reg?.spec.contracts ?? [];
   if (!list.length) return null;
-  const reader = env.reader ?? chainReader(env.rpcUrl, EXPLORER, env.fetcher);
+  const reader = env.reader ?? chainReader(env.rpcUrl, EXPLORER, env.fetcher, env.blockscoutKey);
   const contracts: ContractAssessment[] = [];
   for (const c of list) contracts.push(await assessContract(reader, c));
   // Compare with the last assessment: a quiet code swap or change of control is flagged.
@@ -344,7 +361,7 @@ export async function claimProject(env: WitnessEnv, body: unknown) {
   if (!reg) throw new WitnessError(404, 'This project is not registered.');
   if (!isHouse(env, reg.owner)) throw new WitnessError(403, 'Only projects Stuntman added can be claimed. This one is already run by its owner.');
   if (!(reg.spec.contracts ?? []).some((c) => c.toLowerCase() === st.contract.toLowerCase())) throw new WitnessError(400, 'That contract is not listed for this project.');
-  const reader = env.reader ?? chainReader(env.rpcUrl, EXPLORER, env.fetcher);
+  const reader = env.reader ?? chainReader(env.rpcUrl, EXPLORER, env.fetcher, env.blockscoutKey);
   const controller = await controllerOf(reader, st.contract);
   if (!controller) throw new WitnessError(403, 'Nobody controls that contract on chain (no owner or admin), so it cannot prove a claim. Contact Stuntman.');
   if (controller.toLowerCase() !== st.claimant.toLowerCase()) throw new WitnessError(403, `That contract is controlled by ${controller}, so the claim must be signed by it.`);
