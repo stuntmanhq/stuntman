@@ -70,15 +70,16 @@ export async function ensureHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<
   const tag = keccak256(toBytes(JSON.stringify([process.env.VERCEL_DEPLOYMENT_ID ?? '', list])));
   if (!(await env.kv.cmd('SET', `w:housesync:${tag}`, new Date().toISOString(), 'NX', 'EX', 30 * 86400))) return [];
   await syncHouse(env, list);
-  const ran: string[] = [];
-  for (const spec of list) {
-    const reg = await loadProject(env, spec.project).catch(() => null);
-    if (!reg || !isHouse(env, reg.owner)) continue;
-    await runIndependent(env, spec.project).catch(() => null);
-    await assessProject(env, spec.project).catch(() => null);
-    ran.push(spec.project);
-  }
-  return ran;
+  const ran = await Promise.all(
+    list.map(async (spec) => {
+      const reg = await loadProject(env, spec.project).catch(() => null);
+      if (!reg || !isHouse(env, reg.owner)) return null;
+      await runIndependent(env, spec.project).catch((e) => note(env, spec.project, `The run failed: ${(e as Error).message.slice(0, 200)}`));
+      await assessProject(env, spec.project).catch(() => null);
+      return spec.project;
+    }),
+  );
+  return ran.filter((x): x is string => !!x);
 }
 
 export async function syncHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<string[]> {
@@ -261,7 +262,12 @@ export async function runIndependent(env: WitnessEnv, slug: string): Promise<{ r
     })
     .slice(0, ARTIFACTS_MAX)
     .map(({ f, i }) => ({ i, b64: Buffer.from(f.bytes).toString('base64') }));
-  await archive(env, out.manifest, stored, privateKeyToAccount(env.witnessKey).address, true, 0);
+  try {
+    await archive(env, out.manifest, stored, privateKeyToAccount(env.witnessKey).address, true, 0);
+  } catch (e) {
+    await note(env, slug, `The run could not be stored: ${(e as Error).message.slice(0, 200)}`);
+    return { skipped: 'The run could not be stored.' };
+  }
   if (price.units > 0n) {
     const meta = await tokenMeta(env);
     const micro = (price.units / microScale(meta?.decimals ?? 18)).toString();

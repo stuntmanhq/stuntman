@@ -142,9 +142,10 @@ export async function archive(env: WitnessEnv, m: RunManifest, stored: { i: numb
   const digest = statementDigest(record);
   const signer = privateKeyToAccount(env.witnessKey);
   const out: StoredEvidence = { record, digest, signature: await signer.signMessage({ message: { raw: digest } }), signer: signer.address, manifest: m };
+  // Artifacts one at a time, each well under the database's request size; then the record.
+  for (const a of stored) await env.kv.cmd('SET', `w:evart:${m.root}:${a.i}`, a.b64);
   await env.kv.pipeline([
     ['SET', `w:ev:${m.root}`, JSON.stringify(out)],
-    ...stored.map((s) => ['SET', `w:evart:${m.root}:${s.i}`, s.b64]),
     ['RPUSH', `w:project:${m.project}`, JSON.stringify({ ...summaryOf(m), ...(independent ? { independent: true } : {}) })],
     ['SADD', 'w:projects', m.project],
     ['RPUSH', 'w:leaves', digest],

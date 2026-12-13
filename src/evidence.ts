@@ -17,7 +17,8 @@ export type StepStatus = 'passed' | 'failed' | 'skipped';
 
 /** Artifact limits for publishing. Larger files keep their hashes but not their bytes. */
 export const ARTIFACT_MAX_BYTES = 200_000;
-export const ARTIFACTS_MAX_BYTES = 900_000;
+/** Kept under the database's request size once base64-encoded. */
+export const ARTIFACTS_MAX_BYTES = 600_000;
 export const ARTIFACTS_MAX = 20;
 export const STEPS_MAX = 200;
 
