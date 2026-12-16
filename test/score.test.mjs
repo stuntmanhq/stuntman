@@ -58,6 +58,21 @@ describe('project score', () => {
   const clean = (d, extra = {}) => ({ root: `0x${d}a`, suite: 's', at: day(d), passed: 5, failed: 0, skipped: 0, pack: { passed: 3, total: 3 }, latency: 200, ...extra });
   const part = (sc, name) => sc.parts.find((p) => p.name === name);
 
+  it('counts site checks once, in the baseline', () => {
+    // 4 product checks pass; 6 of 8 site checks pass (two headers missing).
+    const r = clean(0, { passed: 10, failed: 2, pack: { passed: 6, total: 8 }, site: { passed: 6, total: 8 } });
+    const sc = projectScore([r], { practiceSteps: 0, contracts: 0, now });
+    assert.equal(part(sc, 'latest').value, 100, 'the product itself works');
+    assert.equal(part(sc, 'record').value, 100, 'a missing header does not cost the day');
+    assert.equal(part(sc, 'baseline').value, 75, 'the headers count here');
+    // A product check failing still costs the day.
+    const broken = clean(0, { passed: 9, failed: 3, pack: { passed: 6, total: 8 }, site: { passed: 6, total: 8 } });
+    assert.equal(part(projectScore([broken], { practiceSteps: 0, contracts: 0, now }), 'record').value, 0);
+    // A run with only site checks keeps them, so it isn't clean by default.
+    const siteOnly = clean(0, { passed: 6, failed: 2, pack: { passed: 6, total: 8 }, site: { passed: 6, total: 8 } });
+    assert.equal(part(projectScore([siteOnly], { practiceSteps: 0, contracts: 0, now }), 'record').value, 0);
+  });
+
   it('starts high for a project that passes everything, and drops for days without a clean run', () => {
     const fresh = projectScore([clean(0)], { practiceSteps: 0, contracts: 0, now });
     assert.equal(part(fresh, 'record').value, 100, '1 of 1 day clean');
@@ -75,7 +90,7 @@ describe('project score', () => {
     const full = { uptime: { checks: 720, up: 720 }, safety: { warnings: 0, risks: 0 }, contracts: 1, review: 'pass', practiceSteps: 0, now };
     const best = projectScore(month, full);
     assert.equal(best.score, 100);
-    assert.equal(best.version, 'stuntman-project-score/v3');
+    assert.equal(best.version, 'stuntman-project-score/v4');
     assert.equal(part(best, 'badDays').applies, false);
     assert.ok(projectScore(month, { ...full, review: null }).score <= 90);
     assert.ok(projectScore(month, { ...full, uptime: { checks: 720, up: 705 } }).score < 100);

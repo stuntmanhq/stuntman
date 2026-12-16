@@ -117,6 +117,13 @@ export function memoryKV(): KV {
       case 'RPUSH':
         list(k).push(...rest.slice(1));
         return list(k).length;
+      case 'LSET': {
+        const l = lists.get(k);
+        const i = Number(rest[1]);
+        if (!l || i < -l.length || i >= l.length) throw new Error('memoryKV: LSET index out of range');
+        l[i < 0 ? l.length + i : i] = rest[2];
+        return 'OK';
+      }
       case 'LLEN':
         return lists.get(k)?.length ?? 0;
       case 'LRANGE': {

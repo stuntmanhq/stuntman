@@ -9,7 +9,7 @@ import { keccak256, toBytes, type Hex } from 'viem';
 import { merkleRoot } from './merkle.js';
 
 export const AGENT_SCORE_VERSION = 'stuntman-score/v1';
-export const PROJECT_SCORE_VERSION = 'stuntman-project-score/v3';
+export const PROJECT_SCORE_VERSION = 'stuntman-project-score/v4';
 /** The agent score reads this many of the most recent takes. */
 export const AGENT_WINDOW = 1000;
 /** Takes for full depth credit. */
@@ -139,6 +139,8 @@ export interface RunSummary {
   independent?: boolean;
   /** Steps from standard packs. */
   pack?: { passed: number; total: number };
+  /** Steps from the site pack (https and security headers), counted once, in the baseline. */
+  site?: { passed: number; total: number };
   /** Steps repeated on bad days. */
   scenario?: { passed: number; total: number };
   /** Median answer time of the project's http and mcp steps, in ms. */
@@ -172,13 +174,24 @@ export interface ProjectExtras {
 }
 
 const passRate = (r: RunSummary) => (r.passed + r.failed ? r.passed / (r.passed + r.failed) : 0);
+/**
+ * The run without its site-pack checks: whether the product itself works. Site checks
+ * (https and security headers) count once, in the baseline, so one missing header
+ * doesn't also sink the latest runs and the record. A run with nothing else keeps them.
+ */
+const product = (r: RunSummary): RunSummary => {
+  if (!r.site) return r;
+  const siteFailed = r.site.total - r.site.passed;
+  const rest = r.passed - r.site.passed + (r.failed - siteFailed);
+  return rest > 0 ? { ...r, passed: r.passed - r.site.passed, failed: r.failed - siteFailed } : r;
+};
 const clamp = (x: number) => Math.max(0, Math.min(100, x));
 const DAY_MS = 24 * 3600_000;
 /** Clean daily runs for full record credit. */
 const RECORD_DAYS = 30;
 
 /**
- * The project score from Stuntman's own runs and checks (stuntman-project-score/v3).
+ * The project score from Stuntman's own runs and checks (stuntman-project-score/v4).
  * A project that passes everything starts high; every day without a clean run pulls
  * it down. 100 also needs 99.9% uptime, fast answers, a clean safety assessment and
  * a passing outside review.
@@ -187,6 +200,9 @@ const RECORD_DAYS = 30;
  *   record    20  share of days since testing began (up to 30) whose last run was clean;
  *                 a day with no run counts as not clean
  *   baseline  15  pass rate of standard-pack checks in the latest runs; 0 with no pack
+ *
+ * Latest and record measure whether the product works: they leave out site-pack checks
+ * (https and security headers), which count once, in the baseline.
  *   uptime    10  hourly checks over 30 days: 0 at 95% or less, full at 99.9%;
  *                 doesn't apply until there are 24 checks
  *   speed      5  median answer time: full at 300 ms or less, 0 at 3 s or more
@@ -204,7 +220,7 @@ export function projectScore(allRuns: RunSummary[], x: ProjectExtras = {}): Proj
   for (const r of ordered) latest.set(r.suite, r);
   const suites = [...latest.keys()].sort();
   const last = suites.map((k) => latest.get(k)!);
-  const latestRate = last.length ? (last.reduce((s, r) => s + passRate(r), 0) / last.length) * 100 : 0;
+  const latestRate = last.length ? (last.reduce((s, r) => s + passRate(product(r)), 0) / last.length) * 100 : 0;
 
   // The record: each day since testing began (up to 30) counts by its last run.
   const lastOfDay = new Map<string, RunSummary>();
@@ -212,7 +228,7 @@ export function projectScore(allRuns: RunSummary[], x: ProjectExtras = {}): Proj
   const today = Date.parse(new Date(now).toISOString().slice(0, 10));
   const firstDay = ordered.length ? Math.max(Date.parse(ordered[0].at.slice(0, 10)), today - (RECORD_DAYS - 1) * DAY_MS) : today;
   const span = Math.max(1, Math.round((today - firstDay) / DAY_MS) + 1);
-  const good = [...lastOfDay.values()].filter((r) => r.failed === 0 && r.passed > 0).length;
+  const good = [...lastOfDay.values()].map(product).filter((r) => r.failed === 0 && r.passed > 0).length;
   const record = ordered.length ? clamp((good / span) * 100) : 0;
 
   const sum = (pick: (r: RunSummary) => { passed: number; total: number } | undefined) => last.reduce((a, r) => ({ passed: a.passed + (pick(r)?.passed ?? 0), total: a.total + (pick(r)?.total ?? 0) }), { passed: 0, total: 0 });
@@ -230,7 +246,7 @@ export function projectScore(allRuns: RunSummary[], x: ProjectExtras = {}): Proj
   const badDaysApply = (x.practiceSteps ?? 1) > 0;
 
   const parts: ProjectScore['parts'] = [
-    { name: 'latest', label: 'Latest runs', value: round1(latestRate), weight: PROJECT_WEIGHTS.latest, applies: true, detail: `${suites.length} suite${suites.length === 1 ? '' : 's'}, latest run of each` },
+    { name: 'latest', label: 'Latest runs', value: round1(latestRate), weight: PROJECT_WEIGHTS.latest, applies: true, detail: `${suites.length} suite${suites.length === 1 ? '' : 's'}, latest run of each, site checks counted in the baseline` },
     { name: 'record', label: 'Record', value: round1(record), weight: PROJECT_WEIGHTS.record, applies: true, detail: `${good} of ${span} day${span === 1 ? '' : 's'} clean` },
     { name: 'baseline', label: 'Baseline', value: round1(pct(pack)), weight: PROJECT_WEIGHTS.baseline, applies: true, detail: pack.total ? `${pack.passed} of ${pack.total} standard checks passed` : 'No standard test pack' },
     { name: 'uptime', label: 'Uptime', value: round1(uptime), weight: PROJECT_WEIGHTS.uptime, applies: uptimeApplies, detail: up === null ? 'No hourly checks yet' : `${(up * 100).toFixed(2)}% of ${x.uptime!.checks} checks` },

@@ -604,7 +604,7 @@ npx stuntman project my-dex        <span class="c"># where it stands, rule by ru
         <li><strong>Check my site.</strong> Stuntman fetches your site right then, past any cache, and the page shows it's verified by your team.</li>
       </ol>
       <p>The sign-in lasts 7 days, so you can come back after a deploy. Stuntman keeps running and paying for the tests after a claim. Teams that would rather run the page under their own account can still claim from the command line by signing from the wallet that controls a listed contract (<code>npx stuntman project claim</code>).</p>
-      <p>The score on a project page (<code>stuntman-project-score/v3</code>) comes from Stuntman's own runs and checks only. A project that passes everything starts high, and every day without a clean run pulls it down. 100 also takes near-perfect uptime, fast answers, a clean safety assessment and a passing outside review.</p>
+      <p>The score on a project page (<code>stuntman-project-score/v4</code>) comes from Stuntman's own runs and checks only. A project that passes everything starts high, and every day without a clean run pulls it down. A clean run means the product itself works: https and security headers count once, in the baseline, so a missing header lowers the score without also costing the day. 100 also takes near-perfect uptime, fast answers, a clean safety assessment and a passing outside review.</p>
       <div class="table-scroll">
         <table>
           <thead><tr><th scope="col">Part</th><th scope="col">Weight</th><th scope="col">How it is worked out</th></tr></thead>

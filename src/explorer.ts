@@ -15,7 +15,7 @@ import { getAddress, isAddress, keccak256, recoverMessageAddress, toBytes, type 
 import { privateKeyToAccount } from 'viem/accounts';
 import { assessContract, ASSESS_VERSION, chainReader, changesBetween, controllerOf, worstOf, type ContractAssessment, type ContractChange, type Severity } from './assess.js';
 import { ARTIFACT_MAX_BYTES, ARTIFACTS_MAX, ARTIFACTS_MAX_BYTES, isSlug, type RunManifest } from './evidence.js';
-import { archive } from './evidence-store.js';
+import { archive, summaryOf } from './evidence-store.js';
 import { projectScore, type ProjectScore, type RunSummary } from './score.js';
 import { allSteps, checkSpec, runTests, SpecError, type Scenario, type TestSpec } from './test-runner.js';
 import { sandboxPractice } from './sandbox.js';
@@ -87,15 +87,36 @@ async function applyWaivers(env: WitnessEnv, runs: RunSummary[], waivers: Waiver
       const steps = (JSON.parse(raw) as { manifest: RunManifest }).manifest.steps.filter((st) => st.status === 'failed' && names.has(st.name));
       if (!steps.length) return r;
       const packed = steps.filter((st) => st.pack).length;
+      const sited = steps.filter((st) => st.pack === 'site').length;
       return {
         ...r,
         failed: r.failed - steps.length,
         skipped: r.skipped + steps.length,
         waived: steps.length,
         ...(r.pack && packed ? { pack: { passed: r.pack.passed, total: r.pack.total - packed } } : {}),
+        ...(r.site && sited ? { site: { passed: r.site.passed, total: r.site.total - sited } } : {}),
       };
     }),
   );
+}
+
+/**
+ * Runs stored before summaries counted site-pack checks get the count from their
+ * evidence, once. Each run's evidence is signed and unchanged; only the summary grows.
+ */
+async function backfillSiteCounts(env: WitnessEnv) {
+  const slugs = (await env.kv.cmd<string[]>('SMEMBERS', 'w:projects')) ?? [];
+  for (const slug of slugs) {
+    const rows = (await env.kv.cmd<string[] | null>('LRANGE', `w:project:${slug}`, 0, -1)) ?? [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = JSON.parse(rows[i]) as RunSummary & { siteChecked?: true };
+      if (r.site || r.siteChecked) continue;
+      const raw = await env.kv.cmd<string | null>('GET', `w:ev:${r.root}`).catch(() => null);
+      if (!raw) continue;
+      const fresh = summaryOf((JSON.parse(raw) as { manifest: RunManifest }).manifest);
+      await env.kv.cmd('LSET', `w:project:${slug}`, i, JSON.stringify({ ...r, ...(fresh.site ? { site: fresh.site } : { siteChecked: true }) }));
+    }
+  }
 }
 
 const houseSpecs = async (env?: WitnessEnv): Promise<TestSpec[]> =>
@@ -112,6 +133,7 @@ export async function ensureHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<
   const tag = keccak256(toBytes(JSON.stringify([process.env.VERCEL_DEPLOYMENT_ID ?? '', list])));
   if (!(await env.kv.cmd('SET', `w:housesync:${tag}`, new Date().toISOString(), 'NX', 'EX', 30 * 86400))) return [];
   await syncHouse(env, list);
+  await backfillSiteCounts(env).catch((e) => console.error('site backfill', (e as Error).message));
   const ran = await Promise.all(
     list.map(async (spec) => {
       const reg = await loadProject(env, spec.project).catch(() => null);

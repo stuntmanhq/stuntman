@@ -63,11 +63,12 @@ export const summaryOf = (m: RunManifest): RunSummary => {
     return xs.length ? { passed: xs.filter((st) => st.status === 'passed').length, total: xs.length } : undefined;
   };
   const pack = count((st) => !!st.pack);
+  const site = count((st) => st.pack === 'site');
   const scenario = count((st) => !!st.scenario);
   // Median answer time of the steps that call the project (http and mcp).
   const times = m.steps.filter((st) => (st.type === 'http' || st.type === 'mcp') && st.status !== 'skipped').map((st) => st.ms).sort((a, b) => a - b);
   const latency = times.length ? times[Math.floor((times.length - 1) / 2)] : undefined;
-  return { root: m.root, suite: m.suite, at: m.at, ...m.totals, ...(pack ? { pack } : {}), ...(scenario ? { scenario } : {}), ...(latency !== undefined ? { latency } : {}) };
+  return { root: m.root, suite: m.suite, at: m.at, ...m.totals, ...(pack ? { pack } : {}), ...(site ? { site } : {}), ...(scenario ? { scenario } : {}), ...(latency !== undefined ? { latency } : {}) };
 };
 
 /** Publish a test run from a witnessed agent (its witness key is the secret). */
