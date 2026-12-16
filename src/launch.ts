@@ -14,6 +14,11 @@ export interface LaunchSettings {
   takePriceUsd: number;
   /** Price of one community review of a project, in US dollars, paid in the token. */
   reviewPriceUsd: number;
+  /**
+   * Where Stuntman passes on the treasury's share once the credits contract's treasury
+   * points at the witness wallet. Review fees are burned in full first; the rest goes here.
+   */
+  treasuryForward: Hex | null;
   /** Whole tokens per take when no market price can be read. */
   fallbackTakePriceTokens: string;
   /** Share of every charge that is burned, in basis points (set on the contract). */
@@ -28,6 +33,7 @@ export const LAUNCH: LaunchSettings = {
   freeTakes: 25,
   takePriceUsd: 0.01,
   reviewPriceUsd: 0.5,
+  treasuryForward: '0x3ee23d3763c30af3e57b2b61cb79dadf22d3cbd6',
   fallbackTakePriceTokens: '10',
   burnBps: 5000,
 };
@@ -44,5 +50,6 @@ export function launchSettings(env: Record<string, string | undefined> = process
     freeTakes: env.STUNTMAN_FREE_TAKES !== undefined ? Number(env.STUNTMAN_FREE_TAKES) : LAUNCH.freeTakes,
     takePriceUsd: env.STUNTMAN_TAKE_PRICE_USD !== undefined ? Number(env.STUNTMAN_TAKE_PRICE_USD) : LAUNCH.takePriceUsd,
     reviewPriceUsd: env.STUNTMAN_REVIEW_PRICE_USD !== undefined ? Number(env.STUNTMAN_REVIEW_PRICE_USD) : LAUNCH.reviewPriceUsd,
+    treasuryForward: (env.STUNTMAN_TREASURY_FORWARD as Hex | undefined) || LAUNCH.treasuryForward,
   };
 }

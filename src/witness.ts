@@ -21,6 +21,7 @@ import {
   parseUnits,
   toBytes,
   verifyMessage,
+  parseEventLogs,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { randomBytes } from 'node:crypto';
@@ -613,6 +614,14 @@ export interface Settlement {
   charged: string;
   txs: Hex[];
   onChain: boolean;
+  /** Community review fees in this settlement, in the token's smallest unit. */
+  reviewFees?: string;
+  /** The treasury's share of those fees, burned by Stuntman on top of the contract's burn. */
+  reviewBurned?: string;
+  /** The rest of the treasury's share, passed on to the treasury wallet. */
+  forwarded?: string;
+  /** The burn and pass-on transfers. */
+  sweepTxs?: Hex[];
 }
 
 export async function witnessStats(env: WitnessEnv) {
@@ -661,6 +670,8 @@ export async function witnessConfig(env: WitnessEnv) {
     takePriceUsd: env.launch.takePriceUsd,
     takePrice: price ? { units: price.units.toString(), usd: price.usd, source: price.source } : null,
     burnBps: env.launch.burnBps,
+    reviewPriceUsd: env.launch.reviewPriceUsd,
+    treasuryForward: env.launch.treasuryForward,
     billing: Boolean(env.launch.token && env.launch.credits),
     x402: (() => {
       const sale = saleConfig();
@@ -692,6 +703,56 @@ const SETTLE_CHUNK = 100;
  * collect the charges on chain (when the credits contract is set), then record
  * the settlement. Safe to run again: it only settles what is still pending.
  */
+const BURN_ADDRESS = '0x000000000000000000000000000000000000dEaD';
+const ERC20_TRANSFER = [{ type: 'function', name: 'transfer', stateMutability: 'nonpayable', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [{ type: 'bool' }] }] as const;
+const ERC20_BALANCE = [{ type: 'function', name: 'balanceOf', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'uint256' }] }] as const;
+
+async function mined(rpc: RpcClient, hash: Hex, what: string) {
+  for (let tries = 0; ; tries++) {
+    const receipt = await rpc.request<{ status: Hex; logs: { address: Hex; topics: Hex[]; data: Hex }[] } | null>('eth_getTransactionReceipt', [hash]);
+    if (receipt) {
+      if (receipt.status !== '0x1') throw new WitnessError(502, `${what} transaction ${hash} failed on chain.`);
+      return receipt;
+    }
+    if (tries > 120) throw new WitnessError(504, `${what} transaction ${hash} was not mined in time.`);
+    await sleep(1000);
+  }
+}
+
+/**
+ * Once the credits contract's treasury is the witness wallet, the treasury's share lands
+ * here. Review fees are burned in full: their treasury share goes to the burn address too.
+ * The rest is passed on to the treasury wallet. What is owed is kept in micro units in
+ * w:treasury, so a transfer that fails is retried at the next settlement.
+ */
+async function sweepTreasury(env: WitnessEnv, wallet: ReturnType<typeof createWalletClient>, rpc: RpcClient, scale: bigint, addBurn: bigint, addForward: bigint) {
+  const { kv, launch } = env;
+  if (!launch.token) return { burned: 0n, forwarded: 0n, txs: [] as Hex[] };
+  if (addBurn > 0n || addForward > 0n) await kv.pipeline([['HINCRBY', 'w:treasury', 'burnOwed', (addBurn / scale).toString()], ['HINCRBY', 'w:treasury', 'forwardOwed', (addForward / scale).toString()]]);
+  const owed = hashToObject(await kv.cmd('HGETALL', 'w:treasury'));
+  let burnOwed = BigInt(owed.burnOwed ?? '0') * scale;
+  let forwardOwed = BigInt(owed.forwardOwed ?? '0') * scale;
+  if (burnOwed <= 0n && forwardOwed <= 0n) return { burned: 0n, forwarded: 0n, txs: [] as Hex[] };
+  const me = privateKeyToAccount(env.witnessKey).address;
+  const balance = decodeFunctionResult({ abi: ERC20_BALANCE, functionName: 'balanceOf', data: await ethCall(env, launch.token, encodeFunctionData({ abi: ERC20_BALANCE, functionName: 'balanceOf', args: [me] })) }) as bigint;
+  const burn = burnOwed < balance ? burnOwed : balance;
+  const left = balance - burn;
+  const forward = launch.treasuryForward && forwardOwed > 0n ? (forwardOwed < left ? forwardOwed : left) : 0n;
+  const txs: Hex[] = [];
+  for (const [to, amount, field, what] of [
+    [BURN_ADDRESS, burn, 'burnOwed', 'Review burn'],
+    [launch.treasuryForward, forward, 'forwardOwed', 'Treasury pass-on'],
+  ] as const) {
+    if (!to || amount <= 0n) continue;
+    const hash = await wallet.writeContract({ address: launch.token, abi: ERC20_TRANSFER, functionName: 'transfer', args: [to as Hex, amount], account: wallet.account!, chain: wallet.chain });
+    await mined(rpc, hash, what);
+    await kv.cmd('HINCRBY', 'w:treasury', field, (-(amount / scale)).toString());
+    txs.push(hash);
+  }
+  if (burn > 0n) await kv.cmd('HINCRBY', 'w:stats', 'reviewBurned', (burn / scale).toString());
+  return { burned: burn, forwarded: forward, txs };
+}
+
 export async function settle(env: WitnessEnv): Promise<Settlement | { skipped: string }> {
   const { kv, launch } = env;
   const unlock = await lock(kv, 'w:lock:settle', 5 * 60_000);
@@ -709,6 +770,12 @@ export async function settle(env: WitnessEnv): Promise<Settlement | { skipped: s
     const id = Number(await kv.cmd('LLEN', 'w:settlements')) + 1;
     const scale = microScale((await tokenMeta(env).catch(() => null))?.decimals ?? 18);
 
+    const reviewDue = hashToObject(await kv.cmd('HGETALL', 'w:reviewdue'));
+    const chargedBy = new Map<string, bigint>();
+    let chargedTotal = 0n;
+    let toTreasury = 0n;
+    let sweep: { burned: bigint; forwarded: bigint; txs: Hex[] } | null = null;
+    let reviewFees = 0n;
     const txs: Hex[] = [];
     if (launch.credits) {
       const chain = defineChain({
@@ -727,16 +794,26 @@ export async function settle(env: WitnessEnv): Promise<Settlement | { skipped: s
           functionName: 'settle',
           args: [root, i === 0 ? BigInt(n - evidence) : 0n, chunks[i].map(([a]) => a as Hex), chunks[i].map(([, v]) => v * scale)],
         });
-        for (let tries = 0; ; tries++) {
-          const receipt = await rpc.request<{ status: Hex } | null>('eth_getTransactionReceipt', [hash]);
-          if (receipt) {
-            if (receipt.status !== '0x1') throw new WitnessError(502, `Settlement transaction ${hash} failed on chain.`);
-            break;
+        const receipt = await mined(rpc, hash, 'Settlement');
+        for (const log of parseEventLogs({ abi: CREDITS_ABI, logs: receipt.logs as never, strict: false }) as { eventName: string; args: Record<string, unknown> }[]) {
+          if (log.eventName === 'Charged') chargedBy.set(String(log.args.account).toLowerCase(), BigInt(log.args.amount as bigint));
+          if (log.eventName === 'Settled') {
+            chargedTotal += BigInt(log.args.charged as bigint);
+            toTreasury += BigInt(log.args.toTreasury as bigint);
           }
-          if (tries > 120) throw new WitnessError(504, `Settlement transaction ${hash} was not mined in time.`);
-          await sleep(1000);
         }
         txs.push(hash);
+      }
+      // Review fees are charged ahead of takes, so an account short of credit pays its reviews first.
+      for (const [a] of due) {
+        const r = BigInt(reviewDue[a] ?? '0') * scale;
+        const c = chargedBy.get(a.toLowerCase()) ?? 0n;
+        reviewFees += r < c ? r : c;
+      }
+      const treasury = (await readCredits(env, 'treasury')) as Hex;
+      if (treasury.toLowerCase() === privateKeyToAccount(env.witnessKey).address.toLowerCase()) {
+        const reviewShare = chargedTotal > 0n ? (reviewFees * toTreasury) / chargedTotal : 0n;
+        sweep = await sweepTreasury(env, wallet, rpc, scale, reviewShare, toTreasury - reviewShare);
       }
     }
 
@@ -750,6 +827,8 @@ export async function settle(env: WitnessEnv): Promise<Settlement | { skipped: s
       charged: (due.reduce((s, [, v]) => s + v, 0n) * scale).toString(),
       txs,
       onChain: txs.length > 0,
+      ...(reviewFees > 0n ? { reviewFees: reviewFees.toString() } : {}),
+      ...(sweep && sweep.txs.length ? { reviewBurned: sweep.burned.toString(), forwarded: sweep.forwarded.toString(), sweepTxs: sweep.txs } : {}),
     };
     const cmds: (string | number)[][] = [];
     for (let i = 0; i < leaves.length; i += 500) cmds.push(['RPUSH', `w:settlement:${id}:leaves`, ...leaves.slice(i, i + 500)]);
@@ -757,6 +836,8 @@ export async function settle(env: WitnessEnv): Promise<Settlement | { skipped: s
     cmds.push(['LTRIM', 'w:leaves', n, -1]);
     if (evidence) cmds.push(['INCRBY', 'w:evpending', -evidence]);
     for (const [a, v] of due) cmds.push(['HINCRBY', 'w:due', a, (-v).toString()]);
+    const reviewed = due.map(([a]) => a).filter((a) => reviewDue[a] !== undefined);
+    if (reviewed.length) cmds.push(['HDEL', 'w:reviewdue', ...reviewed]);
     await kv.pipeline(cmds);
     return settlement;
   } finally {

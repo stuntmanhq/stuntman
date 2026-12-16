@@ -214,7 +214,7 @@ export function renderProjectPage(template: string, base: string, slug: string, 
         .join('')}</ol>`
           : '<p class="hint">No community reviews yet.</p>'
       }
-      <p class="hint">Anyone can review with a wallet.${community.feeUsd > 0 ? ` A review costs $${esc(community.feeUsd.toFixed(2))} in $STUNT from your Stuntman credit, and half is burned.` : ''} Community reviews don't change the score.</p>
+      <p class="hint">Anyone can review with a wallet.${community.feeUsd > 0 ? ` A review costs $${esc(community.feeUsd.toFixed(2))} in $STUNT from your Stuntman credit, and all of it is burned.` : ''} Community reviews don't change the score.</p>
       <button class="btn" type="button" data-review-start>Write a review</button>
       <div class="review-panel" hidden></div>
     </section>

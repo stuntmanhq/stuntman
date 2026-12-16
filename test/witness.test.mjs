@@ -172,6 +172,36 @@ describe('witnessed practice', () => {
     assert.equal(await W.availableCredit(env, owner), 1_000_000n);
   });
 
+  it('burns review fees in full once the treasury is Stuntman, and passes on the rest', async () => {
+    const owner = privateKeyToAccount(agentKey);
+    const fwd = privateKeyToAccount(generatePrivateKey()).address;
+    const balanceOf = (a) => pub.readContract({ address: fx.addresses.tokenB, abi: ERC20, functionName: 'balanceOf', args: [a] });
+    // While the treasury is someone else's, nothing extra happens.
+    await send(owner, env.launch.credits, CREDITS_ABI, 'setTreasury', [W.witnessAddress(env)]);
+    env.launch = { ...env.launch, treasuryForward: fwd };
+    const who = owner.address.toLowerCase();
+    // A 600,000 review fee and a 200,000 take, as the review and take code record them.
+    await env.kv.pipeline([
+      ['HINCRBY', 'w:due', who, 800_000],
+      ['HINCRBY', 'w:reviewdue', who, 600_000],
+      ['RPUSH', 'w:leaves', `0x${'11'.repeat(32)}`],
+      ['INCRBY', 'w:evpending', 1],
+    ]);
+    const deadBefore = await balanceOf(DEAD);
+    const result = await W.settle(env);
+    assert.equal(result.charged, '800000');
+    assert.equal(result.reviewFees, '600000');
+    // The contract burns half of everything (400,000) and sends 400,000 to Stuntman,
+    // which burns the review half of that (300,000) and passes on the take half.
+    assert.equal(result.reviewBurned, '300000');
+    assert.equal(result.forwarded, '100000');
+    assert.equal(result.sweepTxs.length, 2);
+    assert.equal((await balanceOf(DEAD)) - deadBefore, 700_000n);
+    assert.equal(await balanceOf(fwd), 100_000n);
+    assert.equal(await balanceOf(W.witnessAddress(env)), 0n);
+    assert.deepEqual(await env.kv.cmd('HGETALL', 'w:reviewdue'), []);
+  });
+
   function wallet(account) {
     return createWalletClient({ account, chain, transport: viemHttp(anvil.url) });
   }

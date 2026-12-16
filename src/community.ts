@@ -7,7 +7,8 @@
 //              the fee to the reviewer's credit, countersigns the review and anchors it
 //
 // The fee (reviewPriceUsd, paid in $STUNT) settles with the daily settlement like a
-// take: half is burned, half goes to the treasury. One review per wallet per project
+// take and is burned in full: the contract burns half, and once the treasury points at
+// the witness wallet, Stuntman burns the treasury's half too (see settle in witness.ts). One review per wallet per project
 // is shown; a new one replaces the old one and pays again. The project's own wallets
 // and Stuntman's can't review it. Community reviews are shown apart from approved
 // reviews and never change a project's score or tier.
@@ -90,7 +91,7 @@ export async function communityReviewStart(env: WitnessEnv, body: { project?: un
   await needCredit(env, address, price.units);
   const nonce = random(16);
   const expires = new Date(Date.now() + SIGN_TTL * 1000).toISOString();
-  const cost = price.units > 0n ? `${dollars(price.usd)} in $STUNT (${await tokenAmount(env, price.units)}) from your Stuntman credit. Half is burned.` : 'Free.';
+  const cost = price.units > 0n ? `${dollars(price.usd)} in $STUNT (${await tokenAmount(env, price.units)}) from your Stuntman credit. All of it is burned.` : 'Free.';
   const message = `Review ${view.name} on the Stuntman explorer.\n\nRating: ${rating} of 5\nReview: ${text}\n\nProject: ${slug}\nWallet: ${getAddress(address)}\nFee: ${cost}\nNonce: ${nonce}\nExpires: ${expires}\n\nSigning sends no transaction.`;
   await env.kv.cmd('SET', `w:crnonce:${nonce}`, JSON.stringify({ slug, address: getAddress(address), rating, text, message, units: price.units.toString(), usd: price.usd }), 'EX', SIGN_TTL);
   return { message, nonce, fee: { usd: price.usd, units: price.units.toString() } };
@@ -122,7 +123,7 @@ export async function communityReviewPost(env: WitnessEnv, body: { nonce?: unkno
   if (units > 0n) {
     const micro = (units / microScale((await tokenMeta(env))?.decimals ?? 18)).toString();
     const who = s.address.toLowerCase();
-    ops.push(['HINCRBY', 'w:due', who, micro], ['HINCRBY', `w:agent:${who}`, 'charged', micro], ['HINCRBY', 'w:stats', 'charged', micro], ['HINCRBY', 'w:stats', 'reviewFees', micro]);
+    ops.push(['HINCRBY', 'w:due', who, micro], ['HINCRBY', 'w:reviewdue', who, micro], ['HINCRBY', `w:agent:${who}`, 'charged', micro], ['HINCRBY', 'w:stats', 'charged', micro], ['HINCRBY', 'w:stats', 'reviewFees', micro]);
   }
   await env.kv.pipeline(ops);
   return { project: s.slug, review: stored, url: `${env.baseUrl}/p/${s.slug}#community` };

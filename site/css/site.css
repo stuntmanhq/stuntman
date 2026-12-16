@@ -2393,3 +2393,16 @@ details.spec pre {
 .community > .hint {
   max-width: 70ch;
 }
+.treasury-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 10px 24px;
+  margin: 0 0 20px;
+}
+.treasury-facts dt {
+  color: var(--muted);
+}
+.treasury-facts dd {
+  margin: 0;
+  font-family: var(--mono, monospace);
+}

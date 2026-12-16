@@ -92,7 +92,7 @@ if (box) {
     save();
   });
 
-  const feeNote = el('p', 'hint', fee > 0 ? `Posting costs $${fee.toFixed(2)} in $STUNT from your Stuntman credit. Half is burned.` : 'Posting is free for now.');
+  const feeNote = el('p', 'hint', fee > 0 ? `Posting costs $${fee.toFixed(2)} in $STUNT from your Stuntman credit. All of it is burned.` : 'Posting is free for now.');
   const send = el('button', 'btn primary', 'Sign and post');
   send.type = 'submit';
   const cancel = el('button', 'btn', 'Cancel');

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Treasury: Stuntman</title>
+<meta name="description" content="Point the credits contract's treasury at Stuntman so review fees are burned in full.">
+<link rel="canonical" href="https://stuntmanhq.xyz/treasury">
+<meta name="theme-color" content="#121314">
+<meta property="og:site_name" content="Stuntman">
+<meta property="og:title" content="Treasury: Stuntman">
+<meta property="og:description" content="Point the credits contract's treasury at Stuntman so review fees are burned in full.">
+<meta property="og:image" content="https://stuntmanhq.xyz/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css">
+<script type="module" src="/js/site.js"></script>
+<script type="module" src="/js/treasury.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="Stuntman home">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><defs><clipPath id="arm-h"><path d="M7 14 40 8l1 5-33 6Z"/></clipPath></defs><g clip-path="url(#arm-h)"><path fill="#F2C230" d="M0 0h48v24H0z"/><path fill="#121314" d="M14 0h5l-4 24h-5Zm13 0h5l-4 24h-5Zm13 0h5l-4 24h-5Z"/></g><rect x="8" y="21" width="32" height="19" rx="3" fill="#EDEBE6"/></svg>
+      <span>Stuntman</span>
+    </a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="nav" id="site-nav" aria-label="Main">
+      <a href="/#how">How it works</a>
+      <a href="/explorer">Explorer</a>
+      <a href="/docs">Docs</a>
+      <a href="/partners">Apps</a>
+      <a href="/economics">Economics</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a class="btn primary cta" href="/docs#start">Get started</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap page-head">
+    <p class="kicker">Launch</p>
+    <h1>Treasury</h1>
+    <p class="lede">For the owner of the credits contract. Point the treasury at Stuntman's witness wallet, and Stuntman burns every community review fee in full and passes the rest on to your treasury wallet after each daily settlement.</p>
+  </div>
+  <div class="wrap witness">
+    <section class="panel step" data-treasury>
+      <dl class="treasury-facts">
+        <dt>Credits contract</dt><dd data-t="credits">Loading...</dd>
+        <dt>Treasury now</dt><dd data-t="treasury">Loading...</dd>
+        <dt>Stuntman's wallet</dt><dd data-t="witness">Loading...</dd>
+        <dt>Passes on to</dt><dd data-t="forward">Loading...</dd>
+      </dl>
+      <div class="claim-actions">
+        <button class="btn primary" type="button" data-t-go disabled>Point treasury to Stuntman</button>
+      </div>
+      <p class="claim-status" role="status" data-t-status></p>
+    </section>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-token">
+      <span class="ticker">$STUNT</span>
+      <a class="ca" href="https://robinhoodchain.blockscout.com/token/0xfadcdbb63b0326a772e18c5955028f2c23e81651" rel="noopener" aria-label="$STUNT contract on the Robinhood Chain explorer">0xfadcdbb63b0326a772e18c5955028f2c23e81651</a>
+      <button class="copy ca-copy" type="button" data-copy="0xfadcdbb63b0326a772e18c5955028f2c23e81651" aria-label="Copy the $STUNT contract address">Copy</button>
+    </div>
+    <span>&copy; <span data-year>2026</span> Stuntman. Practice mode for AI agents.</span>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="/witness">Witness</a>
+      <a href="/leaderboard">Leaderboard</a>
+      <a href="/explorer">Explorer</a>
+      <a href="/economics">Economics</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>
+      <a href="https://x.com/stuntmanhq" rel="noopener">X</a>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

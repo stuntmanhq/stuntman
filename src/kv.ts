@@ -110,6 +110,10 @@ export function memoryKV(): KV {
         return hashes.get(k)?.get(rest[1]) ?? null;
       case 'HGETALL':
         return [...(hashes.get(k) ?? new Map()).entries()].flat();
+      case 'HDEL': {
+        const h = hashes.get(k);
+        return rest.slice(1).filter((f) => h?.delete(f)).length;
+      }
       case 'RPUSH':
         list(k).push(...rest.slice(1));
         return list(k).length;
