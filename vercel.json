@@ -139,6 +139,10 @@
       "destination": "/api/witness/proof?kind=review"
     },
     {
+      "source": "/api/witness/community-review",
+      "destination": "/api/witness/proof?kind=community-review"
+    },
+    {
       "source": "/w/:key/evidence",
       "destination": "/api/witness/proof?kind=evidence&key=:key"
     },

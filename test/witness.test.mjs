@@ -703,6 +703,32 @@ describe('witness mode in the CLI and MCP tools', () => {
     await assert.rejects(C.claimStart(env, 'house-claim', teamKey.address), /already verified/);
     globalThis.__wellKnown = undefined;
 
+    // Community reviews: anyone signs one; the team and Stuntman can't; the latest per wallet shows.
+    const R = await import('../dist/community.js');
+    const fan = privateKeyToAccount(generatePrivateKey());
+    await assert.rejects(R.communityReviewStart(env, { project: 'house-claim', address: fan.address, rating: 6, text: 'x'.repeat(30) }), /rating from 1 to 5/);
+    await assert.rejects(R.communityReviewStart(env, { project: 'house-claim', address: fan.address, rating: 4, text: 'too short' }), /at least 20/);
+    await assert.rejects(R.communityReviewStart(env, { project: 'house-claim', address: teamKey.address, rating: 5, text: 'Our own project is the best one here.' }), /own team/);
+    await assert.rejects(R.communityReviewStart(env, { project: 'house-claim', address: W.witnessAddress(env), rating: 5, text: 'Stuntman reviewing its own page.' }), /Stuntman's own/);
+    const r1 = await R.communityReviewStart(env, { project: 'house-claim', address: fan.address, rating: 4, text: '  The API answered fast.\n\n\n\nDocs were thin.  ' });
+    assert.match(r1.message, /Rating: 4 of 5\nReview: The API answered fast\.\n\nDocs were thin\./);
+    assert.match(r1.message, /Free\./, 'no credits contract here, so no fee');
+    await assert.rejects(R.communityReviewPost(env, { nonce: r1.nonce, signature: await stranger.signMessage({ message: r1.message }) }), /does not match/);
+    const r2 = await R.communityReviewStart(env, { project: 'house-claim', address: fan.address, rating: 4, text: 'The API answered fast. Docs were thin.' });
+    const posted = await R.communityReviewPost(env, { nonce: r2.nonce, signature: await fan.signMessage({ message: r2.message }) });
+    assert.equal(posted.review.record.rating, 4);
+    await assert.rejects(R.communityReviewPost(env, { nonce: r2.nonce, signature: '0x' }), /expired/, 'a signature is used once');
+    const r3 = await R.communityReviewStart(env, { project: 'house-claim', address: fan.address, rating: 2, text: 'Changed my mind: the MCP call timed out.' });
+    await R.communityReviewPost(env, { nonce: r3.nonce, signature: await fan.signMessage({ message: r3.message }) });
+    const fan2 = privateKeyToAccount(generatePrivateKey());
+    const r4 = await R.communityReviewStart(env, { project: 'house-claim', address: fan2.address, rating: 5, text: 'Every page loaded and the claim worked.' });
+    await R.communityReviewPost(env, { nonce: r4.nonce, signature: await fan2.signMessage({ message: r4.message }) });
+    const reviewed = await X.getProject(env, 'house-claim');
+    assert.equal(reviewed.community.reviews.length, 2, 'the latest review per wallet');
+    assert.equal(reviewed.community.average, 3.5);
+    assert.equal(reviewed.community.reviews.find((r) => r.record.by === fan.address).record.rating, 2);
+    assert.equal(reviewed.score?.score ?? null, claimedView.score?.score ?? null, 'community reviews leave the score alone');
+
     // A dry run runs the file like the schedule would and stores nothing.
     const key = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).witness.split('/').pop();
     const dry = await X.registerProject(env, key, { spec: { project: 'dry-demo', packs: [{ kind: 'api', url: `${base}/api/witness/config` }] }, dryRun: true });

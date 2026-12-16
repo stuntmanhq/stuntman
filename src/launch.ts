@@ -12,6 +12,8 @@ export interface LaunchSettings {
   freeTakes: number;
   /** Price of one witnessed take, in US dollars, paid in the token. */
   takePriceUsd: number;
+  /** Price of one community review of a project, in US dollars, paid in the token. */
+  reviewPriceUsd: number;
   /** Whole tokens per take when no market price can be read. */
   fallbackTakePriceTokens: string;
   /** Share of every charge that is burned, in basis points (set on the contract). */
@@ -25,6 +27,7 @@ export const LAUNCH: LaunchSettings = {
   credits: '0xA9846E958f65D2A0f9Cc69A27650c793a5E9A529',
   freeTakes: 25,
   takePriceUsd: 0.01,
+  reviewPriceUsd: 0.5,
   fallbackTakePriceTokens: '10',
   burnBps: 5000,
 };
@@ -40,5 +43,6 @@ export function launchSettings(env: Record<string, string | undefined> = process
     credits: env.STUNTMAN_CREDITS === 'none' ? null : (addr(env.STUNTMAN_CREDITS) ?? LAUNCH.credits),
     freeTakes: env.STUNTMAN_FREE_TAKES !== undefined ? Number(env.STUNTMAN_FREE_TAKES) : LAUNCH.freeTakes,
     takePriceUsd: env.STUNTMAN_TAKE_PRICE_USD !== undefined ? Number(env.STUNTMAN_TAKE_PRICE_USD) : LAUNCH.takePriceUsd,
+    reviewPriceUsd: env.STUNTMAN_REVIEW_PRICE_USD !== undefined ? Number(env.STUNTMAN_REVIEW_PRICE_USD) : LAUNCH.reviewPriceUsd,
   };
 }

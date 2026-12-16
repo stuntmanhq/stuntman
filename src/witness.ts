@@ -262,22 +262,31 @@ export function microScale(decimals: number): bigint {
 
 /** Price of one take in the token's smallest unit, and how it was set. */
 export async function takePrice(env: WitnessEnv): Promise<{ units: bigint; usd: number | null; source: 'market' | 'fixed' }> {
+  return priceInToken(env, env.launch.takePriceUsd);
+}
+
+/**
+ * A dollar amount in the token's smallest unit, at the market price, rounded up to a
+ * whole millionth. Without a market price, the fixed take price scaled to the amount.
+ */
+export async function priceInToken(env: WitnessEnv, dollars: number): Promise<{ units: bigint; usd: number | null; source: 'market' | 'fixed' }> {
   const meta = await tokenMeta(env);
-  if (!meta || !env.launch.token) return { units: 0n, usd: null, source: 'fixed' };
+  if (!meta || !env.launch.token || !(dollars > 0)) return { units: 0n, usd: null, source: 'fixed' };
   const cached = await env.kv.cmd<string | null>('GET', 'w:price');
   let usd: number | null = cached ? Number(cached) : null;
   if (cached === null) {
     usd = await (env.priceUsd ?? dexScreenerPrice)(env.launch.token);
     await env.kv.cmd('SET', 'w:price', usd === null ? '0' : String(usd), 'EX', 600);
   }
+  const scale = microScale(meta.decimals);
   if (usd && usd > 0) {
-    const whole = env.launch.takePriceUsd / usd;
+    const whole = dollars / usd;
     const raw = parseUnits(whole.toFixed(Math.min(meta.decimals, 18)), meta.decimals);
-    const scale = microScale(meta.decimals);
     const units = ((raw + scale - 1n) / scale) * scale;
     return { units: units > 0n ? units : scale, usd, source: 'market' };
   }
-  return { units: parseUnits(env.launch.fallbackTakePriceTokens, meta.decimals), usd: null, source: 'fixed' };
+  const fixed = (parseUnits(env.launch.fallbackTakePriceTokens, meta.decimals) * BigInt(Math.round((dollars / env.launch.takePriceUsd) * 1e6))) / 1_000_000n;
+  return { units: ((fixed + scale - 1n) / scale) * scale, usd: null, source: 'fixed' };
 }
 
 /** Credit an account can still spend: on-chain credit, less unsettled charges and pending withdrawals. */

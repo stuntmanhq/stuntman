@@ -93,6 +93,10 @@ const TIER_LABEL: Record<Tier, string> = { proven: 'Proven', tested: 'Tested', l
 // The verified check: a filled mark next to a project's name once its team has claimed the page.
 const vcheck = (cls = 'vcheck') =>
   `<svg class="${cls}" viewBox="0 0 20 20" role="img" aria-label="Verified by the team"><title>Verified by the team</title><circle cx="10" cy="10" r="10"/><path d="M5.8 10.4l2.7 2.7 5.7-5.9" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+// Rating stars, drawn so they don't depend on a font.
+const STAR = 'M10 1.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L10 14.9l-5.2 2.7 1-5.8L1.6 7.7l5.8-.8z';
+const stars = (n: number) =>
+  `<span class="stars" role="img" aria-label="${n} out of 5">${[1, 2, 3, 4, 5].map((i) => `<svg viewBox="0 0 20 20" class="${i <= Math.round(n) ? 'on' : ''}" aria-hidden="true"><path d="${STAR}"/></svg>`).join('')}</span>`;
 const dayText = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 // Older assessments carry earlier wording; show them in today's words.
 const findingText = (d: string) => (d === 'No owner or admin found.' ? 'No wallet controls this contract.' : d);
@@ -130,6 +134,7 @@ export function renderProjectPage(template: string, base: string, slug: string, 
         .join('\n      ')}
       <p class="hint">Assessed ${esc(when(a.record.at))}. Signed and anchored on chain.</p>`
     : `<p class="hint">${p.registered ? 'No contracts listed.' : 'Not assessed yet.'}</p>`;
+  const community = p.community ?? { reviews: [], average: null, feeUsd: 0 };
   const reviews = p.reviews.length
     ? `<ol class="take-list">${p.reviews
         .map(
@@ -192,7 +197,28 @@ export function renderProjectPage(template: string, base: string, slug: string, 
     <h2>Safety</h2>
     ${safety}
     <h2>Reviews</h2>
+    <p class="hint">From approved reviewers, who check the evidence against a checklist. They count toward Proven.</p>
     ${reviews}
+    <section class="community" id="community" data-project="${esc(p.project)}" data-fee="${esc(community.feeUsd)}">
+      <h2>Community reviews</h2>
+      ${
+        community.average !== null
+          ? `<p class="community-avg">${stars(community.average)}<span><strong>${esc(community.average.toFixed(1))}</strong> from ${n(community.reviews.length)} ${community.reviews.length === 1 ? 'review' : 'reviews'}</span></p>
+      <ol class="community-list">${community.reviews
+        .map(
+          (r) => `<li>
+        <div class="community-top">${stars(r.record.rating)}<span class="hint">${esc(short(r.record.by))}, ${esc(dayText(r.record.at))}</span></div>
+        <p>${esc(r.record.text)}</p>
+      </li>`,
+        )
+        .join('')}</ol>`
+          : '<p class="hint">No community reviews yet.</p>'
+      }
+      <p class="hint">Anyone can review with a wallet.${community.feeUsd > 0 ? ` A review costs $${esc(community.feeUsd.toFixed(2))} in $STUNT from your Stuntman credit, and half is burned.` : ''} Community reviews don't change the score.</p>
+      <button class="btn" type="button" data-review-start>Write a review</button>
+      <div class="review-panel" hidden></div>
+    </section>
+    <script type="module" src="/js/review.js"></script>
     <h2>Runs</h2>
     ${
       runs

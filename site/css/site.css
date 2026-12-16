@@ -2276,3 +2276,120 @@ details.spec pre {
 .link-button:hover {
   color: inherit;
 }
+.community {
+  margin-top: 56px;
+}
+.community-avg {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+.community-avg strong {
+  color: var(--text);
+}
+.stars {
+  display: inline-flex;
+  gap: 2px;
+}
+.stars svg {
+  width: 16px;
+  height: 16px;
+  fill: var(--line-2);
+}
+.stars svg.on {
+  fill: var(--yellow);
+}
+.community-list {
+  list-style: none;
+  margin: 16px 0 20px;
+  padding: 0;
+  max-width: 720px;
+}
+.community-list li {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.community-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.community-list p {
+  margin: 8px 0 0;
+  white-space: pre-line;
+  line-height: 1.6;
+}
+.community > .btn {
+  margin-top: 8px;
+}
+.review-panel {
+  margin-top: 20px;
+  max-width: 640px;
+}
+.review-form {
+  display: grid;
+  gap: 10px;
+}
+.review-label {
+  margin: 6px 0 0;
+  font-weight: 600;
+  color: var(--text);
+}
+.rating-pick {
+  display: flex;
+  gap: 4px;
+}
+.rating-star {
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  line-height: 0;
+  cursor: pointer;
+}
+.rating-star svg {
+  width: 30px;
+  height: 30px;
+  fill: var(--line-2);
+  transition: fill 0.1s;
+}
+.rating-star.on svg {
+  fill: var(--yellow);
+}
+.rating-star:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: 1px;
+}
+.review-text {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.55;
+  resize: vertical;
+}
+.review-text:focus {
+  outline: none;
+  border-color: var(--yellow);
+}
+.review-count {
+  justify-self: end;
+  margin-top: -4px;
+  font-size: 0.85rem;
+}
+.review-wallet {
+  display: grid;
+  gap: 12px;
+}
+.review-wallet:empty {
+  display: none;
+}
+.community > .hint {
+  max-width: 70ch;
+}

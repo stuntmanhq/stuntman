@@ -35,12 +35,15 @@ describe('evidence pages', () => {
     const now = new Date();
     const runs = [{ root, suite: 'smoke', at: now.toISOString(), passed: 3, failed: 0, skipped: 0, independent: true, pack: { passed: 2, total: 2 } }];
     const assessment = { record: { version: 'stuntman-assess/v1', at: now.toISOString(), worst: 'warn', contracts: [{ address: acct, worst: 'warn', findings: [{ check: 'verified', severity: 'warn', detail: 'Source code is not verified on the explorer.' }] }] }, digest: `0x${'02'.repeat(32)}` };
-    const view = { project: 'demo', name: 'Demo <App>', url: 'https://demo.example', description: 'Swaps.', owner: acct, registered: true, addedByStuntman: true, claimed: null, tier: tierOf({ runs, assessment: { at: now.toISOString(), worst: 'warn' }, reviews: [], now }), score: projectScore(runs), runs, assessment, reviews: [], status: null, changes: [{ contract: acct, what: 'controller', from: acct, to: '0x00000000000000000000000000000000000000aa', at: now.toISOString() }], uptime: { checks: 120, up: 119, from: now.toISOString(), to: now.toISOString(), last: { at: now.toISOString(), up: true, ms: 80 } }, spec: { project: 'demo', packs: [{ kind: 'site', url: 'https://demo.example' }] } };
+    const view = { project: 'demo', name: 'Demo <App>', url: 'https://demo.example', description: 'Swaps.', owner: acct, registered: true, addedByStuntman: true, claimed: null, tier: tierOf({ runs, assessment: { at: now.toISOString(), worst: 'warn' }, reviews: [], now }), score: projectScore(runs), runs, assessment, reviews: [], status: null, changes: [{ contract: acct, what: 'controller', from: acct, to: '0x00000000000000000000000000000000000000aa', at: now.toISOString() }], uptime: { checks: 120, up: 119, from: now.toISOString(), to: now.toISOString(), last: { at: now.toISOString(), up: true, ms: 80 } }, spec: { project: 'demo', packs: [{ kind: 'site', url: 'https://demo.example' }] }, community: { reviews: [{ record: { by: acct, rating: 4, text: 'Fast <API>.', at: now.toISOString() } }], average: 4, feeUsd: 0.5 } };
     const p = renderProjectPage(template, 'https://x', 'demo', view);
     assert.equal(p.status, 200);
     assert.match(p.html, /Demo &lt;App&gt; <span class="tier tier-tested">Tested<\/span>/);
     assert.match(p.html, /Not yet<\/span><div><span class="req-label">Tested by Stuntman for 30 days/);
     assert.match(p.html, /Source code is not verified/);
+    assert.match(p.html, /Fast &lt;API&gt;\./, "community reviews are escaped");
+    assert.match(p.html, /costs \$0\.50 in \$STUNT/);
+    assert.match(p.html, /aria-label="4 out of 5"/);
     assert.match(p.html, /<td>Stuntman<\/td>/);
     assert.match(p.html, /No reviews yet/);
     assert.match(p.html, /Added by Stuntman and tested through public pages/);

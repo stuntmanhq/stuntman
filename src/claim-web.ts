@@ -54,7 +54,7 @@ export async function claimStart(env: WitnessEnv, slug: string, address: unknown
   return { message, nonce };
 }
 
-async function signatureOk(env: WitnessEnv, address: Hex, message: string, signature: Hex): Promise<boolean> {
+export async function signatureOk(env: WitnessEnv, address: Hex, message: string, signature: Hex): Promise<boolean> {
   // Plain wallets recover directly; smart-contract wallets (EIP-1271) need the chain.
   const who = await recoverMessageAddress({ message, signature }).catch(() => null);
   if (who && who.toLowerCase() === address.toLowerCase()) return true;

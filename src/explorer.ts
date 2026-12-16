@@ -21,6 +21,7 @@ import { allSteps, checkSpec, runTests, SpecError, type Scenario, type TestSpec 
 import { sandboxPractice } from './sandbox.js';
 import { tierOf, type Tier, type TierResult } from './tiers.js';
 import { statementDigest } from './verify.js';
+import { COMMUNITY_SHOWN, summarizeCommunity, type StoredCommunityReview } from './community-view.js';
 import { availableCredit, microScale, takePrice, tokenMeta, WitnessError, type WitnessEnv } from './witness.js';
 
 const EXPLORER = 'https://robinhoodchain.blockscout.com';
@@ -553,11 +554,13 @@ export interface ProjectView {
   spec: TestSpec | null;
   /** Checks waived for now, with why. */
   waivers: Waiver[];
+  /** Reviews from anyone, paid in $STUNT: the latest per wallet. They don't change the score or tier. */
+  community: { reviews: StoredCommunityReview[]; average: number | null; feeUsd: number };
 }
 
 export async function getProject(env: WitnessEnv, slug: string, now = new Date()): Promise<ProjectView | null> {
   if (!isSlug(slug)) return null;
-  const [rows, owner, spec, assess, reviews, status, changeRows] = (await env.kv.pipeline([
+  const [rows, owner, spec, assess, reviews, status, changeRows, communityRows] = (await env.kv.pipeline([
     ['LRANGE', `w:project:${slug}`, -500, -1],
     ['GET', `w:project:${slug}:owner`],
     ['GET', `w:projspec:${slug}`],
@@ -565,7 +568,8 @@ export async function getProject(env: WitnessEnv, slug: string, now = new Date()
     ['LRANGE', `w:reviews:${slug}`, 0, -1],
     ['GET', `w:projstatus:${slug}`],
     ['LRANGE', `w:changes:${slug}`, -50, -1],
-  ])) as [string[] | null, string | null, string | null, string | null, string[] | null, string | null, string[] | null];
+    ['LRANGE', `w:creviews:${slug}`, -COMMUNITY_SHOWN, -1],
+  ])) as [string[] | null, string | null, string | null, string | null, string[] | null, string | null, string[] | null, string[] | null];
   if (!rows?.length && !spec) return null;
   const voided = await voidedRuns();
   const waivers = await waiversFor(slug, now);
@@ -604,6 +608,7 @@ export async function getProject(env: WitnessEnv, slug: string, now = new Date()
     uptime,
     spec: reg?.spec ?? null,
     waivers,
+    community: { ...summarizeCommunity(communityRows ?? []), feeUsd: env.launch.credits ? (env.launch.reviewPriceUsd ?? 0) : 0 },
   };
 }
 

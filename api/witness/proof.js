@@ -3,6 +3,7 @@
 //   POST /w/<key>/evidence             publish a test run (stuntman test --publish)
 //   POST /w/<key>/project              register a project for scheduled testing
 //   POST /api/witness/review           an approved reviewer's signed review
+//   POST /api/witness/community-review anyone's review, paid in $STUNT: { step: start } then { nonce, signature }
 //   POST /api/witness/claim            a project's team claims a project Stuntman added:
 //                                      { step: start | signin | verify } from the page, or a
 //                                      contract-signed statement from the CLI
@@ -13,6 +14,7 @@ import { WitnessError, proofFor } from '../../dist/witness.js';
 import { getEvidence, publishEvidence } from '../../dist/evidence-store.js';
 import { claimProject, getProject, listExplorer, registerProject, submitReview } from '../../dist/explorer.js';
 import { claimSignIn, claimStart, claimVerify } from '../../dist/claim-web.js';
+import { communityReviewPost, communityReviewStart } from '../../dist/community.js';
 import { allow, body, run, witnessEnv } from '../_lib.js';
 import { dangerouslyDeleteByTag } from '@vercel/functions';
 
@@ -32,6 +34,11 @@ export const config = { maxDuration: 120 };
 export default async function handler(req, res) {
   const kind = String(req.query.kind ?? 'proof');
   if (kind === 'register' && req.method === 'POST') return run(res, () => registerProject(witnessEnv(), String(req.query.key ?? ''), body(req)));
+  if (kind === 'community-review' && req.method === 'POST') {
+    const b = body(req) ?? {};
+    if (b.step === 'start') return run(res, () => communityReviewStart(witnessEnv(), b));
+    return run(res, () => communityReviewPost(witnessEnv(), b).then(fresh));
+  }
   if (kind === 'review' && req.method === 'POST') return run(res, () => submitReview(witnessEnv(), body(req)));
   if (kind === 'claim' && req.method === 'POST') {
     const b = body(req) ?? {};
