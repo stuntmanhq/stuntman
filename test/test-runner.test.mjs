@@ -169,6 +169,17 @@ describe('stuntman test', () => {
     assert.equal(st.status, 'failed');
   });
 
+  it('accepts a Content Security Policy as a header or in a meta tag', async () => {
+    const page = (headers, body) => async () => new Response(body, { headers: { 'content-type': 'text/html', ...headers } });
+    const step = { name: 'csp', http: { url: 'https://a.example' }, expect: { csp: true } };
+    const run = async (f) => (await runTests({ project: 'x', steps: [step] }, null, { fetcher: f, runner: 't' })).manifest.steps[0];
+    assert.equal((await run(page({ 'content-security-policy': "default-src 'self'" }, '<p>hi</p>'))).status, 'passed');
+    assert.equal((await run(page({}, `<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'"></head>`))).status, 'passed');
+    const none = await run(page({}, '<head><meta name="description" content="Content-Security-Policy is mentioned here"></head>'));
+    assert.equal(none.status, 'failed');
+    assert.ok(none.checks.some((c) => /no header or meta tag/.test(c.label) && !c.pass));
+  });
+
   it('pins every read to one block', async () => {
     const { PinnedRpc } = await import('../dist/pin.js');
     const seen = [];

@@ -1,0 +1,41 @@
+{
+  "project": "polynium",
+  "name": "Polynium",
+  "url": "https://polynium.app",
+  "description": "A DLMM on Robinhood Chain: liquidity sits in price bins, swaps inside a bin have no slippage, and fees rise with volatility. Pools for stock tokens, with a read-only MCP server for agents.",
+  "suite": "public",
+  "contracts": [
+    "0x54cF40D38301B898A9F810FF56695F2f41f5A79a",
+    "0xC451Ab41cfdFF232223DfAc5cd7Bcb5fb9A0EBA3",
+    "0xAd9B0cA83d0b0a5FC847C884CF14597785d08Fc3",
+    "0xB39219b2426B0457f54267b4D07914863f4e3816",
+    "0x240d03F6EcD8d9283a3DC504e787C7eF5f0EcF74",
+    "0xc5249815a254c5d2c3694e5c7ea1fd0298b34b34"
+  ],
+  "packs": [
+    { "kind": "site", "url": "https://polynium.app" },
+    { "kind": "mcp", "url": "https://polynium.app/api/mcp", "tool": "list_pools", "args": {} }
+  ],
+  "steps": [
+    {
+      "name": "MCP server names the same factory and router as this page",
+      "http": {
+        "url": "https://polynium.app/api/mcp",
+        "method": "POST",
+        "headers": { "content-type": "application/json", "accept": "application/json, text/event-stream" },
+        "body": { "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "polynium_info", "arguments": {} } }
+      },
+      "expect": { "status": "2xx", "contains": "0x54cF40D38301B898A9F810FF56695F2f41f5A79a", "maxMs": 3000 }
+    },
+    {
+      "name": "Docs load",
+      "http": { "url": "https://polynium.app/docs" },
+      "expect": { "status": "2xx", "maxMs": 3000 }
+    },
+    {
+      "name": "Formal verification page loads",
+      "http": { "url": "https://polynium.app/verify" },
+      "expect": { "status": "2xx", "maxMs": 3000 }
+    }
+  ]
+}

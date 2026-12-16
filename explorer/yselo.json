@@ -1,0 +1,38 @@
+{
+  "project": "yselo",
+  "name": "Yselo",
+  "url": "https://yselo.com",
+  "description": "Post-quantum readiness for open source: a scanner for signatures, key exchange, JWT and web3 signing, and a daily index of 1,000 npm packages, with an API and an MCP server.",
+  "suite": "public",
+  "contracts": [
+    "0x230e87c84c674ed36b4974af85d1aad0cf5b4ba9",
+    "0x6020bd1e43cd7905e8663700c75769c9bb030cd1"
+  ],
+  "packs": [
+    { "kind": "site", "url": "https://yselo.com" },
+    { "kind": "api", "url": "https://yselo.com/api/packages" },
+    { "kind": "mcp", "url": "https://yselo.com/mcp", "tool": "check_package", "args": { "name": "viem" } }
+  ],
+  "steps": [
+    {
+      "name": "A package lookup returns its readiness score",
+      "http": { "url": "https://yselo.com/api/package/viem" },
+      "expect": { "status": "2xx", "json": { "name": "viem", "score": { "exists": true } }, "maxMs": 3000 }
+    },
+    {
+      "name": "An unknown package answers 404 with JSON",
+      "http": { "url": "https://yselo.com/api/package/stuntman-check-no-such-package" },
+      "expect": { "status": 404, "isJson": true }
+    },
+    {
+      "name": "A malformed scan request is refused with a 4xx",
+      "http": {
+        "url": "https://yselo.com/api/scan",
+        "method": "POST",
+        "headers": { "content-type": "application/json" },
+        "body": "{not json"
+      },
+      "expect": { "status": "4xx" }
+    }
+  ]
+}

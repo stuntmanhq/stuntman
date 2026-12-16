@@ -1,0 +1,39 @@
+{
+  "project": "veriq",
+  "name": "Veriq Protocol",
+  "url": "https://veriqprotocol.com",
+  "description": "Post-quantum security for Robinhood Chain: an ML-DSA-44 identity linked to your wallet, a vault that needs a quantum-safe signature to move funds, and a scanner for a wallet's exposure.",
+  "suite": "public",
+  "contracts": [
+    "0x66C090e327A147122B36A83F729c03E3418EFeaC",
+    "0xa11DC29F0aD03c5270cCdBD562b5fd950ea8a832",
+    "0x0C66A3312d3DB14FbFFBd2d08f1a9cd487760e5a",
+    "0x57F5601C7EbF1A6717E01179132fFf7f057Ef10b",
+    "0xD47baCA8C25AEaD7aA2c232bf3c20384183d6BC0"
+  ],
+  "packs": [
+    { "kind": "site", "url": "https://veriqprotocol.com" }
+  ],
+  "steps": [
+    {
+      "name": "Official contracts page lists the vault contract",
+      "http": { "url": "https://veriqprotocol.com/check/" },
+      "expect": { "status": "2xx", "contains": "0x57F5601C7EbF1A6717E01179132fFf7f057Ef10b", "maxMs": 3000 }
+    },
+    {
+      "name": "Wallet scanner loads",
+      "http": { "url": "https://veriqprotocol.com/scanner/" },
+      "expect": { "status": "2xx", "maxMs": 3000 }
+    },
+    {
+      "name": "Vault page loads",
+      "http": { "url": "https://veriqprotocol.com/vault/" },
+      "expect": { "status": "2xx", "maxMs": 3000 }
+    },
+    {
+      "name": "Docs load",
+      "http": { "url": "https://veriqprotocol.com/docs/" },
+      "expect": { "status": "2xx", "maxMs": 3000 }
+    }
+  ]
+}

@@ -57,6 +57,8 @@ export interface Expect {
   tools?: string[];
   /** http: the page refuses to be framed by other sites (X-Frame-Options or CSP frame-ancestors). */
   frameProtection?: boolean;
+  /** http: the page sets a Content Security Policy, as a header or in a meta tag. */
+  csp?: boolean;
 }
 
 export interface StepSpec {
@@ -148,7 +150,7 @@ export function packSteps(p: PackSpec): StepSpec[] {
       tag({ name: 'Site loads over https in under 1.5 seconds', http: { url: p.url! }, expect: { status: '2xx', maxMs: 1500 } }),
       tag({ name: 'Plain http redirects to https', http: { url: p.url!.replace(/^https:/, 'http:'), follow: false }, expect: { status: '3xx', headers: { location: { matches: '^https://' } } } }),
       tag({ name: 'Browsers are told to always use https, for a year or more', http: { url: p.url! }, expect: { headers: { 'strict-transport-security': { matches: 'max-age=([3-9]\\d{7}|\\d{9,})' } } } }),
-      tag({ name: 'Sets a Content Security Policy', http: { url: p.url! }, expect: { headers: { 'content-security-policy': { exists: true } } } }),
+      tag({ name: 'Sets a Content Security Policy', http: { url: p.url! }, expect: { csp: true } }),
       tag({ name: 'Refuses to be framed by other sites', http: { url: p.url! }, expect: { frameProtection: true } }),
       tag({ name: 'Stops browsers guessing content types', http: { url: p.url! }, expect: { headers: { 'x-content-type-options': { matches: '^nosniff$' } } } }),
       tag({ name: 'Sets a referrer policy', http: { url: p.url! }, expect: { headers: { 'referrer-policy': { exists: true } } } }),
@@ -472,6 +474,12 @@ export async function runTests(spec: TestSpec, outRoot: string | null, deps: Run
         if (exp.contains !== undefined) r.checks.push({ label: `body contains ${show(exp.contains)}`, pass: text.includes(exp.contains) });
         if (exp.json) r.checks.push(...(json === undefined ? [{ label: 'body is JSON', pass: false }] : matchChecks('body.', json, exp.json)));
         if (exp.headers) r.checks.push(...Object.entries(exp.headers).map(([k, m]) => matchOne(`header ${k}`, res.headers.has(k), res.headers.get(k), m)));
+        if (exp.csp) {
+          // A policy in a meta tag is enforced by browsers too (except frame-ancestors, checked on its own).
+          const header = res.headers.has('content-security-policy');
+          const meta = /<meta[^>]+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*\scontent\s*=\s*["'][^"']+/i.test(text);
+          r.checks.push({ label: `sets a Content Security Policy${header ? ' (header)' : meta ? ' (meta tag)' : ' (no header or meta tag)'}`, pass: header || meta });
+        }
         if (exp.frameProtection) {
           const xfo = res.headers.get('x-frame-options');
           const csp = res.headers.get('content-security-policy') ?? '';
