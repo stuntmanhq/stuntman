@@ -1,8 +1,1 @@
-[
-  {
-    "project": "memoria",
-    "check": "Sets a Content Security Policy",
-    "reason": "Memoria reports its site sets a Content Security Policy; Stuntman's runs have not seen it yet. Waived while that is confirmed.",
-    "until": "2026-12-20"
-  }
-]
+[]
