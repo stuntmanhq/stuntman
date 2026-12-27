@@ -42,6 +42,24 @@ async function limit(env: WitnessEnv, slug: string) {
 /** The code a wallet publishes for a project: only Stuntman can work it out. */
 const codeFor = (env: WitnessEnv, slug: string, address: string) => keccak256(toBytes(`${env.witnessKey}:claim:${slug}:${address.toLowerCase()}`)).slice(2, 26);
 
+/**
+ * Looks for a code on a site, past any cache, so a freshly deployed file is seen as soon
+ * as it is live: in /.well-known/stuntman.txt or a <meta name="stuntman-verify"> tag on `page`.
+ */
+export async function siteHasCode(env: WitnessEnv, site: URL, page: string, code: string) {
+  const f = publicFetch(env);
+  const bust = `stuntman=${random(6)}`;
+  const opts = { headers: { 'cache-control': 'no-cache', pragma: 'no-cache' }, signal: AbortSignal.timeout(10_000) };
+  const text = (url: string, max: number) =>
+    f(url, opts)
+      .then(async (r) => (r.ok ? (await r.text()).slice(0, max) : ''))
+      .catch(() => '');
+  const [file, home] = await Promise.all([text(`${site.origin}/.well-known/stuntman.txt?${bust}`, 10_000), text(`${page}${page.includes('?') ? '&' : '?'}${bust}`, 500_000)]);
+  const inFile = file.includes(code);
+  const inMeta = [...home.matchAll(/<meta\s+[^>]*name=["']stuntman-verify["'][^>]*>/gi)].some((m) => m[0].includes(code));
+  return { inFile, inMeta };
+}
+
 /** Step 1: the message for the wallet to sign. */
 export async function claimStart(env: WitnessEnv, slug: string, address: unknown) {
   if (typeof address !== 'string' || !isAddress(address)) throw new WitnessError(400, 'Connect a wallet first.');
@@ -87,17 +105,7 @@ export async function claimVerify(env: WitnessEnv, body: { token?: unknown }) {
   const { reg, site } = await claimable(env, slug);
   await limit(env, slug);
   const code = codeFor(env, slug, address);
-  const f = publicFetch(env);
-  // Past any cache, so a freshly deployed file is seen as soon as it is live.
-  const bust = `stuntman=${random(6)}`;
-  const opts = { headers: { 'cache-control': 'no-cache', pragma: 'no-cache' }, signal: AbortSignal.timeout(10_000) };
-  const text = (url: string, max: number) =>
-    f(url, opts)
-      .then(async (r) => (r.ok ? (await r.text()).slice(0, max) : ''))
-      .catch(() => '');
-  const [file, home] = await Promise.all([text(`${site.origin}/.well-known/stuntman.txt?${bust}`, 10_000), text(`${reg.spec.url}${reg.spec.url!.includes('?') ? '&' : '?'}${bust}`, 500_000)]);
-  const inFile = file.includes(code);
-  const inMeta = [...home.matchAll(/<meta\s+[^>]*name=["']stuntman-verify["'][^>]*>/gi)].some((m) => m[0].includes(code));
+  const { inFile, inMeta } = await siteHasCode(env, site, reg.spec.url!, code);
   if (!inFile && !inMeta) throw new WitnessError(404, `The code isn't on ${site.host} yet. If you just added it, give the site a minute to deploy and check again.`);
 
   const at = new Date().toISOString();

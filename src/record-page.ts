@@ -366,3 +366,15 @@ export function renderBadge(input: { takes: number; filled: number; ready: boole
   const tw = w(text);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${lw + tw}" height="20" role="img" aria-label="${esc(label)}: ${esc(text)}"><title>${esc(label)}: ${esc(text)}</title><rect width="${lw}" height="20" fill="#121314"/><rect x="${lw}" width="${tw}" height="20" fill="${color}"/><g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11"><text x="6" y="14" fill="#F2C230">${esc(label)}</text><text x="${lw + 6}" y="14">${esc(text)}</text></g></svg>`;
 }
+
+/** A project's live badge: its tier and score, for its site or README. */
+export function renderProjectBadge(input: { tier: 'listed' | 'tested' | 'proven'; score: number } | null): string {
+  const label = 'Stuntman';
+  const text = input ? `${input.tier[0].toUpperCase()}${input.tier.slice(1)} · ${input.score}` : 'not listed';
+  const color = !input ? '#7c7c76' : input.tier === 'proven' ? '#2f9e57' : input.tier === 'tested' ? '#2f7d9e' : '#6b6b66';
+  // Rough text widths for a 11px sans-serif face.
+  const w = (s: string) => Math.round(s.length * 6.4 + 12);
+  const lw = w(label);
+  const tw = w(text);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${lw + tw}" height="20" role="img" aria-label="${esc(label)}: ${esc(text)}"><title>${esc(label)}: ${esc(text)}</title><rect width="${lw}" height="20" fill="#121314"/><rect x="${lw}" width="${tw}" height="20" fill="${color}"/><g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11"><text x="6" y="14" fill="#F2C230">${esc(label)}</text><text x="${lw + 6}" y="14">${esc(text)}</text></g></svg>`;
+}

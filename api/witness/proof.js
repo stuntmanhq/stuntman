@@ -3,6 +3,7 @@
 //   POST /w/<key>/evidence             publish a test run (stuntman test --publish)
 //   POST /w/<key>/project              register a project for scheduled testing
 //   POST /api/witness/review           an approved reviewer's signed review
+//   POST /api/witness/list             list a project: { step: start }, { step: signin }, then the details
 //   POST /api/witness/community-review anyone's review, paid in $STUNT: { step: start } then { nonce, signature }
 //   POST /api/witness/claim            a project's team claims a project Stuntman added:
 //                                      { step: start | signin | verify } from the page, or a
@@ -15,8 +16,9 @@ import { getEvidence, publishEvidence } from '../../dist/evidence-store.js';
 import { claimProject, getProject, listExplorer, registerProject, submitReview } from '../../dist/explorer.js';
 import { claimSignIn, claimStart, claimVerify } from '../../dist/claim-web.js';
 import { communityReviewPost, communityReviewStart } from '../../dist/community.js';
+import { listSignIn, listStart, listSubmit } from '../../dist/list-web.js';
 import { allow, body, run, witnessEnv } from '../_lib.js';
-import { dangerouslyDeleteByTag } from '@vercel/functions';
+import { dangerouslyDeleteByTag, waitUntil } from '@vercel/functions';
 
 // After a claim, drop the cached project page and explorer so the change shows at once.
 const fresh = async (out) => {
@@ -34,6 +36,18 @@ export const config = { maxDuration: 120 };
 export default async function handler(req, res) {
   const kind = String(req.query.kind ?? 'proof');
   if (kind === 'register' && req.method === 'POST') return run(res, () => registerProject(witnessEnv(), String(req.query.key ?? ''), body(req)));
+  if (kind === 'list' && req.method === 'POST') {
+    const b = body(req) ?? {};
+    const env = witnessEnv();
+    if (b.step === 'start') return run(res, () => listStart(env, b));
+    if (b.step === 'signin') return run(res, () => listSignIn(env, b));
+    return run(res, async () => {
+      const { firstRun, ...out } = await listSubmit(env, b);
+      // The first run and safety check carry on after the answer, so the team sees the page at once.
+      waitUntil(firstRun().then(() => fresh(out)));
+      return fresh(out);
+    });
+  }
   if (kind === 'community-review' && req.method === 'POST') {
     const b = body(req) ?? {};
     if (b.step === 'start') return run(res, () => communityReviewStart(witnessEnv(), b));

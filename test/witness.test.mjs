@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 // Witnessed practice end to end on a local chain: register, practice through
 // the hosted endpoint, signed takes, free takes then charges, running out of
 // credit, and the daily settlement that anchors the root and burns.
@@ -758,6 +759,40 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.equal(reviewed.community.average, 3.5);
     assert.equal(reviewed.community.reviews.find((r) => r.record.by === fan.address).record.rating, 2);
     assert.equal(reviewed.score?.score ?? null, claimedView.score?.score ?? null, 'community reviews leave the score alone');
+
+    // Listing a project from the site: sign in, put the code on the site, send the details.
+    const L = await import('../dist/list-web.js');
+    const lister = privateKeyToAccount(generatePrivateKey());
+    await assert.rejects(L.listStart(env, { address: lister.address, url: `${base}/` }), /already on the explorer, verified by its team/);
+    await assert.rejects(L.listStart(env, { address: lister.address, url: 'http://example.com' }), /must use https/);
+    let listedCode = null;
+    const site = createServer((req, res) => {
+      if (req.url.startsWith('/.well-known/stuntman.txt')) return res.writeHead(listedCode ? 200 : 404, { 'content-type': 'text/plain' }).end(listedCode ?? 'not found');
+      res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Local Thing</title><p>hello</p>');
+    });
+    await new Promise((r) => site.listen(0, '127.0.0.1', r));
+    const siteUrl = `http://127.0.0.1:${site.address().port}`;
+    try {
+      const ls = await L.listStart(env, { address: lister.address, url: `${siteUrl}/` });
+      const sess = await L.listSignIn(env, { nonce: ls.nonce, signature: await lister.signMessage({ message: ls.message }) });
+      const details = { token: sess.token, name: 'Local Thing!', description: 'A local test project that Stuntman lists from its own site.' };
+      await assert.rejects(L.listSubmit(env, details), /isn't on .* yet/);
+      await assert.rejects(L.listSubmit(env, { ...details, contracts: '0x123' }), /isn't a contract address/);
+      await assert.rejects(L.listSubmit(env, { ...details, description: 'too short' }), /20 to 280/);
+      listedCode = `${sess.fileContent}\n`;
+      const listed = await L.listSubmit(env, details);
+      assert.equal(listed.project, 'local-thing');
+      await listed.firstRun();
+      const v = await X.getProject(env, 'local-thing');
+      assert.equal(v.addedByStuntman, false, 'listed by its team');
+      assert.equal(v.claimed.by, lister.address);
+      assert.equal(v.claimed.method, 'website');
+      assert.ok(v.runs.length >= 1, 'the first run starts at once');
+      await assert.rejects(L.listSubmit(env, details), /expired/, 'a sign-in lists once');
+      await assert.rejects(L.listStart(env, { address: lister.address, url: `${siteUrl}/` }), /already on the explorer/);
+    } finally {
+      site.close();
+    }
 
     // A dry run runs the file like the schedule would and stores nothing.
     const key = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).witness.split('/').pop();

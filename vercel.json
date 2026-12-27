@@ -143,6 +143,10 @@
       "destination": "/api/witness/proof?kind=community-review"
     },
     {
+      "source": "/api/witness/list",
+      "destination": "/api/witness/proof?kind=list"
+    },
+    {
       "source": "/w/:key/evidence",
       "destination": "/api/witness/proof?kind=evidence&key=:key"
     },
@@ -169,6 +173,10 @@
     {
       "source": "/e/:root",
       "destination": "/api/record?kind=evidence&root=:root"
+    },
+    {
+      "source": "/p/:project/badge.svg",
+      "destination": "/api/record?kind=project-badge&project=:project"
     },
     {
       "source": "/p/:project",

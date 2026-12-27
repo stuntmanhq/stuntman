@@ -4,7 +4,7 @@
 // (/og/a/<address>.png) are all rewritten here, told apart by ?kind=.
 import { Resvg } from '@resvg/resvg-js';
 import template from '../dist/record-template.js';
-import { badgeStyle, renderBadge, renderLeaderboard, renderRecordPage } from '../dist/record-page.js';
+import { badgeStyle, renderBadge, renderLeaderboard, renderProjectBadge, renderRecordPage } from '../dist/record-page.js';
 import { recordPreviewSvg } from '../dist/og-image.js';
 import { agentRecord, agentTake, leaderboard, witnessAddress, witnessGraduation, witnessScore, witnessScorecard } from '../dist/witness.js';
 import { witnessEnv } from './_lib.js';
@@ -56,6 +56,19 @@ async function badge(req, res) {
     console.error(err);
   }
   send(res, 200, 'image/svg+xml; charset=utf-8', renderBadge(input, style), 'public, s-maxage=300, stale-while-revalidate=3600');
+}
+
+// A project's live badge, for its site or README.
+async function projectBadge(req, res) {
+  const slug = String(req.query.project ?? '');
+  let input = null;
+  try {
+    const view = await getProject(witnessEnv(), slug);
+    if (view?.registered && view.score) input = { tier: view.tier.tier, score: view.score.score };
+  } catch (err) {
+    console.error(err);
+  }
+  send(res, 200, 'image/svg+xml; charset=utf-8', renderProjectBadge(input), 'public, s-maxage=300, stale-while-revalidate=3600');
 }
 
 async function preview(req, res) {
@@ -190,6 +203,7 @@ export default async function handler(req, res) {
   if (kind === 'partners') return partnersPage(req, res);
   if (kind === 'embed') return embed(req, res);
   if (kind === 'badge') return badge(req, res);
+  if (kind === 'project-badge') return projectBadge(req, res);
   if (kind === 'og') return preview(req, res);
   if (kind === 'leaderboard') return board(req, res);
   if (kind === 'evidence') return evidencePage(req, res);

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>List your project: Stuntman</title>
+<meta name="description" content="List your Robinhood Chain project on the Stuntman explorer. Prove the site is yours, and Stuntman tests it every day, for free.">
+<link rel="canonical" href="https://stuntmanhq.xyz/list">
+<meta name="theme-color" content="#121314">
+<meta property="og:site_name" content="Stuntman">
+<meta property="og:title" content="List your project: Stuntman">
+<meta property="og:description" content="List your Robinhood Chain project on the Stuntman explorer. Prove the site is yours, and Stuntman tests it every day, for free.">
+<meta property="og:image" content="https://stuntmanhq.xyz/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css">
+<script type="module" src="/js/site.js"></script>
+<script type="module" src="/js/list.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="Stuntman home">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><defs><clipPath id="arm-h"><path d="M7 14 40 8l1 5-33 6Z"/></clipPath></defs><g clip-path="url(#arm-h)"><path fill="#F2C230" d="M0 0h48v24H0z"/><path fill="#121314" d="M14 0h5l-4 24h-5Zm13 0h5l-4 24h-5Zm13 0h5l-4 24h-5Z"/></g><rect x="8" y="21" width="32" height="19" rx="3" fill="#EDEBE6"/></svg>
+      <span>Stuntman</span>
+    </a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="nav" id="site-nav" aria-label="Main">
+      <a href="/#how">How it works</a>
+      <a href="/explorer">Explorer</a>
+      <a href="/docs">Docs</a>
+      <a href="/partners">Apps</a>
+      <a href="/economics">Economics</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a class="btn primary cta" href="/docs#start">Get started</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap page-head">
+    <p class="kicker">Explorer</p>
+    <h1>List your project</h1>
+    <p class="lede">Show that your site is yours, and Stuntman tests your project every day: your site, your API and MCP server, and your contracts. Every result is signed and anchored on chain. It's free.</p>
+  </div>
+  <div class="wrap list-flow" data-list>
+    <section class="panel step" data-step="site">
+      <h2><span class="step-n">1</span> Your site</h2>
+      <label class="field"><span>Website</span><input type="url" name="url" placeholder="https://yourproject.xyz" autocomplete="url" inputmode="url" spellcheck="false" required></label>
+      <div class="claim-actions"><button class="btn primary" type="button" data-sign>Sign in with a wallet</button></div>
+      <div class="list-wallet" hidden></div>
+      <p class="claim-status" role="status" data-status="site"></p>
+    </section>
+
+    <section class="panel step" data-step="code" hidden>
+      <h2><span class="step-n">2</span> Add this code to your site</h2>
+      <p class="hint">Either one works. Stuntman checks it when you list the project, so you can add it now and come back later: your sign-in lasts 7 days.</p>
+      <div class="list-code" data-code></div>
+    </section>
+
+    <section class="panel step" data-step="details" hidden>
+      <h2><span class="step-n">3</span> About the project</h2>
+      <label class="field"><span>Name</span><input type="text" name="name" maxlength="60" placeholder="Your project" required></label>
+      <label class="field"><span>What it does</span><textarea name="description" rows="3" maxlength="280" placeholder="One or two sentences, 20 to 280 characters." required></textarea></label>
+      <details class="list-more">
+        <summary>API, MCP server and contracts (optional)</summary>
+        <label class="field"><span>API endpoint that returns JSON</span><input type="url" name="api" placeholder="https://api.yourproject.xyz/health" spellcheck="false"></label>
+        <label class="field"><span>MCP server</span><input type="url" name="mcp" placeholder="https://yourproject.xyz/mcp" spellcheck="false"></label>
+        <label class="field"><span>MCP tool to call (one that only reads, takes no arguments)</span><input type="text" name="mcpTool" placeholder="list_pools" spellcheck="false"></label>
+        <label class="field"><span>Contracts on Robinhood Chain, up to 10</span><textarea name="contracts" rows="3" placeholder="0x..., one per line" spellcheck="false"></textarea></label>
+      </details>
+      <div class="claim-actions"><button class="btn primary" type="button" data-submit>Check my site and list it</button><button class="btn small" type="button" data-signout>Sign out</button></div>
+      <p class="claim-status" role="status" data-status="details"></p>
+    </section>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-token">
+      <span class="ticker">$STUNT</span>
+      <a class="ca" href="https://robinhoodchain.blockscout.com/token/0xfadcdbb63b0326a772e18c5955028f2c23e81651" rel="noopener" aria-label="$STUNT contract on the Robinhood Chain explorer">0xfadcdbb63b0326a772e18c5955028f2c23e81651</a>
+      <button class="copy ca-copy" type="button" data-copy="0xfadcdbb63b0326a772e18c5955028f2c23e81651" aria-label="Copy the $STUNT contract address">Copy</button>
+    </div>
+    <span>&copy; <span data-year>2026</span> Stuntman. Practice mode for AI agents.</span>
+    <nav aria-label="Footer">
+      <a href="/docs">Docs</a>
+      <a href="/witness">Witness</a>
+      <a href="/leaderboard">Leaderboard</a>
+      <a href="/explorer">Explorer</a>
+      <a href="/economics">Economics</a>
+      <a href="https://github.com/stuntmanhq/stuntman" rel="noopener">GitHub</a>
+      <a href="https://www.npmjs.com/package/stuntman" rel="noopener">npm</a>
+      <a href="https://x.com/stuntmanhq" rel="noopener">X</a>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

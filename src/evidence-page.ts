@@ -250,6 +250,22 @@ export function renderProjectPage(template: string, base: string, slug: string, 
     <script type="module" src="/js/claim.js"></script>`
         : ''
     }
+    ${
+      p.score
+        ? `<section class="badge-box" id="badge">
+      <h2>Badge</h2>
+      <p class="hint">A live badge with this project's tier and score, for its site or README. It updates with every run.</p>
+      <p><a href="${base}/p/${esc(p.project)}"><img src="/p/${esc(p.project)}/badge.svg" alt="Stuntman: ${esc(TIER_LABEL[p.tier.tier])} ${esc(p.score.score)}" height="20"></a></p>
+      ${[
+        ['Markdown', `[![Stuntman](${base}/p/${p.project}/badge.svg)](${base}/p/${p.project})`],
+        ['HTML', `<a href="${base}/p/${p.project}"><img src="${base}/p/${p.project}/badge.svg" alt="Tested by Stuntman" height="20"></a>`],
+      ]
+        .map(([label, code]) => `<div class="copy-row"><span class="hint">${label}</span><code>${esc(code)}</code><button class="btn small" type="button" data-copy="${esc(code)}">Copy</button></div>`)
+        .join('')}
+    </section>
+    <script type="module" src="/js/copy.js"></script>`
+        : ''
+    }
   </div>
 </main>`;
   const title = `${p.name}: ${TIER_LABEL[p.tier.tier]}${p.score ? `, score ${p.score.score}/100` : ''}`;
@@ -287,6 +303,7 @@ export function renderExplorerPage(template: string, base: string, rows: Explore
   <div class="wrap page-head xp-head">
     <h1>Explorer</h1>
     <p class="lede">Robinhood Chain projects, tested by Stuntman every day. Every result is signed and anchored on chain.</p>
+    <p><a class="btn primary" href="/list">List your project</a></p>
   </div>
   <div class="wrap xp">
     ${
@@ -297,7 +314,7 @@ export function renderExplorerPage(template: string, base: string, rows: Explore
     <script type="module" src="/js/explorer.js"></script>`
         : '<p class="hint">No projects yet.</p>'
     }
-    <p class="xp-foot"><a href="/docs#explorer">How status and scores work</a><a href="/docs#explorer">Add your project</a></p>
+    <p class="xp-foot"><a href="/docs#explorer">How status and scores work</a><a href="/list">List your project</a></p>
   </div>
 </main>`;
   return { status: 200, html: fillTemplate(template, { title: 'Explorer: Stuntman', description: 'Robinhood Chain projects tested by Stuntman every day, with signed, on-chain evidence.', url: `${base}/explorer`, status: 200 }, main) };

@@ -219,7 +219,7 @@ const accountOf = async (env: WitnessEnv, secret: string) => {
   return a;
 };
 
-async function loadProject(env: WitnessEnv, slug: string): Promise<RegisteredProject | null> {
+export async function loadProject(env: WitnessEnv, slug: string): Promise<RegisteredProject | null> {
   const raw = isSlug(slug) ? await env.kv.cmd<string | null>('GET', `w:projspec:${slug}`) : null;
   return raw ? (JSON.parse(raw) as RegisteredProject) : null;
 }
