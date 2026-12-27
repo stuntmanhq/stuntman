@@ -1,0 +1,63 @@
+{
+  "project": "prism402",
+  "name": "Prism402",
+  "url": "https://prism402.com",
+  "description": "An AI inference router for agents: 27 open-weight models behind one OpenAI-compatible API, paid per call with x402 in USDG on Robinhood Chain, plus Trench Scan, a token contract checker.",
+  "suite": "public",
+  "contracts": ["0x143185685456e50b88412D6cFC3a6f8D4Fd18afa"],
+  "packs": [
+    { "kind": "site", "url": "https://prism402.com" },
+    { "kind": "api", "url": "https://prism402.com/v1/models" }
+  ],
+  "steps": [
+    {
+      "name": "An unpaid call is asked to pay in USDG on Robinhood Chain (x402)",
+      "http": {
+        "url": "https://prism402.com/v1/chat/completions",
+        "method": "POST",
+        "headers": { "content-type": "application/json" },
+        "body": { "model": "gpt-oss-20b", "messages": [{ "role": "user", "content": "hi" }], "max_tokens": 16 }
+      },
+      "expect": {
+        "status": 402,
+        "headers": { "payment-required": { "exists": true } },
+        "json": {
+          "x402Version": 2,
+          "accepts.0.network": "eip155:4663",
+          "accepts.0.asset": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"
+        },
+        "maxMs": 3000
+      }
+    },
+    {
+      "name": "Lists its models in the OpenAI format",
+      "http": { "url": "https://prism402.com/v1/models" },
+      "expect": { "status": "2xx", "json": { "object": "list", "data.0.id": { "exists": true } }, "maxMs": 3000 }
+    },
+    {
+      "name": "A malformed chat request is refused with a 400",
+      "http": {
+        "url": "https://prism402.com/v1/chat/completions",
+        "method": "POST",
+        "headers": { "content-type": "application/json" },
+        "body": "{not json"
+      },
+      "expect": { "status": 400, "isJson": true }
+    },
+    {
+      "name": "Publishes its x402 payment terms",
+      "http": { "url": "https://prism402.com/.well-known/x402" },
+      "expect": { "status": "2xx", "json": { "x402Version": 2, "name": "Prism402" }, "maxMs": 3000 }
+    },
+    {
+      "name": "Docs load",
+      "http": { "url": "https://prism402.com/docs" },
+      "expect": { "status": "2xx", "maxMs": 3000 }
+    },
+    {
+      "name": "Trench Scan page loads",
+      "http": { "url": "https://prism402.com/scan" },
+      "expect": { "status": "2xx", "maxMs": 3000 }
+    }
+  ]
+}
