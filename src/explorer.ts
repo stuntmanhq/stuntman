@@ -101,6 +101,24 @@ async function applyWaivers(env: WitnessEnv, runs: RunSummary[], waivers: Waiver
 }
 
 /**
+ * Takes a project off the explorer when Stuntman added it and its file is gone. Pages a
+ * team claimed or listed are never retired this way. Its signed runs stay public.
+ */
+async function retireHouse(env: WitnessEnv, files: Set<string | undefined>) {
+  const slugs = (await env.kv.cmd<string[]>('SMEMBERS', 'w:projects')) ?? [];
+  for (const slug of slugs) {
+    if (files.has(slug)) continue;
+    const reg = await loadProject(env, slug).catch(() => null);
+    if (!reg || reg.claimed || !isHouse(env, reg.owner)) continue;
+    await env.kv.pipeline([
+      ['SREM', 'w:projects', slug],
+      ['SET', `w:projretired:${slug}`, new Date().toISOString()],
+      ['DEL', 'w:explorer:rows'],
+    ]);
+  }
+}
+
+/**
  * Runs stored before summaries counted site-pack checks get the count from their
  * evidence, once. Each run's evidence is signed and unchanged; only the summary grows.
  */
@@ -150,6 +168,9 @@ export async function syncHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<st
   const list = specs ?? (await houseSpecs(env));
   const witness = privateKeyToAccount(env.witnessKey).address;
   const fresh: string[] = [];
+  // A project Stuntman added stays listed only while its file is in explorer/. Only the
+  // full set of files retires anything, and never an empty set (a failed import).
+  if (!specs && list.length) await retireHouse(env, new Set(list.map((x) => (x as { project?: string }).project)));
   for (const raw of list) {
     let spec: TestSpec;
     try {
@@ -161,11 +182,13 @@ export async function syncHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<st
     const owner = await env.kv.cmd<string | null>('GET', `w:project:${spec.project}:owner`);
     if (!isHouse(env, owner)) continue;
     const prev = await loadProject(env, spec.project);
-    if (prev && JSON.stringify(prev.spec) === JSON.stringify(spec)) continue;
+    const listed = Number(await env.kv.cmd('SISMEMBER', 'w:projects', spec.project)) === 1;
+    if (prev && listed && JSON.stringify(prev.spec) === JSON.stringify(spec)) continue;
     const reg: RegisteredProject = { spec, owner: witness, registeredAt: prev?.registeredAt ?? new Date().toISOString(), ...(prev?.claimed ? { claimed: prev.claimed } : {}) };
     await env.kv.pipeline([
       ['SET', `w:projspec:${spec.project}`, JSON.stringify(reg)],
       ['SADD', 'w:projects', spec.project],
+      ['DEL', `w:projretired:${spec.project}`],
       ['DEL', 'w:explorer:rows'],
     ]);
     fresh.push(spec.project);
@@ -582,7 +605,7 @@ export interface ProjectView {
 
 export async function getProject(env: WitnessEnv, slug: string, now = new Date()): Promise<ProjectView | null> {
   if (!isSlug(slug)) return null;
-  const [rows, owner, spec, assess, reviews, status, changeRows, communityRows] = (await env.kv.pipeline([
+  const [rows, owner, spec, assess, reviews, status, changeRows, communityRows, retired] = (await env.kv.pipeline([
     ['LRANGE', `w:project:${slug}`, -500, -1],
     ['GET', `w:project:${slug}:owner`],
     ['GET', `w:projspec:${slug}`],
@@ -591,8 +614,11 @@ export async function getProject(env: WitnessEnv, slug: string, now = new Date()
     ['GET', `w:projstatus:${slug}`],
     ['LRANGE', `w:changes:${slug}`, -50, -1],
     ['LRANGE', `w:creviews:${slug}`, -COMMUNITY_SHOWN, -1],
-  ])) as [string[] | null, string | null, string | null, string | null, string[] | null, string | null, string[] | null, string[] | null];
+    ['GET', `w:projretired:${slug}`],
+  ])) as [string[] | null, string | null, string | null, string | null, string[] | null, string | null, string[] | null, string[] | null, string | null];
   if (!rows?.length && !spec) return null;
+  // Taken off the explorer: its signed runs stay public at their own addresses.
+  if (retired) return null;
   const voided = await voidedRuns();
   const waivers = await waiversFor(slug, now);
   const runs = await applyWaivers(

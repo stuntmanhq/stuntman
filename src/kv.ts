@@ -145,6 +145,12 @@ export function memoryKV(): KV {
       }
       case 'SMEMBERS':
         return [...(sets.get(k) ?? [])];
+      case 'SISMEMBER':
+        return sets.get(k)?.has(rest[1]) ? 1 : 0;
+      case 'SREM': {
+        const s = sets.get(k);
+        return rest.slice(1).filter((m) => s?.delete(m)).length;
+      }
       case 'SCARD':
         return sets.get(k)?.size ?? 0;
       default:

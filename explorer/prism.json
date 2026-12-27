@@ -1,0 +1,44 @@
+{
+  "project": "prism",
+  "name": "PRISM",
+  "url": "https://prismprotocol.tech",
+  "description": "A quantum-resistant Layer 1 that signs every block with ML-DSA-44, bridged 1:1 to Robinhood Chain, where its token, staking that pays tokenized NVDA, and GPU compute escrow live.",
+  "suite": "public",
+  "contracts": [
+    "0x5fd0489393f1219c36d24df9452a1016b03919ed",
+    "0xd39F4D67BE110FfB95689432f2a76fE1f48c4b52",
+    "0x7098D97d56f327A82ee8aBD92E136273fdA5182D",
+    "0x33c0341be684d4C0abCC1a79aA3aC981736f915d"
+  ],
+  "packs": [
+    { "kind": "site", "url": "https://prismprotocol.tech" },
+    { "kind": "api", "url": "https://rpc-mainnet.prismprotocol.tech/status" }
+  ],
+  "steps": [
+    {
+      "name": "PRISM Chain is live, with 4 validators",
+      "http": { "url": "https://rpc-mainnet.prismprotocol.tech/status" },
+      "expect": { "status": "2xx", "json": { "chain": "prism-mainnet-1", "validators.3": { "exists": true }, "height": { "gte": 100000 } }, "maxMs": 3000 }
+    },
+    {
+      "name": "GPU compute marketplace answers",
+      "http": { "url": "https://api.prismprotocol.tech/compute/status" },
+      "expect": { "status": "2xx", "json": { "ok": true }, "maxMs": 3000 }
+    },
+    {
+      "name": "Token on Robinhood Chain answers as PRISM",
+      "rpc": { "method": "eth_call", "params": [{ "to": "0x5fd0489393f1219c36d24df9452a1016b03919ed", "data": "0x95d89b41" }, "latest"] },
+      "expect": { "result": { "contains": "505249534d" } }
+    },
+    {
+      "name": "Staking page loads",
+      "http": { "url": "https://prismprotocol.tech/stake" },
+      "expect": { "status": "2xx", "maxMs": 3000 }
+    },
+    {
+      "name": "Build docs load",
+      "http": { "url": "https://prismprotocol.tech/build" },
+      "expect": { "status": "2xx", "maxMs": 3000 }
+    }
+  ]
+}

@@ -696,6 +696,21 @@ describe('witness mode in the CLI and MCP tools', () => {
     assert.deepEqual(added, ['house-demo']);
     assert.deepEqual(await X.syncHouse(env, [{ project: 'house-demo', name: 'House Demo', packs: [{ kind: 'api', url: `${base}/api/witness/config` }] }]), [], 'unchanged files are left alone');
     assert.deepEqual(await X.syncHouse(env, [{ project: 'witness-registry', packs: [{ kind: 'api', url: `${base}/` }] }]), [], 'a claimed project is never taken back');
+    // Without its file, a project Stuntman added leaves the explorer; the file brings it back.
+    const demo = { project: 'house-demo', name: 'House Demo', packs: [{ kind: 'api', url: `${base}/api/witness/config` }] };
+    const filesBefore = env.houseSpecs;
+    env.houseSpecs = [{ project: 'witness-registry', packs: [{ kind: 'api', url: `${base}/` }] }];
+    await X.syncHouse(env);
+    assert.equal(await X.getProject(env, 'house-demo'), null, 'retired');
+    assert.ok(await X.getProject(env, 'witness-registry'), 'a claimed project stays');
+    assert.ok(!(await X.listExplorer(env)).some((r) => r.project === 'house-demo'));
+    env.houseSpecs = [];
+    await X.syncHouse(env);
+    assert.ok(await X.getProject(env, 'witness-registry'), 'an empty set of files retires nothing');
+    env.houseSpecs = [demo];
+    await X.syncHouse(env);
+    assert.ok((await X.getProject(env, 'house-demo'))?.registered, 'back with its file');
+    env.houseSpecs = filesBefore;
     const house = await X.getProject(env, 'house-demo');
     assert.equal(house.addedByStuntman, true);
     assert.equal(house.owner, W.witnessAddress(env));
