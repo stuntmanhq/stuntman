@@ -150,7 +150,8 @@ export async function ensureHouse(env: WitnessEnv, specs?: TestSpec[]): Promise<
   if (!list.length) return [];
   const tag = keccak256(toBytes(JSON.stringify([process.env.VERCEL_DEPLOYMENT_ID ?? '', list])));
   if (!(await env.kv.cmd('SET', `w:housesync:${tag}`, new Date().toISOString(), 'NX', 'EX', 30 * 86400))) return [];
-  await syncHouse(env, list);
+  // The full set of files (no list passed in) also retires projects whose file is gone.
+  await syncHouse(env, specs);
   await backfillSiteCounts(env).catch((e) => console.error('site backfill', (e as Error).message));
   const ran = await Promise.all(
     list.map(async (spec) => {
