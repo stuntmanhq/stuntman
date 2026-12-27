@@ -162,7 +162,8 @@ export function packSteps(p: PackSpec): StepSpec[] {
     return [
       tag({ name: 'API answers with JSON in under 1 second', http: { url: p.url! }, expect: { status: '2xx', isJson: true, headers: { 'content-type': { contains: 'application/json' } }, maxMs: 1000 } }),
       tag({ name: 'API refuses a malformed request with a 4xx', http: { url: p.url!, method: 'POST', headers: { 'content-type': 'application/json' }, body: '{not json' }, expect: { status: '4xx' } }),
-      tag({ name: 'API answers an unknown path with a 4xx', http: { url: `${base}/stuntman-check-missing` }, expect: { status: '4xx' } }),
+      // At the API's root: a sub-path of one endpoint (say /status/x) is that endpoint's business.
+      tag({ name: 'API answers an unknown path with a 4xx', http: { url: `${new URL(base).origin}/stuntman-check-missing` }, expect: { status: '4xx' } }),
     ];
   }
   if (p.kind === 'mcp') {

@@ -68,6 +68,8 @@ describe('stuntman test', () => {
     const token = '0x00000000000000000000000000000000000000aa';
     assert.equal(packSteps({ kind: 'site', url: 'https://a.example' }).length, 8);
     assert.ok(packSteps({ kind: 'site', url: 'https://a.example' }).every((s) => s.pack === 'site'));
+    const api = packSteps({ kind: 'api', url: 'https://api.a.example/v1/status' });
+    assert.equal(api.find((s) => /unknown path/.test(s.name)).http.url, 'https://api.a.example/stuntman-check-missing', 'unknown paths are asked at the root');
     assert.equal(packSteps({ kind: 'site', url: 'https://a.example' })[1].http.url, 'http://a.example', 'checks the plain http redirect');
     assert.equal(packSteps({ kind: 'token', token }).at(-1).trap.token.toLowerCase(), token);
     const steps = allSteps({ project: 'x', packs: [{ kind: 'api', url: 'https://a.example/v1' }], steps: [{ name: 'mine', http: { url: 'https://a.example' } }] });
